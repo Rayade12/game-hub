@@ -1,0 +1,46 @@
+/**
+ * 게임 목록. 새 게임은 여기에 한 줄(객체 하나)만 추가하면 카드가 생깁니다.
+ *
+ * - title: 카드 제목
+ * - url:   게임 주소. 비워 두면("") "준비 중" 카드로 표시됩니다.
+ * - icon:  카드 아이콘 (이모지)
+ * - tags:  짧은 태그 2~3개
+ * - color: 카드 강조색
+ */
+window.GAMES = [
+  {
+    title: "영웅의 시작",
+    url: "https://hero-begins-v4.onrender.com/",
+    icon: "⚔️",
+    tags: ["카드", "RPG"],
+    color: "#e0a63a",
+  },
+  {
+    title: "냥냥 선반",
+    url: "https://nyang-shelf.onrender.com",
+    icon: "🐱",
+    tags: ["퍼즐", "색 맞추기"],
+    color: "#f08bb0",
+  },
+  {
+    title: "원형 점 잇기",
+    url: "https://circle-link-dssn.onrender.com",
+    icon: "⭕",
+    tags: ["퍼즐", "선 긋기"],
+    color: "#4fc3d9",
+  },
+  {
+    title: "별빛 대장간",
+    url: "",
+    icon: "🔨",
+    tags: ["강화", "수집"],
+    color: "#9a7bff",
+  },
+  {
+    title: "영웅 아카데미",
+    url: "",
+    icon: "🎓",
+    tags: ["덱빌딩", "로그라이크"],
+    color: "#6fcf7f",
+  },
+];
