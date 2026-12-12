@@ -31,7 +31,7 @@ window.GAMES = [
   },
   {
     title: "별빛 대장간",
-    url: "",
+    url: "https://starforge-smithy.onrender.com",
     icon: "🔨",
     tags: ["강화", "수집"],
     color: "#9a7bff",
