@@ -6,7 +6,15 @@
  * - icon:  카드 아이콘 (이모지)
  * - tags:  짧은 태그 2~3개
  * - color: 카드 강조색
+ * - login: true 이면 허브에서 로그인한 상태를 게임에 넘겨줍니다 (#hub_login=토큰).
+ *          게임 쪽에도 이 토큰을 받는 코드가 있어야 합니다.
  */
+
+/** 허브 구글 로그인 설정. 영웅의 시작과 같은 클라이언트 ID 를 씁니다. */
+window.HUB = {
+  googleClientId: "312597021862-upe1hmvfi8h5aqpe074j8l9k2tkifm7u.apps.googleusercontent.com",
+};
+
 window.GAMES = [
   {
     title: "영웅의 시작",
@@ -14,6 +22,7 @@ window.GAMES = [
     icon: "⚔️",
     tags: ["카드", "RPG"],
     color: "#e0a63a",
+    login: true,
   },
   {
     title: "냥냥 선반",
@@ -21,6 +30,7 @@ window.GAMES = [
     icon: "🐱",
     tags: ["퍼즐", "색 맞추기"],
     color: "#f08bb0",
+    login: true,
   },
   {
     title: "원형 점 잇기",
@@ -28,6 +38,7 @@ window.GAMES = [
     icon: "⭕",
     tags: ["퍼즐", "선 긋기"],
     color: "#4fc3d9",
+    login: true,
   },
   {
     title: "별빛 대장간",
