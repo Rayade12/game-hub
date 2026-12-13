@@ -130,8 +130,7 @@ window.CONFIG = {
   awakenMainPerStar: { value: 0.1, min: 0, max: 0.5, step: 0.01 }, // ★ 하나당 그 조각의 기본 능력치 +
 
   // ---- 투사체: 공기를 가르는 느낌 ----
-  trailLength: { value: 1, min: 0, max: 3, step: 0.1 },         // 탄 꼬리 길이 배수
-  airLines: { value: 1, min: 0, max: 1, step: 1 },              // 1: 탄 양옆에 바람 가르는 선
+  trailLength: { value: 1, min: 0.3, max: 3, step: 0.1 },       // 바람 가르는 선 길이 배수 (탄은 이 선으로만 그림)
 
   // ---- 고양이 뽑기와 합성 ----
   catPullCost: { value: 60, min: 0, max: 500, step: 5 },        // 골드 뽑기 1회

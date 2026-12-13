@@ -1089,44 +1089,25 @@ function drawYarn(x, y, r) {
 }
 // Projectiles cut the air: a streak behind them (longer the faster), and two faint wind lines
 // peeling off to the sides, like air parting around a fast thing.
-function airLines(x, y, ux, uy, len, spread, col, w) {
-  if (!tune.airLines) return;
+/** The air split by a shot: two curved lines from its tip, opening backwards like a bow wave. */
+function airLines(x, y, ux, uy, len, spread, col, w, edge = 'rgba(43,42,38,0.35)') {
   const px = -uy, py = ux; // perpendicular
-  ctx.strokeStyle = col; ctx.lineWidth = w;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
   for (const s of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(x - ux * len * 0.15 + px * s * spread * 0.4, y - uy * len * 0.15 + py * s * spread * 0.4);
-    ctx.quadraticCurveTo(x - ux * len * 0.5 + px * s * spread, y - uy * len * 0.5 + py * s * spread,
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x - ux * len * 0.35 + px * s * spread * 0.9, y - uy * len * 0.35 + py * s * spread * 0.9,
       x - ux * len + px * s * spread * 1.6, y - uy * len + py * s * spread * 1.6);
-    ctx.stroke();
   }
+  ctx.strokeStyle = edge; ctx.lineWidth = w + 2; ctx.stroke(); // a soft dark edge so it reads on pale planks
+  ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
 }
-function streak(x, y, ux, uy, len, w, head, tail) {
-  const g = ctx.createLinearGradient(x, y, x - ux * len, y - uy * len);
-  g.addColorStop(0, head); g.addColorStop(1, tail);
-  ctx.strokeStyle = g; ctx.lineWidth = w;
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - ux * len, y - uy * len); ctx.stroke();
-}
+// Shots are drawn as the air they cut, nothing else: no ball, no tail.
 function drawShot(b, x, y) {
   const sp = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp, k = tune.trailLength;
-  if (b.kind === 'mg') {
-    airLines(x, y, ux, uy, 40 * k, 6, 'rgba(255,255,255,0.8)', 1.4);
-    streak(x, y, ux, uy, sp * 0.045 * k, 4, 'rgba(255,246,214,1)', 'rgba(255,214,140,0)');
-    ctx.fillStyle = '#fffdf2'; ctx.beginPath(); ctx.ellipse(x, y, 4, 2.4, Math.atan2(uy, ux), 0, TAU); ctx.fill();
-  } else if (b.kind === 'shot') {
-    airLines(x, y, ux, uy, 30 * k, 5, 'rgba(255,255,255,0.7)', 1.3);
-    streak(x, y, ux, uy, sp * 0.035 * k, 4.5, 'rgba(255,236,190,1)', 'rgba(255,190,120,0)');
-    ctx.fillStyle = '#fff4d6'; ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill();
-  } else { // water: a droplet with a mist tail and two little trailing drops
-    const set = b.splash;
-    airLines(x, y, ux, uy, 34 * k, 7, 'rgba(240,252,255,0.85)', 1.5);
-    streak(x, y, ux, uy, sp * 0.05 * k, 7, 'rgba(217,238,242,0.9)', 'rgba(217,238,242,0)');
-    ctx.fillStyle = 'rgba(217,238,242,0.8)';
-    for (const [d, r] of [[12, 2.4], [21, 1.6]]) { ctx.beginPath(); ctx.arc(x - ux * d * k, y - uy * d * k, r, 0, TAU); ctx.fill(); }
-    ctx.fillStyle = set ? '#e6fff4' : '#d9eef2'; ctx.strokeStyle = set ? '#38c98a' : '#8fb3ba'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.ellipse(x, y, 6, 4, Math.atan2(uy, ux), 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + ux * 1.5 - uy * 1.5, y + uy * 1.5 + ux * 1.5, 1.4, 0, TAU); ctx.fill();
-  }
+  if (b.kind === 'mg') airLines(x, y, ux, uy, 26 * k, 5, '#fffbea', 2.2);
+  else if (b.kind === 'shot') airLines(x, y, ux, uy, 20 * k, 4.5, '#fff1d0', 2);
+  else airLines(x, y, ux, uy, 24 * k, 6, b.splash ? '#c8ffe4' : '#dff6fb', 2.4, b.splash ? 'rgba(30,120,80,0.45)' : 'rgba(60,110,125,0.45)'); // water
 }
 function drawYarnShot(b, x, y) { // a spinning yarn ball, its loose thread whipping behind it
   const sp = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp, t = b.t || 0, k = tune.trailLength;
