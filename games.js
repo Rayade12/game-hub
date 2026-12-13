@@ -48,6 +48,13 @@ window.GAMES = [
     color: "#9a7bff",
   },
   {
+    title: "냥병대: 인형 사냥단",
+    url: "./nyang-squad/",
+    icon: "🐾",
+    tags: ["슈팅", "파밍"],
+    color: "#e9a35f",
+  },
+  {
     title: "영웅 아카데미",
     url: "",
     icon: "🎓",
