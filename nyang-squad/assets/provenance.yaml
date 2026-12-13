@@ -9,3 +9,9 @@
 #   date: 2026-01-31
 #   ships: true               # false for a file only the build uses
 #   placeholder: true         # until it is replaced; leave the line out otherwise
+- path: assets/sprites.webp
+  origin: ai
+  tool: "made by the user in ChatGPT (references/nyang-squad-sprites.png); background removed and cut into cells by references/nyang-squad-cut-sprites.py"
+  model: "ChatGPT image generation (model not stated)"
+  date: 2026-12-13
+  ships: true

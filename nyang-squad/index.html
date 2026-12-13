@@ -24,7 +24,9 @@
 const params = new URLSearchParams(location.search);
 const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
 const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
-const W = 1280, H = 720;        // logical size
+let W = 1280, H = 720;          // logical size: 1280×720 wide, 720×1280 on a phone held upright
+let PORTRAIT = false;
+const WCX = 640;                // the world's centre x; on an upright screen the world is shifted to fit
 const PIXEL = false;
 const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Nanum Gothic",sans-serif';
 const TITLE = '냥병대: 인형 사냥단';
@@ -48,6 +50,8 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let view = { s: 1, ox: 0, oy: 0 };
 function fit() {
+  PORTRAIT = innerHeight > innerWidth * 1.1;
+  W = PORTRAIT ? 720 : 1280; H = PORTRAIT ? clamp(Math.round(720 * innerHeight / innerWidth), 1280, 1600) : 720; // a tall phone gets a taller view
   const k = Math.min(innerWidth / W, innerHeight / H);
   const s = k, r = s * (devicePixelRatio || 1);
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
@@ -72,6 +76,12 @@ function rrect(x, y, w, h, r) {
   ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
+// ---- Sprites: cats and items cut from one sheet (assets/sprites.webp) -------------------------
+const SPR = new Image(); SPR.src = 'assets/sprites.webp';
+const sprReady = () => SPR.complete && SPR.naturalWidth > 0; // until it loads, the code-drawn art stands in
+const CAT_CELL = [200, 250], ITEM_CELL = [168, 112], ITEM_TOP = 500; // cats: two rows of cells, items below
+const ITEM_COL = { mg: 0, water: 1, shot: 2, helmet: 3, vest: 4, belt: 5, pants: 6, boots: 7 };
+
 // ---- Input -----------------------------------------------------------------------------
 const down = new Set(), hit = new Set();
 const pressed = code => hit.has(code);
@@ -92,7 +102,9 @@ canvas.addEventListener('pointerdown', e => {
   startAudio(); const p = toLogical(e);
   if (e.pointerType === 'touch') {
     mouse.touch = true;
-    if (scene === 'play' && p.x < W * 0.6 && stick.id === null) { stick.id = e.pointerId; stick.sx = p.x; stick.sy = p.y; stick.dx = stick.dy = 0; }
+    const g = scene === 'play' ? gunSlotAt(p.x, p.y) : -1; // tap a weapon slot to switch
+    if (g >= 0) { if (save.guns.includes(GUNS[g])) { P.gun = g; sfx('click'); } return; }
+    if (scene === 'play' && (PORTRAIT || p.x < W * 0.6) && stick.id === null) { stick.id = e.pointerId; stick.sx = p.x; stick.sy = p.y; stick.dx = stick.dy = 0; }
   } else mouse.touch = false;
   mouse.x = p.x; mouse.y = p.y; mouse.down = true; mouse.clicked = true; mouse.moved = clockT;
   canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
@@ -234,15 +246,15 @@ const itemCost = (base, it) => Math.round(base * [1, 2, 4, 8, 6][it.rarity]);
 // ---- Cats: grades by colour, each with its own fur and one trait -------------------------------
 // Grade colours are the gear's: 흰(일반) → 파랑(희귀) → 보라(영웅) → 주황(전설).
 const CAT_GRADES = 4;
-const FURS = [ // base, stripe, belly, inner ear, eye; pattern draws extra patches
-  { name: '치즈', base: '#e9a35f', stripe: '#cf8746', belly: '#f6e3c4', ear: '#e8b1a3', eye: '#3d352b' },
-  { name: '흰냥이', base: '#f4f1ea', stripe: '#e2dccf', belly: '#fffdf8', ear: '#efb7b0', eye: '#4b6f8c' },
-  { name: '고등어', base: '#a3a19a', stripe: '#6f6d68', belly: '#ece7dc', ear: '#d9a9a0', eye: '#5a7a3a' },
-  { name: '까망이', base: '#4a4542', stripe: '#363230', belly: '#5d5753', ear: '#8a6a68', eye: '#e8c547' },
-  { name: '삼색이', base: '#f7f3ea', stripe: '#e3a25a', belly: '#fffdf8', ear: '#efb7b0', eye: '#3d352b', pattern: 'calico' },
-  { name: '샴', base: '#efe2cc', stripe: '#6b5242', belly: '#f8efdf', ear: '#6b5242', eye: '#4a86c8', pattern: 'point' },
-  { name: '갈색 줄무늬', base: '#9b7b5b', stripe: '#6b513a', belly: '#efe0c8', ear: '#d9a9a0', eye: '#3d352b' },
-  { name: '크림', base: '#f1d3a1', stripe: '#dcb47a', belly: '#fbf0dc', ear: '#efb7b0', eye: '#3d352b' },
+const FURS = [ // spr: column in the sprite sheet; dress: the dressed-up look a blue or better cat wears (-1: none); the colours draw the fallback cat
+  { name: '치즈', spr: 1, dress: 1, base: '#e9a35f', stripe: '#cf8746', belly: '#f6e3c4', ear: '#e8b1a3', eye: '#3d352b' },
+  { name: '흰냥이', spr: 5, dress: 5, base: '#f4f1ea', stripe: '#e2dccf', belly: '#fffdf8', ear: '#efb7b0', eye: '#4b6f8c' },
+  { name: '고등어', spr: 2, dress: 2, base: '#a3a19a', stripe: '#6f6d68', belly: '#ece7dc', ear: '#d9a9a0', eye: '#5a7a3a' },
+  { name: '까망이', spr: 4, dress: 4, base: '#4a4542', stripe: '#363230', belly: '#5d5753', ear: '#8a6a68', eye: '#e8c547' },
+  { name: '삼색이', spr: 6, dress: -1, base: '#f7f3ea', stripe: '#e3a25a', belly: '#fffdf8', ear: '#efb7b0', eye: '#3d352b', pattern: 'calico' },
+  { name: '샴', spr: 3, dress: 3, base: '#efe2cc', stripe: '#6b5242', belly: '#f8efdf', ear: '#6b5242', eye: '#4a86c8', pattern: 'point' },
+  { name: '갈색 줄무늬', spr: 0, dress: 0, base: '#9b7b5b', stripe: '#6b513a', belly: '#efe0c8', ear: '#d9a9a0', eye: '#3d352b' },
+  { name: '크림', spr: 3, dress: 3, base: '#f1d3a1', stripe: '#dcb47a', belly: '#fbf0dc', ear: '#efb7b0', eye: '#3d352b' },
 ];
 const TRAITS = { // one per cat; its value grows with the grade (catTraitGrow)
   gold: { name: '골드냥', fmt: v => `골드 +${v}%`, base: 10 },
@@ -325,13 +337,13 @@ function stats() {
 
 // ---- World -------------------------------------------------------------------------------
 let scene, state, P, ST;
-const BX = () => (W - tune.bridgeWidth) / 2; // bridge left edge (world x = screen x)
+const BX = () => WCX - tune.bridgeWidth / 2; // bridge left edge (world x = screen x)
 function reset() {
   seed = Number(params.get('seed')) || CONFIG.seed;
   if (!save) loadSave();
   ST = stats();
   const L = tune.bridgeLength;
-  P = { x: W / 2, y: -60, vx: 0, vy: 0, hp: ST.hp, max: ST.hp, gun: save.guns.includes('mg') ? 0 : 0, cd: 0,
+  P = { x: WCX, y: -60, vx: 0, vy: 0, hp: ST.hp, max: ST.hp, gun: save.guns.includes('mg') ? 0 : 0, cd: 0,
     inv: 0, face: 1, ang: -Math.PI / 2, bob: 0, recoil: 0, flash: 0, muzzle: 0 };
   state = { t: 0, score: 0, gained: '', enemies: [], bullets: [], ebullets: [], parts: [], coins: [], drops: [],
     chests: [], camY: P.y - H * 0.62, shake: 0, nextWave: -260, waves: 0, trickleT: 0, bag: [], runGold: 0,
@@ -340,11 +352,11 @@ function reset() {
   for (let i = 0; i < n; i++) {
     const f = (i + 1) / (n + 1) * 0.85 + 0.05;
     // the first chest sits in the middle of the path, early: it hands over the next gun
-    if (i === 0) state.chests.push({ x: W / 2, y: -tune.firstChest, open: false, idx: i });
+    if (i === 0) state.chests.push({ x: WCX, y: -tune.firstChest, open: false, idx: i });
     else state.chests.push({ x: BX() + 70 + rng() * (tune.bridgeWidth - 140), y: -L * f, open: false, idx: i });
   }
   // first minute: a few small rabbits walk in
-  for (let i = 0; i < 3; i++) spawnEnemy('rabbit', W / 2 + (i - 1) * 90, -420 - i * 40, 0.3);
+  for (let i = 0; i < 3; i++) spawnEnemy('rabbit', WCX + (i - 1) * 90, -420 - i * 40, 0.3);
 }
 
 function spawnEnemy(kind, x, y, warn = tune.spawnWarn) {
@@ -433,8 +445,8 @@ function damageEnemy(e, dmg, kx, ky, slip) {
 function startBoss() {
   state.bossOn = true;
   const L = tune.bridgeLength;
-  state.boss = spawnEnemy('boss', W / 2, -L - tune.arenaHeight + 140, 1.2);
-  if (!state.boss) { state.enemies.shift(); state.boss = spawnEnemy('boss', W / 2, -L - tune.arenaHeight + 140, 1.2); }
+  state.boss = spawnEnemy('boss', WCX, -L - tune.arenaHeight + 140, 1.2);
+  if (!state.boss) { state.enemies.shift(); state.boss = spawnEnemy('boss', WCX, -L - tune.arenaHeight + 140, 1.2); }
   toast('태엽 광대 인형', '#f0e6c8');
 }
 function bossDefeated(b) {
@@ -553,12 +565,12 @@ function updatePlay(dt) {
   P.x += P.vx * dt; P.y += P.vy * dt;
   const bx = BX(), arena = P.y < -L;
   const half = arena ? tune.bridgeWidth / 2 + 120 : tune.bridgeWidth / 2;
-  P.x = clamp(P.x, W / 2 - half + 18, W / 2 + half - 18);
+  P.x = clamp(P.x, WCX - half + 18, WCX + half - 18);
   P.y = clamp(P.y, top + 40, Math.max(-40, state.camY + H - 40));
   if (im > 0) P.bob += dt * 12;
   state.maxY = Math.min(state.maxY, P.y);
   // aim: mouse when it moved lately, else the nearest doll (phone, keys only)
-  const sx = P.x, sy = P.y - 18 - state.camY;
+  const sx = P.x + wox(), sy = P.y - 18 - state.camY;
   const auto = mouse.touch || clockT - mouse.moved > 3;
   const target = nearestEnemy(tune.autoFireRange);
   if (auto) { if (target) P.ang = Math.atan2(target.y - P.y + 18, target.x - P.x); else if (im) P.ang = Math.atan2(iy, ix); }
@@ -574,6 +586,8 @@ function updatePlay(dt) {
   const lead = Math.sin(P.ang) * 50;
   const want = clamp(P.y - H * 0.62 + lead, top - 60, -H + 40);
   state.camY += (want - state.camY) * Math.min(1, dt * 5);
+  const room = Math.max(0, tune.bridgeWidth / 2 + 134 - W / 2); // the plaza is wider than an upright screen
+  state.camX = (state.camX || 0) + (clamp(P.x - WCX, -room, room) - (state.camX || 0)) * Math.min(1, dt * 5);
   // waves
   if (!state.bossOn) {
     if (P.y < state.nextWave && P.y > -L + 200) { spawnWave(); state.nextWave -= tune.waveGap; state.trickleT = 0; }
@@ -615,7 +629,7 @@ function updatePlay(dt) {
     e.vx *= Math.exp(-fr * dt); e.vy *= Math.exp(-fr * dt);
     e.x += e.vx * dt; e.y += e.vy * dt;
     const eh = e.y < -L ? tune.bridgeWidth / 2 + 120 : tune.bridgeWidth / 2;
-    e.x = clamp(e.x, W / 2 - eh + e.r, W / 2 + eh - e.r);
+    e.x = clamp(e.x, WCX - eh + e.r, WCX + eh - e.r);
     e.y = Math.max(e.y, top + e.r);
     if (e.y > state.camY + H + 260 && e.kind !== 'boss') e.dead = true; // left far behind
     if (Math.hypot(e.x - P.x, e.y - P.y) < e.r + tune.playerRadius) {
@@ -722,7 +736,7 @@ function finishRun() {
 const C = { water: '#9fbcbd', waterDark: '#8aa9ab', plank: '#d3c6a6', plankDark: '#b9ab88', plankLine: '#a8997a', rail: '#8c7e62', rope: '#6f6450',
   cream: '#f6e3c4', orange: '#e9a35f', stripe: '#cf8746', khaki: '#9aa58a', khakiDark: '#7c8770', ink: '#3d352b' };
 function worldY(y) { return y - state.camY; }
-function drawBridge(camY, t) {
+function drawBridge(camY, t, ox = W / 2 - WCX) {
   const L = tune.bridgeLength, bw = tune.bridgeWidth, bx = BX();
   clear(C.water);
   // water ripples
@@ -731,6 +745,7 @@ function drawBridge(camY, t) {
   for (let y = -off; y < H + 80; y += 80) for (let x = ((y + camY) / 80 % 2 ? 40 : 0); x < W; x += 160) {
     ctx.beginPath(); ctx.arc(x + Math.sin(t + y) * 6, y, 18, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
   }
+  ctx.save(); ctx.translate(ox, 0);
   // pylons
   for (let wy = Math.floor(camY / 600) * 600; wy < camY + H + 600; wy += 600) {
     if (wy > 0 || wy < -L) continue;
@@ -751,17 +766,21 @@ function drawBridge(camY, t) {
     for (let y = -(((camY % 90) + 90) % 90); y < H; y += 90) { if (y < y0 || y > y1) continue; for (const x of [bx - 11, bx + bw - 5]) { ctx.fillStyle = C.rope; rrect(x, y - 8, 16, 16, 4); ctx.fill(); } }
   }
   // the entrance
-  if (-camY > -40 && -camY < H + 40) { ctx.fillStyle = '#b9ab88'; ctx.fillRect(bx - 60, -camY, bw + 120, 40); textO('입구', W / 2, -camY + 22, 15, '#f2ead8'); }
+  if (-camY > -40 && -camY < H + 40) { ctx.fillStyle = '#b9ab88'; ctx.fillRect(bx - 60, -camY, bw + 120, 40); textO('입구', WCX, -camY + 22, 15, '#f2ead8'); }
   // the boss plaza at the top
   const ay0 = -L - tune.arenaHeight - camY, ay1 = -L - camY;
   if (ay1 > -40 && ay0 < H + 40) {
     const half = bw / 2 + 120;
-    ctx.fillStyle = '#c8b993'; rrect(W / 2 - half, ay0, half * 2, ay1 - ay0 + 6, 30); ctx.fill();
+    ctx.fillStyle = '#c8b993'; rrect(WCX - half, ay0, half * 2, ay1 - ay0 + 6, 30); ctx.fill();
     ctx.strokeStyle = '#a8997a'; ctx.lineWidth = 2;
-    for (let i = 1; i < 5; i++) { ctx.beginPath(); ctx.ellipse(W / 2, (ay0 + ay1) / 2, half * i / 5, (ay1 - ay0) / 2 * i / 5, 0, 0, TAU); ctx.stroke(); }
-    ctx.fillStyle = C.rail; ctx.lineWidth = 10; ctx.strokeStyle = C.rail; rrect(W / 2 - half, ay0, half * 2, ay1 - ay0 + 6, 30); ctx.stroke();
+    for (let i = 1; i < 5; i++) { ctx.beginPath(); ctx.ellipse(WCX, (ay0 + ay1) / 2, half * i / 5, (ay1 - ay0) / 2 * i / 5, 0, 0, TAU); ctx.stroke(); }
+    ctx.fillStyle = C.rail; ctx.lineWidth = 10; ctx.strokeStyle = C.rail; rrect(WCX - half, ay0, half * 2, ay1 - ay0 + 6, 30); ctx.stroke();
   }
+  ctx.restore();
 }
+function gunSlotX(i) { return W / 2 - 96 + i * 64; }
+function gunSlotAt(x, y) { for (let i = 0; i < 3; i++) if (x >= gunSlotX(i) - 4 && x <= gunSlotX(i) + 60 && y >= H - 60) return i; return -1; }
+function wox() { return W / 2 - WCX - (state.camX || 0); } // world x to screen x
 function shadow(x, y, rx) { ctx.fillStyle = 'rgba(60,50,35,0.22)'; ctx.beginPath(); ctx.ellipse(x, y, rx, rx * 0.36, 0, 0, TAU); ctx.fill(); }
 function stitch(fn, c = '#5b5045') { ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = c; ctx.lineWidth = 1.5; fn(); ctx.restore(); }
 function buttonEye(x, y, r, c = '#2f2a26') {
@@ -783,6 +802,13 @@ function drawCat(x, y, o = {}) {
   }
   ctx.save(); ctx.scale(face, 1); ctx.translate(0, -bob);
   if (o.flash > 0) ctx.globalAlpha = 0.55;
+  if (sprReady()) {
+    const dressed = grade >= 1 && F.dress >= 0, [cw, ch] = CAT_CELL, k = 0.37;
+    ctx.drawImage(SPR, (dressed ? F.dress : F.spr) * cw, dressed ? ch : 0, cw, ch, -cw * k / 2, -ch * k + 2, cw * k, ch * k);
+    ctx.restore();
+    if (o.gun) drawGun(0, -30 - bob, o.ang ?? -Math.PI / 2, o.gun, eq.weapon, o.recoil || 0, o.muzzle || 0);
+    ctx.restore(); return;
+  }
   // tail
   ctx.strokeStyle = point ? F.stripe : F.base; ctx.lineWidth = 6; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(-10, -12); ctx.quadraticCurveTo(-28, -16, -24, -34); ctx.stroke();
@@ -1036,6 +1062,15 @@ function glint(x, y, r) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo
 function cottonEmblem(x, y, r) { ctx.fillStyle = '#fbf8f1'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x - r * 0.5, y, r * 0.6, 0, TAU); ctx.arc(x + r * 0.5, y, r * 0.6, 0, TAU); ctx.arc(x, y - r * 0.45, r * 0.65, 0, TAU); ctx.fill(); }
 function rivet(x, y) { ctx.fillStyle = METAL_LT; ctx.beginPath(); ctx.arc(x, y, 1.4, 0, TAU); ctx.fill(); }
 function drawItemIcon(it, x, y, s = 1, col) {
+  if (sprReady()) {
+    const c = ITEM_COL[it.slot === 'weapon' ? (it.gun || 'mg') : it.slot], [cw, ch] = ITEM_CELL;
+    const row = col ? Math.max(0, RARITY.findIndex(r => r.color === col)) : it.set ? 4 : (it.rarity || 0);
+    const grey = col && RARITY.every(r => r.color !== col), k = 0.27 * s;
+    ctx.save();
+    if (grey) { ctx.globalAlpha *= 0.35; ctx.filter = 'grayscale(1) brightness(0.7)'; }
+    ctx.drawImage(SPR, c * cw, ITEM_TOP + row * ch, cw, ch, x - cw * k / 2, y - ch * k / 2, cw * k, ch * k);
+    ctx.restore(); return;
+  }
   const c = col || RARITY[it.rarity].color, r = col ? 0 : (it.rarity || 0), grey = !!col;
   const dk = shade(c, -0.45), lt = shade(c, 0.55);
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -1153,7 +1188,8 @@ function drawPlay() {
   ctx.save();
   if (sh > 0.3) ctx.translate(rr(-sh, sh) * 0.5, rr(-sh, sh) * 0.5);
   const camY = state.camY;
-  drawBridge(camY, t);
+  drawBridge(camY, t, wox());
+  ctx.translate(wox(), 0);
   // telegraphs: the threat is always clear
   for (const g of state.telegraphs) {
     const k = g.t / g.max;
@@ -1213,7 +1249,7 @@ function drawHUD() {
   text(`${state.bag.length}`, 214, 66, 18, '#fff8e6', 'left', 'bold');
   // weapons 1 2 3
   for (let i = 0; i < 3; i++) {
-    const x = W / 2 - 96 + i * 64, y = H - 52, g = GUNS[i], has = save.guns.includes(g), on = P.gun === i;
+    const x = gunSlotX(i), y = H - 52, g = GUNS[i], has = save.guns.includes(g), on = P.gun === i;
     ctx.fillStyle = on ? 'rgba(246,227,196,0.9)' : 'rgba(43,42,38,0.55)'; rrect(x, y, 56, 40, 8); ctx.fill();
     if (has) drawGun(x + 16, y + 22, 0, g, null, 0, 0);
     else { ctx.fillStyle = '#8a8270'; rrect(x + 20, y + 18, 16, 13, 3); ctx.fill(); ctx.strokeStyle = '#8a8270'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + 28, y + 18, 5, Math.PI, TAU); ctx.stroke(); }
@@ -1237,13 +1273,13 @@ function drawHUD() {
   text(`세트 ${n}/6`, W - 66, 42, 15, n >= 2 ? '#bfe8cf' : '#d8d0bf', 'center', 'bold');
   // boss bar
   if (state.boss && !state.boss.dead && state.boss.warn <= 0) {
-    const b = state.boss;
-    ctx.fillStyle = 'rgba(43,42,38,0.6)'; rrect(W / 2 - 260, 18, 520, 34, 10); ctx.fill();
-    ctx.fillStyle = '#9c88b0'; rrect(W / 2 - 250, 34, 500 * clamp(b.hp / b.max, 0, 1), 12, 6); ctx.fill();
-    text('태엽 광대 인형', W / 2, 26, 13, '#f2ead8', 'center', 'bold');
+    const b = state.boss, by = PORTRAIT ? 96 : 18;
+    ctx.fillStyle = 'rgba(43,42,38,0.6)'; rrect(W / 2 - 260, by, 520, 34, 10); ctx.fill();
+    ctx.fillStyle = '#9c88b0'; rrect(W / 2 - 250, by + 16, 500 * clamp(b.hp / b.max, 0, 1), 12, 6); ctx.fill();
+    text('태엽 광대 인형', W / 2, by + 8, 13, '#f2ead8', 'center', 'bold');
   }
   // toasts
-  state.toasts.forEach((t, i) => { ctx.globalAlpha = clamp(1.6 - t.t, 0, 1); textO(t.s, W / 2, 150 + i * 34 - t.t * 14, 24, t.c); ctx.globalAlpha = 1; });
+  state.toasts.forEach((t, i) => { ctx.globalAlpha = clamp(1.6 - t.t, 0, 1); textO(t.s, W / 2, (PORTRAIT ? 190 : 150) + i * 34 - t.t * 14, 24, t.c); ctx.globalAlpha = 1; });
   if (state.cleared && scene === 'play') textO('다리 돌파!', W / 2, H / 2 - 120, 52, '#fff8e6');
   // phone stick
   if (stick.id !== null) { ctx.strokeStyle = 'rgba(255,248,230,0.5)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(stick.sx, stick.sy, 50, 0, TAU); ctx.stroke(); ctx.fillStyle = 'rgba(255,248,230,0.5)'; ctx.beginPath(); ctx.arc(stick.sx + clamp(stick.dx, -50, 50), stick.sy + clamp(stick.dy, -50, 50), 20, 0, TAU); ctx.fill(); }
@@ -1251,12 +1287,25 @@ function drawHUD() {
 
 // ---- UI helpers: buttons for mouse and touch -------------------------------------------------
 let buttons = [];
+let UI = null; // a wide layout drawn scaled into an upright screen: {x, y, s, W, H}
+function uiBox(cw = 740) { // draw the next part as if on the wide screen, centred and scaled to fit
+  const s = Math.min(1, (W - 16) / cw);
+  UI = { x: W / 2 - WCX * s, y: H / 2 - 360 * s, s, W, H };
+  ctx.save(); ctx.translate(UI.x, UI.y); ctx.scale(s, s); W = 1280; H = 720;
+}
+function uiShift() { // an upright 720×1280 layout, centred on a taller screen
+  const dy = Math.floor((H - 1280) / 2); UI = { x: 0, y: dy, s: 1, W, H };
+  ctx.save(); ctx.translate(0, dy);
+}
+function uiEnd() { if (!UI) return; ctx.restore(); W = UI.W; H = UI.H; UI = null; }
+function addBtn(b) { if (UI) { b.x = UI.x + b.x * UI.s; b.y = UI.y + b.y * UI.s; b.w *= UI.s; b.h *= UI.s; } buttons.push(b); }
 function button(id, x, y, w, h, label, opt = {}) {
-  const hov = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
+  const mx = UI ? (mouse.x - UI.x) / UI.s : mouse.x, my = UI ? (mouse.y - UI.y) / UI.s : mouse.y;
+  const hov = mx >= x && mx <= x + w && my >= y && my <= y + h;
   ctx.fillStyle = opt.off ? 'rgba(90,84,74,0.6)' : opt.primary ? (hov ? '#f6e3c4' : '#e9cfa2') : (hov ? '#6f6656' : '#5b5449');
   rrect(x, y, w, h, 10); ctx.fill();
   text(label, x + w / 2, y + h / 2 + 1, opt.size || 17, opt.primary ? '#3d352b' : opt.off ? '#a59d8c' : '#f6efe0', 'center', 'bold');
-  buttons.push({ id, x, y, w, h, off: opt.off });
+  addBtn({ id, x, y, w, h, off: opt.off });
 }
 function clickedButton() {
   if (!mouse.clicked) return null;
@@ -1324,6 +1373,7 @@ function updateLoadout() {
   }
 }
 function drawLoadout() {
+  if (PORTRAIT) return drawLoadoutTall();
   buttons = [];
   clear('#4a463e');
   // soft plank floor
@@ -1443,6 +1493,7 @@ function catInfo(c, x, y) { // name, grade, trait and grade bonus, as labels
   if (c.grade) text(`체력 +${tune.catGradeHp * c.grade} · 공격 +${tune.catGradeAtk * c.grade}% · 이동 +${tune.catGradeMove * c.grade}%`, x, y + 82, 14, '#cfc6b4', 'center');
 }
 function drawCats() {
+  if (PORTRAIT) return drawCatsTall();
   buttons = [];
   clear('#4a463e');
   ctx.fillStyle = '#56514a'; for (let y = 0; y < H; y += 34) ctx.fillRect(0, y, W, 2);
@@ -1486,9 +1537,141 @@ function drawCats() {
   button('back', W - 300, 606, 270, 64, '정비 (Esc)', { size: 22 });
   if (catShow) drawCatShow(catShow);
 }
+// ---- Upright phone: the same screens stacked, the cat panel on top ------------------------------
+function coin(x, y, r = 12) { ctx.fillStyle = '#c9a959'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.fillStyle = '#e2c983'; ctx.beginPath(); ctx.arc(x - r * 0.18, y - r * 0.18, r * 0.42, 0, TAU); ctx.fill(); }
+function drawLoadoutTall() {
+  buttons = [];
+  clear('#4a463e');
+  ctx.fillStyle = '#56514a'; for (let y = 0; y < H; y += 34) ctx.fillRect(0, y, W, 2);
+  uiShift();
+  // 정비: the cat, stats and set
+  panel(16, 16, 688, 384);
+  text('정비', 360, 44, 26, '#f6e3c4', 'center', 'bold');
+  drawCat(180, 300, { ...catLook(), scale: 2.4, equip: save.equip, gun: GUNS[0], ang: -0.3, face: 1 });
+  const s = stats(), n = setCount();
+  const rows = [['체력', s.hp], ['방어', s.armor], ['공격', `+${s.atk}%`], ['이동', `+${Math.round(s.move)}%`], ['관통', `+${s.pierce}`], ['골드', `+${Math.round(s.gold)}%`]];
+  rows.forEach(([k, v], i) => { const x = 368 + (i % 2) * 168, y = 92 + Math.floor(i / 2) * 36; text(k, x, y, 19, '#cfc6b4', 'left'); text(String(v), x + 148, y, 19, '#f6efe0', 'right', 'bold'); });
+  text(SET_NAME, 525, 214, 18, n ? RARITY[4].color : '#a59d8c', 'center', 'bold');
+  text(SETS.cotton.tag, 525, 238, 15, n ? '#bfe9f0' : '#a59d8c', 'center', 'bold');
+  SETS.cotton.bonus.forEach(([k, v], i) => {
+    const on = n >= +k, y = 258 + i * 42; ctx.fillStyle = on ? 'rgba(0,240,122,0.18)' : 'rgba(90,84,74,0.5)'; rrect(360, y, 330, 34, 8); ctx.fill();
+    text(`${k}세트`, 374, y + 17, 17, on ? RARITY[4].color : '#a59d8c', 'left', 'bold'); text(v, 676, y + 17, 16, on ? '#e8fff0' : '#a59d8c', 'right');
+  });
+  // 장착
+  panel(16, 412, 688, 176);
+  text('장착', 360, 436, 20, '#f6e3c4', 'center', 'bold');
+  SLOTS.forEach((sl, i) => {
+    const x = 28 + i * 112, y = 456, it = save.equip[sl], on = sel && sel.from === 'equip' && sel.slot === sl;
+    ctx.fillStyle = on ? '#6f6656' : '#5b5449'; rrect(x, y, 104, 120, 10); ctx.fill();
+    if (it) { ctx.strokeStyle = RARITY[it.rarity].color; ctx.lineWidth = 2.5; rrect(x, y, 104, 120, 10); ctx.stroke(); drawItemIcon(it, x + 52, y + 50, 1.5); }
+    else drawItemIcon({ slot: sl, gun: 'mg' }, x + 52, y + 50, 1.5, '#6e685c');
+    text(SLOT_NAME[sl], x + 52, y + 102, 17, '#e8dfcd', 'center', 'bold');
+    addBtn({ id: 'eq:' + sl, x, y, w: 104, h: 120 });
+  });
+  // 가방
+  panel(16, 600, 688, 280);
+  text(`가방 ${save.bag.length}/${tune.bagSize}`, 40, 628, 20, '#f6e3c4', 'left', 'bold');
+  button('pickmode', 548, 608, 144, 42, pick ? '완료' : '선택 판매', { size: 17, primary: !!pick, off: !save.bag.length && !pick });
+  save.bag.slice(0, 30).forEach((it, i) => {
+    const x = 30 + (i % 10) * 67, y = 660 + Math.floor(i / 10) * 70;
+    const on = pick ? pick.has(it.id) : sel && sel.from === 'bag' && sel.i === i;
+    ctx.fillStyle = on ? '#7a705f' : '#5b5449'; rrect(x, y, 61, 64, 8); ctx.fill();
+    ctx.strokeStyle = RARITY[it.rarity].color; ctx.lineWidth = on ? 3 : 1.5; rrect(x, y, 61, 64, 8); ctx.stroke();
+    if (pick && !on) ctx.globalAlpha = 0.45;
+    drawItemIcon(it, x + 30, y + 32, 1.15); ctx.globalAlpha = 1;
+    if (pick && on) {
+      ctx.fillStyle = '#e9cfa2'; ctx.beginPath(); ctx.arc(x + 51, y + 10, 9, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#3d352b'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(x + 46, y + 10); ctx.lineTo(x + 50, y + 14); ctx.lineTo(x + 56, y + 6); ctx.stroke();
+    }
+    addBtn({ id: 'bag:' + i, x, y, w: 61, h: 64 });
+  });
+  if (!save.bag.length) text('비어 있음', 360, 760, 19, '#a59d8c');
+  // the chosen item, or the picked ones to sell
+  panel(16, 892, 688, 272);
+  const it = selectedItem();
+  if (pick) {
+    text('선택 판매', 40, 922, 22, '#f6e3c4', 'left', 'bold');
+    text(`${pick.size}개 선택`, 40, 954, 18, '#cfc6b4', 'left');
+    if (save.bag.some(i => i.set && pick.has(i.id))) text('세트 포함', 680, 954, 17, RARITY[4].color, 'right', 'bold');
+    for (let r = 0; r < 5; r++) {
+      const cnt = save.bag.filter(i => i.rarity === r).length, x = 32 + r * 132;
+      button('pickr:' + r, x, 976, 124, 56, `${RARITY[r].name} ${cnt}`, { size: 17, off: !cnt });
+      ctx.fillStyle = RARITY[r].color; ctx.fillRect(x + 10, 1024, 104, 3);
+    }
+    button('pickmode', 32, 1064, 170, 76, '취소', { size: 20 });
+    button('sellpicked', 218, 1064, 470, 76, `판매 ${pick.size}개 · +${pickGold()}`, { primary: true, size: 23, off: !pick.size });
+  } else if (it) {
+    itemCard(it, 28, 912, 328, sel.from === 'bag' ? save.equip[it.slot] || null : undefined);
+    if (sel.from === 'bag' && save.equip[it.slot]) { text('착용 중', 528, 903, 13, '#cfc6b4', 'center'); itemCard(save.equip[it.slot], 364, 912, 328); }
+    const rc = itemCost(tune.rerollCostBase, it);
+    if (sel.from === 'bag') {
+      button('equip', 28, 1080, 150, 66, '장착', { size: 20 });
+      button('sell', 188, 1080, 200, 66, `팔기 +${itemCost(tune.sellBase, it)}`, { size: 20 });
+    } else button('unequip', 28, 1080, 150, 66, '벗기', { size: 20, off: save.bag.length >= tune.bagSize });
+    button('reroll', 398, 1080, 294, 66, `옵션 굴리기 ${rc}`, { size: 20, off: save.gold < rc });
+  } else text('장비 선택', 360, 1028, 22, '#a59d8c');
+  // bottom: gold, cat, go
+  coin(36, 1204, 13);
+  text(`${save.gold}`, 58, 1204, 26, '#f6efe0', 'left', 'bold');
+  text(`돌파 ${save.clears}회`, 24, 1244, 17, '#cfc6b4', 'left');
+  const ac = activeCat();
+  button('cats', 196, 1178, 244, 86, '', { size: 20 });
+  drawCat(240, 1252, { ...catLook(ac), scale: 0.72 });
+  text('고양이', 348, 1214, 23, '#f6efe0', 'center', 'bold');
+  ctx.fillStyle = RARITY[ac.grade].color; rrect(298, 1234, 100, 3, 1); ctx.fill();
+  button('go', 452, 1178, 252, 86, '출격', { primary: true, size: 28 });
+  uiEnd();
+}
+function drawCatsTall() {
+  buttons = [];
+  clear('#4a463e');
+  ctx.fillStyle = '#56514a'; for (let y = 0; y < H; y += 34) ctx.fillRect(0, y, W, 2);
+  uiShift();
+  const c = save.cats.find(k => k.id === catSel) || activeCat();
+  // 고양이: the cat looked at
+  panel(16, 16, 688, 400);
+  text('고양이', 360, 44, 26, '#f6e3c4', 'center', 'bold');
+  drawCat(180, 320, { ...catLook(c), scale: 2.4, equip: save.equip, gun: GUNS[0], ang: -0.3, face: 1, bob: clockT * 2 });
+  catInfo(c, 520, 130);
+  const on = c.id === save.activeCat;
+  button('use', 370, 320, 300, 70, on ? '출전 중' : '출전', { primary: !on, off: on, size: 22 });
+  // roster
+  panel(16, 428, 688, 562);
+  text(`보유 ${save.cats.length}/${tune.catRoster}`, 360, 454, 20, '#f6e3c4', 'center', 'bold');
+  rosterSorted().slice(0, 40).forEach((k, i) => {
+    const x = 30 + (i % 8) * 83, y = 476 + Math.floor(i / 8) * 101, picked = k.id === c.id;
+    ctx.fillStyle = picked ? '#7a705f' : '#5b5449'; rrect(x, y, 78, 94, 10); ctx.fill();
+    ctx.strokeStyle = RARITY[k.grade].color; ctx.lineWidth = picked ? 3.5 : 2; rrect(x, y, 78, 94, 10); ctx.stroke();
+    drawCat(x + 39, y + 82, { ...catLook(k), scale: 0.9 });
+    if (k.id === save.activeCat) { ctx.fillStyle = '#e9cfa2'; rrect(x + 4, y + 4, 36, 20, 6); ctx.fill(); text('출전', x + 22, y + 14, 12, '#3d352b', 'center', 'bold'); }
+    addBtn({ id: 'cat:' + k.id, x, y, w: 78, h: 94 });
+  });
+  // merge and pull
+  panel(16, 1002, 688, 136);
+  for (let g = 0; g < CAT_GRADES - 1; g++) {
+    const have = save.cats.filter(k => k.grade === g).length, need = mergeNeed(g), x = 28 + g * 148;
+    button('merge:' + g, x, 1016, 140, 108, '', { off: have < need });
+    text(`합성 ${have}/${need}`, x + 70, 1046, 19, have >= need ? '#f6efe0' : '#a59d8c', 'center', 'bold');
+    ctx.fillStyle = RARITY[g].color; ctx.beginPath(); ctx.arc(x + 34, 1088, 10, 0, TAU); ctx.fill();
+    text('→', x + 70, 1088, 20, '#f6efe0', 'center', 'bold');
+    ctx.fillStyle = RARITY[g + 1].color; ctx.beginPath(); ctx.arc(x + 106, 1088, 10, 0, TAU); ctx.fill();
+  }
+  const full = save.cats.length >= tune.catRoster;
+  button('pull', 476, 1016, 216, 108, '', { primary: true, off: save.gold < tune.catPullCost || full });
+  text(full ? '보관함 가득' : '뽑기', 584, 1050, 26, '#3d352b', 'center', 'bold');
+  coin(560, 1092, 10);
+  text(`${tune.catPullCost}`, 576, 1092, 20, '#3d352b', 'left', 'bold');
+  // bottom
+  coin(36, 1214, 13);
+  text(`${save.gold}`, 58, 1214, 26, '#f6efe0', 'left', 'bold');
+  button('back', 452, 1170, 252, 86, '정비', { size: 26 });
+  uiEnd();
+  if (catShow) drawCatShow(catShow);
+}
 function drawCatShow(k) { // the new cat, in a burst of its grade colour
   buttons = []; // the popup takes every click; nothing under it can be pressed
   ctx.fillStyle = 'rgba(30,28,25,0.7)'; ctx.fillRect(0, 0, W, H);
+  uiBox();
   const gc = RARITY[k.grade].color, cx = W / 2, cy = 300;
   ctx.save(); ctx.translate(cx, cy); ctx.rotate(clockT * 0.4); ctx.globalAlpha = 0.25 + 0.1 * k.grade;
   ctx.fillStyle = gc; for (let i = 0; i < 12; i++) { ctx.rotate(TAU / 12); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(260, -26); ctx.lineTo(260, 26); ctx.closePath(); ctx.fill(); }
@@ -1499,6 +1682,7 @@ function drawCatShow(k) { // the new cat, in a burst of its grade colour
   drawCat(cx, 392, { ...catLook(k), scale: 2.4, bob: clockT * 3 });
   catInfo(k, cx, 428);
   button('showok', cx - 110, 536, 220, 50, '확인 (Enter)', { primary: true });
+  uiEnd();
 }
 
 // ---- Down: keep the run's gear for gold, or let it go ---------------------------------------------
@@ -1525,6 +1709,7 @@ function drawOver() {
   buttons = [];
   drawPlay();
   ctx.fillStyle = 'rgba(30,28,25,0.6)'; ctx.fillRect(0, 0, W, H);
+  uiBox();
   panel(W / 2 - 360, 60, 720, 600);
   drawCat(W / 2 - 290, 172, { ...catLook(), scale: 1.2, equip: save.equip, face: 1 });
   cottonBurstIcon(W / 2 - 250, 140);
@@ -1547,6 +1732,7 @@ function drawOver() {
   if (state.bag.length > 7) text(`+${state.bag.length - 7}`, W / 2, 590, 15, '#a59d8c');
   text('K 지키기 · D 버리기', W / 2 - 330, 625, 14, '#a59d8c', 'left');
   button('ok', W / 2 + 120, 600, 210, 46, '확인 (Enter)', { primary: true });
+  uiEnd();
 }
 function cottonBurstIcon(x, y) { ctx.fillStyle = '#fbf8f1'; for (const [dx, dy, r] of [[0, 0, 7], [9, -4, 5], [-8, -5, 5], [4, 7, 4]]) { ctx.beginPath(); ctx.arc(x + dx, y + dy, r, 0, TAU); ctx.fill(); } }
 
@@ -1585,14 +1771,17 @@ const scenes = {
       if (!state.camY && state.camY !== 0) state.camY = -H;
       drawBridge(-H - t * 40, t);
       ctx.fillStyle = 'rgba(43,42,38,0.35)'; ctx.fillRect(0, 0, W, H);
+      uiBox(PORTRAIT ? 620 : 740);
       drawDoll({ kind: 'bear', t, r: 28, st: 'move', warn: 0 }, W / 2 + 190, 300);
       drawDoll({ kind: 'rabbit', t: t + 1, r: 14, st: 'move', warn: 0 }, W / 2 - 200, 280);
       drawDoll({ kind: 'sock', t: t + 2, r: 15, st: 'move', warn: 0 }, W / 2 + 90, 250);
       drawCat(W / 2, 470, { ...catLook(), scale: 2.2, equip: save.equip, gun: 'mg', ang: -1.2 + Math.sin(t) * 0.2, face: 1, bob: t * 6 });
       cottonBurstIcon(W / 2 + 150, 230);
       textO(TITLE, W / 2, 110, 64, '#fff8e6');
-      CONTROLS.forEach((c, i) => textO(c, W / 2, 530 + i * 30, 19, '#f2ead8'));
-      textO('Enter · 클릭: 출격', W / 2, H - 36, 24, '#f6e3c4');
+      if (!PORTRAIT) CONTROLS.forEach((c, i) => textO(c, W / 2, 530 + i * 30, 19, '#f2ead8'));
+      else ['끌기: 이동', '사격: 자동'].forEach((c, i) => textO(c, W / 2, 560 + i * 34, 22, '#f2ead8'));
+      uiEnd();
+      textO(PORTRAIT ? '터치: 출격' : 'Enter · 클릭: 출격', W / 2, H - (PORTRAIT ? 90 : 36), PORTRAIT ? 30 : 24, '#f6e3c4');
     },
   },
   play: {
@@ -1613,6 +1802,7 @@ const scenes = {
       buttons = [];
       drawPlay();
       ctx.fillStyle = 'rgba(30,28,25,0.55)'; ctx.fillRect(0, 0, W, H);
+      uiBox();
       panel(W / 2 - 340, 90, 680, 520);
       text('다리 돌파!', W / 2, 140, 40, '#f6e3c4', 'center', 'bold');
       text(`인형 ${state.kills} · 골드 +${state.runGold}`, W / 2, 186, 18, '#cfc6b4');
@@ -1635,6 +1825,7 @@ const scenes = {
       SLOTS.forEach((s, i) => drawItemIcon({ slot: s, gun: 'mg' }, W / 2 - 150 + i * 60, 486, 1, n.includes(s) ? RARITY[4].color : '#6e685c'));
       text(`${SET_NAME} ${new Set(n).size}/6`, W / 2, 522, 16, RARITY[4].color, 'center', 'bold');
       button('next', W / 2 - 120, 548, 240, 50, '정비 (Enter)', { primary: true });
+      uiEnd();
     },
   },
   loadout: { update: updateLoadout, draw: drawLoadout },
