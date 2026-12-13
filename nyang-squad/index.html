@@ -8,7 +8,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>냥병대: 인형 사냥단</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #2b2a26; overflow: hidden; touch-action: none; }
+  /* fixed and no overscroll: a downward drag never scrolls the page or pulls the address bar or refresh */
+  html, body { margin: 0; height: 100%; background: #2b2a26; overflow: hidden; touch-action: none; overscroll-behavior: none; }
+  body { position: fixed; inset: 0; }
   body { font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
   canvas { display: block; margin: 0 auto; cursor: crosshair; touch-action: none; }
 </style>
@@ -49,18 +51,34 @@ const TAU = Math.PI * 2;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let view = { s: 1, ox: 0, oy: 0 };
+let fitted = '';
+function viewSize() { const vv = window.visualViewport; return vv ? [Math.round(vv.width), Math.round(vv.height)] : [innerWidth, innerHeight]; }
+/** Some phones change the visible height (address bar) without a resize event: each frame checks. */
+function refit() { const [iw, ih] = viewSize(); if (iw + 'x' + ih !== fitted) fit(); }
 function fit() {
-  PORTRAIT = innerHeight > innerWidth * 1.1;
-  W = PORTRAIT ? 720 : 1280; H = PORTRAIT ? clamp(Math.round(720 * innerHeight / innerWidth), 1280, 1600) : 720; // a tall phone gets a taller view
-  const k = Math.min(innerWidth / W, innerHeight / H);
+  // the space the page really has: when a phone's address bar comes down, the game shrinks to fit under it
+  const [iw, ih] = viewSize(); fitted = iw + 'x' + ih;
+  PORTRAIT = ih > iw * 1.1;
+  W = PORTRAIT ? 720 : 1280; H = PORTRAIT ? clamp(Math.round(720 * ih / iw), 1280, 1600) : 720; // a tall phone gets a taller view
+  const k = Math.min(iw / W, ih / H);
   const s = k, r = s * (devicePixelRatio || 1);
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
   canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
-  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((ih - H * s) / 2)) + 'px';
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = true;
   view.s = s;
 }
 addEventListener('resize', fit); fit();
+if (window.visualViewport) visualViewport.addEventListener('resize', fit);
+// a drag on the page itself must not scroll it or pull the address bar down (iPhone ignores touch-action alone)
+document.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+// 전체 화면 (Android, PC): no address bar at all. iPhone Safari has no fullscreen for pages, so no button there.
+const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
 function text(s, x, y, size, c, align = 'center', weight = '') {
   ctx.fillStyle = c; ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align;
@@ -100,10 +118,11 @@ function toLogical(e) {
 }
 canvas.addEventListener('pointerdown', e => {
   startAudio(); const p = toLogical(e);
+  if (fullBtn && p.x >= fullBtn.x && p.x <= fullBtn.x + fullBtn.w && p.y >= fullBtn.y && p.y <= fullBtn.y + fullBtn.h) { toggleFull(); return; } // inside the tap itself, as browsers require
   if (e.pointerType === 'touch') {
     mouse.touch = true;
     const g = scene === 'play' ? gunSlotAt(p.x, p.y) : -1; // tap a weapon slot to switch
-    if (g >= 0) { if (save.guns.includes(GUNS[g])) { P.gun = g; sfx('click'); } return; }
+    if (g >= 0) { if (save.guns.includes(GUNS[g])) { switchGun(g); sfx('click'); } return; }
     if (scene === 'play' && (PORTRAIT || p.x < W * 0.6) && stick.id === null) { stick.id = e.pointerId; stick.sx = p.x; stick.sy = p.y; stick.dx = stick.dy = 0; }
   } else mouse.touch = false;
   mouse.x = p.x; mouse.y = p.y; mouse.down = true; mouse.clicked = true; mouse.moved = clockT;
@@ -183,12 +202,18 @@ const RARITY = [ // 최대 채도는 드롭 등급색만 쓴다
   { name: '전설', color: '#FF8C00', dim: '#c9a479' },
   { name: '세트', color: '#00F07A', dim: '#86c4a2' },
 ];
-const SET_NAME = '솜뭉치 특공대';
-// Each set makes one gun special. Later sets (샷건 특공대, 기관총 특공대) add a line here.
+// Each set makes one gun special: its bonus works in that gun's loadout (save.equips[gun]).
+// it.set holds the set's key; c is the set's badge colour (the item picture itself is the green set row).
 const SETS = {
-  cotton: { name: SET_NAME, gun: 'water', tag: '물총 특화',
+  yarn: { name: '실타래 특공대', short: '실타래', gun: 'mg', tag: '기관총 특화', c: '#f0a3c4', prefix: '실타래 특공',
+    bonus: [['2', '기관총 연사·피해'], ['4', '관통 +1 · 퍼짐 감소'], ['6', '가속 사격']] },
+  cotton: { name: '솜뭉치 특공대', short: '솜뭉치', gun: 'water', tag: '물총 특화', c: '#bfe9f0', prefix: '솜뭉치 특공',
     bonus: [['2', '물총 연사·피해'], ['4', '물방울 관통·미끄럼'], ['6', '물보라 폭발']] },
+  button: { name: '단추 특공대', short: '단추', gun: 'shot', tag: '샷건 특화', c: '#f2c45a', prefix: '단추 특공',
+    bonus: [['2', '산탄 +2 · 샷건 피해'], ['4', '넉백·연사'], ['6', '단추 폭발']] },
 };
+const SET_KEYS = Object.keys(SETS);
+const setOfGun = g => SET_KEYS.find(k => SETS[k].gun === g);
 const GUNS = ['mg', 'water', 'shot'];
 const GUN_NAME = { mg: '기관총', water: '물총', shot: '샷건' };
 const OPT = {
@@ -213,16 +238,23 @@ function rollOpts(item) {
   }
   item.opts = out;
 }
-function makeItem(slot, rarity) {
-  const m = MULT[rarity], it = { id: itemId++, slot, rarity, set: rarity === 4 };
-  if (slot === 'weapon') { it.gun = GUNS[Math.floor(rng() * 3)]; it.main = { atk: Math.round(8 * m) }; }
+function makeItem(slot, rarity, setKey) {
+  const m = MULT[rarity], it = { id: itemId++, slot, rarity, set: rarity === 4 ? setKey || 'cotton' : false };
+  if (it.set) it.star = 0;
+  if (slot === 'weapon') { it.gun = it.set ? SETS[it.set].gun : GUNS[Math.floor(rng() * 3)]; it.main = { atk: Math.round(8 * m) }; }
   if (slot === 'helmet') it.main = { hp: Math.round(10 * m) };
   if (slot === 'vest') it.main = { hp: Math.round(8 * m), armor: Math.round(6 * m) };
   if (slot === 'belt') it.main = { hp: Math.round(14 * m) };
   if (slot === 'pants') it.main = { armor: Math.round(10 * m) };
   if (slot === 'boots') it.main = { move: Math.round(4 * m) };
-  it.name = `${PREFIX[rarity]} ${slot === 'weapon' ? GUN_NAME[it.gun] : SLOT_NAME[slot]}`;
+  it.name = `${it.set ? SETS[it.set].prefix : PREFIX[rarity]} ${slot === 'weapon' ? GUN_NAME[it.gun] : SLOT_NAME[slot]}`;
   rollOpts(it); return it;
+}
+/** The item's main stats with its ★ (set awakening) applied. */
+function mainOf(it) {
+  const k = 1 + tune.awakenMainPerStar * (it.star || 0), out = {};
+  for (const key in it.main) out[key] = Math.round(it.main[key] * k);
+  return out;
 }
 function rollRarity() {
   const w = [tune.weightCommon, tune.weightRare, tune.weightEpic, tune.weightLegend];
@@ -234,7 +266,7 @@ function randomItem(minRarity = 0) {
   return makeItem(SLOTS[Math.floor(rng() * 6)], Math.max(minRarity, rollRarity()));
 }
 function mainLines(it) {
-  const m = it.main, out = [];
+  const m = mainOf(it), out = [];
   if (m.atk) out.push(['공격', `+${m.atk}%` + (it.gun ? ` (${GUN_NAME[it.gun]} +${m.atk * 2}%)` : '')]);
   if (m.hp) out.push(['체력', `+${m.hp}`]);
   if (m.armor) out.push(['방어', `+${m.armor}`]);
@@ -290,20 +322,33 @@ function catStats(st) { // the active cat's grade and trait add to the gear's st
 
 // ---- Save: versioned, in the browser ------------------------------------------------------
 const SAVE_KEY = 'nyang-squad-save';
-const SAVE_V = 2;
+const SAVE_V = 3;
 let save;
 function starterCats(s) { const c = { id: 1, grade: 0, fur: 0, trait: 'gold' }; s.cats = [c]; s.activeCat = 1; s.catNext = 2; s.pulls = 0; }
-function freshSave() { const s = { v: SAVE_V, gold: 0, equip: {}, bag: [], guns: ['mg'], clears: 0, nextId: 1 }; starterCats(s); return s; }
+function freshSave() { const s = { v: SAVE_V, gold: 0, equips: { mg: {}, water: {}, shot: {} }, tab: 'mg', target: 'yarn', bag: [], guns: ['mg'], clears: 0, nextId: 1 }; starterCats(s); return s; }
 function migrate(s) { // later versions add steps here, so a live player's save always loads
   if (!s || typeof s !== 'object') return freshSave();
   if (!s.v) s.v = 1;
   if (s.v < 2) { starterCats(s); s.v = 2; } // v2: cats roster; the cat you had becomes the first
+  if (s.v < 3) { // v3: one loadout per gun, three sets (set: true was the only set, 솜뭉치), ★ on set pieces
+    const old = s.equip || {}, g = old.weapon && old.weapon.gun || 'mg';
+    const fix = it => { if (it && it.set === true) { it.set = 'cotton'; it.star = 0; } };
+    Object.values(old).forEach(fix); (s.bag || []).forEach(fix);
+    s.equips = { mg: {}, water: {}, shot: {} }; s.equips[g] = old; delete s.equip;
+    s.tab = g; s.target = 'cotton'; s.v = 3;
+  }
+  return s;
+}
+/** save.equip is the loadout of the gun in use (save.tab): the loadout screen's tab, or the gun in hand. */
+function wireSave(s) {
+  Object.defineProperty(s, 'equip', { get() { return s.equips[s.tab] || (s.equips[s.tab] = {}); }, enumerable: false, configurable: true });
   return s;
 }
 function loadSave() {
-  if (params.get('fresh') === '1') { save = freshSave(); catId = Math.max(save.catNext, catId); return; }
+  if (params.get('fresh') === '1') { save = wireSave(freshSave()); catId = Math.max(save.catNext, catId); return; }
   try { save = migrate(JSON.parse(localStorage.getItem(SAVE_KEY))); } catch (e) { save = freshSave(); }
-  if (!save.equip) save = freshSave();
+  if (!save.equips) save = freshSave();
+  wireSave(save);
   itemId = Math.max(save.nextId || 1, itemId);
   catId = Math.max(save.catNext || 1, catId);
 }
@@ -313,26 +358,52 @@ function writeSave() {
 }
 
 // ---- Stats from gear --------------------------------------------------------------------
-function setCount() { return SLOTS.filter(s => save.equip[s] && save.equip[s].set).length; }
+/** Pieces of the set worn in the current loadout (by default the set of that loadout's gun). */
+function setCount(key = setOfGun(save.tab)) { return SLOTS.filter(s => save.equip[s] && save.equip[s].set === key).length; }
+/** ★ on the worn pieces of the set; each one makes the set's bonus stronger (awakenPerStar). */
+function setStars(key = setOfGun(save.tab)) { return SLOTS.reduce((a, s) => a + (save.equip[s] && save.equip[s].set === key ? save.equip[s].star || 0 : 0), 0); }
+/** Every set piece the player owns (worn in any loadout or in the bag), plus extra ones passed in. */
+function ownedSet(key, extra = []) {
+  return [...GUNS.flatMap(g => Object.values(save.equips[g])), ...save.bag, ...extra].filter(i => i && i.set === key);
+}
 function stats() {
   const st = { hp: tune.playerHp, armor: 0, move: 0, atk: 0, gunAtk: {}, pierce: 0, knock: 0, rate: 0, gold: 0, churu: 0, magnet: 0 };
   for (const s of SLOTS) {
     const it = save.equip[s]; if (!it) continue;
-    const m = it.main;
+    const m = mainOf(it);
     if (m.hp) st.hp += m.hp; if (m.armor) st.armor += m.armor; if (m.move) st.move += m.move;
     if (m.atk) { st.atk += m.atk; st.gunAtk[it.gun] = (st.gunAtk[it.gun] || 0) + m.atk; }
     for (const o of it.opts) {
       if (o.k === 'hp') st.hp += o.v; else st[o.k] += o.v;
     }
   }
-  // the set makes one gun special; a later set names another gun (SETS)
-  const n = setCount(), set = SETS.cotton;
-  st.setGun = set.gun; st.setRate = 0; st.setDmg = 0; st.setPierce = 0; st.setSlip = 0;
-  if (n >= 2) { st.setRate = tune.set2WaterRate; st.setDmg = tune.set2WaterDamage; }
-  if (n >= 4) { st.setPierce = tune.set4WaterPierce; st.setSlip = tune.set4WaterSlip; }
-  st.splash = n >= 6;
+  // the loadout's gun gets its own set's bonus; ★ on the worn pieces make it stronger
+  const key = setOfGun(save.tab), n = setCount(key), aw = 1 + tune.awakenPerStar * setStars(key);
+  st.setGun = save.tab; st.setKey = key; st.setN = n; st.setAw = aw;
+  st.setRate = 0; st.setDmg = 0; st.setPierce = 0; st.setSlip = 0; st.setKnock = 0; st.setPellets = 0; st.setSpread = 0;
+  st.splash = false; st.burst = false; st.spin = false;
+  if (key === 'cotton') {
+    if (n >= 2) { st.setRate = tune.set2WaterRate * aw; st.setDmg = tune.set2WaterDamage * aw; }
+    if (n >= 4) { st.setPierce = tune.set4WaterPierce; st.setSlip = tune.set4WaterSlip * aw; }
+    st.splash = n >= 6;
+  } else if (key === 'button') {
+    if (n >= 2) { st.setPellets = tune.set2ShotPellets; st.setDmg = tune.set2ShotDamage * aw; }
+    if (n >= 4) { st.setKnock = tune.set4ShotKnock * aw; st.setRate = tune.set4ShotRate * aw; }
+    st.burst = n >= 6;
+  } else if (key === 'yarn') {
+    if (n >= 2) { st.setRate = tune.set2MgRate * aw; st.setDmg = tune.set2MgDamage * aw; }
+    if (n >= 4) { st.setPierce = tune.set4MgPierce; st.setSpread = tune.set4MgSpread; }
+    st.spin = n >= 6;
+  }
   catStats(st);
   return st;
+}
+/** Takes up gun i in play: its own loadout comes with it, the health bar keeps its share. */
+function switchGun(i) {
+  const g = GUNS[i]; if (!save.guns.includes(g)) return;
+  P.gun = i; if (save.tab === g) return;
+  const k = P.max ? P.hp / P.max : 1;
+  save.tab = g; ST = stats(); P.max = ST.hp; P.hp = Math.max(1, Math.round(P.max * k)); P.spin = 0;
 }
 
 // ---- World -------------------------------------------------------------------------------
@@ -341,9 +412,10 @@ const BX = () => WCX - tune.bridgeWidth / 2; // bridge left edge (world x = scre
 function reset() {
   seed = Number(params.get('seed')) || CONFIG.seed;
   if (!save) loadSave();
+  if (!save.guns.includes(save.tab)) save.tab = 'mg'; // go out with the loadout open on the 정비 screen
   ST = stats();
   const L = tune.bridgeLength;
-  P = { x: WCX, y: -60, vx: 0, vy: 0, hp: ST.hp, max: ST.hp, gun: save.guns.includes('mg') ? 0 : 0, cd: 0,
+  P = { x: WCX, y: -60, vx: 0, vy: 0, hp: ST.hp, max: ST.hp, gun: GUNS.indexOf(save.tab), cd: 0, spin: 0,
     inv: 0, face: 1, ang: -Math.PI / 2, bob: 0, recoil: 0, flash: 0, muzzle: 0 };
   state = { t: 0, score: 0, gained: '', enemies: [], bullets: [], ebullets: [], parts: [], coins: [], drops: [],
     chests: [], camY: P.y - H * 0.62, shake: 0, nextWave: -260, waves: 0, trickleT: 0, bag: [], runGold: 0,
@@ -414,7 +486,7 @@ function dropCoins(x, y, n) {
 function dropItem(x, y, it) {
   state.drops.push({ x, y, it, t: 0, vy: -120, z: 0 });
   sfx(it.set ? 'bell' : 'gear');
-  if (it.set) toast('세트!', RARITY[4].color);
+  if (it.set) toast(`${SETS[it.set] ? SETS[it.set].short + ' ' : ''}세트!`, RARITY[4].color);
 }
 
 function killEnemy(e) {
@@ -450,12 +522,13 @@ function startBoss() {
   toast('태엽 광대 인형', '#f0e6c8');
 }
 function bossDefeated(b) {
-  // 보스는 이 다리의 세트를 반드시 떨어뜨리고, 운은 부위와 옵션에만
-  const owned = new Set([...Object.values(save.equip), ...save.bag, ...state.bag].filter(i => i && i.set).map(i => i.slot));
+  // 보스는 출격 전에 고른 세트(save.target)를 반드시 떨어뜨리고, 운은 부위와 옵션에만.
+  // 다 모은 뒤에는 겹치는 조각이 나와 각성(★) 재료가 된다.
+  const owned = new Set(ownedSet(save.target, state.bag).map(i => i.slot));
   const missing = SLOTS.filter(s => !owned.has(s));
   const pool = missing.length ? missing : SLOTS;
   const slot = pool[Math.floor(rng() * pool.length)];
-  dropItem(b.x, b.y, makeItem(slot, 4));
+  dropItem(b.x, b.y, makeItem(slot, 4, save.target));
   dropItem(b.x - 60, b.y + 20, randomItem(1));
   state.cleared = true; state.clearT = 0;
   if (rng() < tune.catBossChance && save.cats.length < tune.catRoster) { // a free cat, its colour by chance
@@ -522,23 +595,25 @@ function nearestEnemy(maxD = 650) {
   return best;
 }
 function fire() {
-  const g = GUNS[P.gun], special = g === ST.setGun; // the set's gun gets its bonus
+  const g = GUNS[P.gun], special = g === ST.setGun; // the loadout's set bonus is for its own gun
   const atk = (1 + (ST.atk + (ST.gunAtk[g] || 0)) / 100) * (special ? 1 + ST.setDmg : 1);
-  const rate = (1 + ST.rate / 100) * (special ? 1 + ST.setRate : 1), kn = 1 + ST.knock / 100;
+  const spin = special && ST.spin ? tune.set6SpinMax * P.spin * ST.setAw : 0; // 실타래 6세트: 가속 사격
+  const rate = (1 + ST.rate / 100) * (special ? 1 + ST.setRate + spin : 1), kn = (1 + ST.knock / 100) * (special ? 1 + ST.setKnock : 1);
   const a = P.ang, mx = P.x + Math.cos(a) * 30, my = P.y - 18 + Math.sin(a) * 30;
   const shoot = (ang, spd, dmg, knock, kind, slip = 0) => {
     if (state.bullets.length >= tune.bulletCap) return;
     state.bullets.push({ x: mx, y: my, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg, knock, kind,
-      slip: slip * (special ? 1 + ST.setSlip : 1), pierce: ST.pierce + (special ? ST.setPierce : 0), splash: special && ST.splash, hits: [], life: tune[kind + 'Life'] });
+      slip: slip * (special ? 1 + ST.setSlip : 1), pierce: ST.pierce + (special ? ST.setPierce : 0), splash: special && ST.splash,
+      burst: special && ST.burst, hits: [], life: tune[kind + 'Life'] });
   };
   if (g === 'mg') {
-    shoot(a + (rng() - 0.5) * tune.mgSpread * Math.PI / 180, tune.mgSpeed, tune.mgDamage * atk, tune.mgKnock * kn, 'mg');
+    shoot(a + (rng() - 0.5) * tune.mgSpread * (1 - (special ? ST.setSpread : 0)) * Math.PI / 180, tune.mgSpeed, tune.mgDamage * atk, tune.mgKnock * kn, 'mg');
     P.cd = 1 / (tune.mgRate * rate); P.recoil = 3; sfx('mg');
   } else if (g === 'water') {
     shoot(a + (rng() - 0.5) * tune.waterSpread * Math.PI / 180, tune.waterSpeed * rr(0.9, 1.1), tune.waterDamage * atk, tune.waterKnock * kn, 'water', tune.waterSlip);
     P.cd = 1 / (tune.waterRate * rate); P.recoil = 2; sfx('water');
   } else {
-    const n = tune.shotPellets, sp = tune.shotSpread * Math.PI / 180;
+    const n = tune.shotPellets + (special ? ST.setPellets : 0), sp = tune.shotSpread * Math.PI / 180;
     for (let i = 0; i < n; i++) shoot(a - sp / 2 + sp * (i + rng() * 0.6) / n, tune.shotSpeed * rr(0.85, 1.1), tune.shotDamage * atk, tune.shotKnock * kn, 'shot');
     P.cd = 1 / (tune.shotRate * rate); P.recoil = 10;
     P.vx -= Math.cos(a) * tune.shotRecoil * 3; P.vy -= Math.sin(a) * tune.shotRecoil * 3;
@@ -577,10 +652,12 @@ function updatePlay(dt) {
   else P.ang = Math.atan2(mouse.y - sy, mouse.x - sx);
   P.face = Math.cos(P.ang) < 0 ? -1 : 1;
   // guns
-  for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1)) && save.guns.includes(GUNS[i])) { P.gun = i; sfx('click'); }
+  for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1)) && save.guns.includes(GUNS[i])) { switchGun(i); sfx('click'); }
   P.cd -= dt; P.inv -= dt; P.flash -= dt; P.muzzle -= dt; P.recoil *= 0.8;
   // the gun fires on its own whenever a doll is in range; a click or Space fires at will
   const wantFire = (tune.autoFire && target) || (mouse.down && !mouse.touch) || down.has('Space');
+  // 실타래 6세트: firing without a break winds the gun up to full speed; a pause lets it wind down
+  P.spin = clamp(P.spin + (wantFire && !state.cleared ? 1 : -2) * dt / tune.set6SpinTime, 0, 1);
   if (wantFire && P.cd <= 0 && !state.cleared) fire();
   // camera: follows up the bridge, a little ahead of the aim
   const lead = Math.sin(P.ang) * 50;
@@ -608,11 +685,17 @@ function updatePlay(dt) {
         const d = Math.hypot(b.vx, b.vy) || 1;
         damageEnemy(e, b.dmg, b.vx / d * b.knock, b.vy / d * b.knock, b.slip);
         b.hits.push(e.id);
+        if (b.burst && e.dead && !e.burst) { // 단추 6세트: a doll the shotgun brings down bursts into buttons (no chain)
+          e.burst = true; state.shake = Math.max(state.shake, 4);
+          addPart({ k: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, life: 0, max: 0.3, size: tune.set6BurstRadius, c: SETS.button.c });
+          for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + rng(); addPart({ k: 'button', x: e.x, y: e.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, life: 0, max: 0.5, size: 4, rot: a }); }
+          for (const o of state.enemies) if (!o.dead && o !== e && o.warn <= 0 && Math.hypot(o.x - e.x, o.y - e.y) < tune.set6BurstRadius) damageEnemy(o, tune.set6BurstDamage * ST.setAw, (o.x - e.x) * 2, (o.y - e.y) * 2, 0);
+        }
         if (b.kind === 'water') for (let i = 0; i < 3; i++) addPart({ k: 'drop', x: b.x, y: b.y, vx: rr(-60, 60), vy: rr(-60, 60), life: 0, max: 0.3, size: 3, rot: 0 });
         if (b.splash) { // 6세트: 물보라 — a burst of water around the hit
           addPart({ k: 'ring', x: b.x, y: b.y, vx: 0, vy: 0, life: 0, max: 0.3, size: tune.set6Radius, c: '#bfe9f0' });
           for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; addPart({ k: 'drop', x: b.x, y: b.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, life: 0, max: 0.35, size: 3.5, rot: 0 }); }
-          for (const o of state.enemies) if (!o.dead && o !== e && o.warn <= 0 && Math.hypot(o.x - b.x, o.y - b.y) < tune.set6Radius) damageEnemy(o, tune.set6Damage, 0, 0, b.slip * 0.5);
+          for (const o of state.enemies) if (!o.dead && o !== e && o.warn <= 0 && Math.hypot(o.x - b.x, o.y - b.y) < tune.set6Radius) damageEnemy(o, tune.set6Damage * ST.setAw, 0, 0, b.slip * 0.5);
         }
         if (b.pierce-- <= 0) { b.life = 0; break; }
       }
@@ -719,7 +802,7 @@ function dollAI(e, dt) {
 function openChest(c) {
   c.open = true; sfx('chest'); cottonBurst(c.x, c.y, 0.5);
   const lock = GUNS.find(g => !save.guns.includes(g));
-  if (lock) { save.guns.push(lock); P.gun = GUNS.indexOf(lock); toast(`${GUN_NAME[lock]}! (${GUNS.indexOf(lock) + 1})`, '#f0e6c8'); writeSave(); return; }
+  if (lock) { save.guns.push(lock); toast(`${GUN_NAME[lock]}! (${GUNS.indexOf(lock) + 1})`, '#f0e6c8'); writeSave(); return; }
   if (rng() < tune.churuChance) state.drops.push({ x: c.x, y: c.y, it: { churu: true }, t: 0, vy: -150, z: 0 });
   else dropItem(c.x, c.y, randomItem(1));
   dropCoins(c.x, c.y, 5);
@@ -806,7 +889,7 @@ function drawCat(x, y, o = {}) {
     const dressed = grade >= 1 && F.dress >= 0, [cw, ch] = CAT_CELL, k = 0.37;
     ctx.drawImage(SPR, (dressed ? F.dress : F.spr) * cw, dressed ? ch : 0, cw, ch, -cw * k / 2, -ch * k + 2, cw * k, ch * k);
     ctx.restore();
-    if (o.gun) drawGun(0, -30 - bob, o.ang ?? -Math.PI / 2, o.gun, eq.weapon, o.recoil || 0, o.muzzle || 0);
+    if (o.gun) drawHeldGun(0, -17 - bob, o.ang ?? -Math.PI / 2, o.gun, eq.weapon, o.recoil || 0, o.muzzle || 0, F, dressed, o.flash > 0);
     ctx.restore(); return;
   }
   // tail
@@ -872,6 +955,32 @@ function drawCat(x, y, o = {}) {
   // gun: turns with the aim, drawn after the body flip
   if (o.gun) drawGun(0, -24 - bob, o.ang ?? -Math.PI / 2, o.gun, eq.weapon, o.recoil || 0, o.muzzle || 0);
   ctx.restore();
+}
+// Sprite cats hold the gun: the item's own picture, two arms from the shoulders and paws on the grips.
+const PAW = ['#fbf3e6', '#fdebd0', '#f6f4f0', '#f8e6c4', '#f6f4f0', '#ffffff', '#fbf6ee']; // by sprite column
+const ARM = ['#b0825a', '#ee9f4f', '#a9a7a2', '#f1d6a4', '#3b3431', '#f7f5f0', '#f7f3ea'];
+const SLEEVE = ['#a9b1ba', '#6b3a8f', '#2f6fc2', '#f3ead8', '#2b2a2e', '#f4f1ea']; // dressed: armour, cloak, armour, robe, hood, ermine
+function drawHeldGun(x, y, ang, g, item, recoil, muzzle, F, dressed, flash) {
+  const [cw, ch] = ITEM_CELL, w = 50, h = w * ch / cw, flip = Math.cos(ang) < 0 ? -1 : 1;
+  const row = item && item.gun === g ? (item.set ? 4 : item.rarity) : 0;
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const at = (px, py) => [x + ca * (px - recoil) - sa * py * flip, y + sa * (px - recoil) + ca * py * flip]; // gun space to cat space
+  const grip = at(-2, 5), fore = at(11, 2);
+  // arms: from each shoulder to the nearer grip, under the paws
+  const sh = [[x - 9, y - 10], [x + 9, y - 10]], near = (grip[0] < fore[0]) === (sh[0][0] < sh[1][0]) ? [grip, fore] : [fore, grip];
+  const arm = dressed ? SLEEVE[F.dress] : ARM[F.spr], paw = PAW[F.spr];
+  if (flash) ctx.globalAlpha = 0.55;
+  ctx.lineCap = 'round';
+  const limb = (a, b) => { ctx.strokeStyle = '#2b2622'; ctx.lineWidth = 7.5; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.strokeStyle = arm; ctx.lineWidth = 4.6; ctx.stroke(); };
+  limb(sh[0], near[0]);
+  // the gun
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (flip < 0) ctx.scale(1, -1); ctx.translate(-recoil, 0);
+  ctx.drawImage(SPR, ITEM_COL[g] * cw, ITEM_TOP + row * ch, cw, ch, -w * 0.32, -h * 0.5, w, h);
+  if (muzzle > 0) { ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.moveTo(w * 0.62, 0); ctx.lineTo(w * 0.62 + 12, -6); ctx.lineTo(w * 0.62 + 8, 0); ctx.lineTo(w * 0.62 + 12, 6); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+  limb(sh[1], near[1]);
+  for (const q of [grip, fore]) { ctx.fillStyle = paw; ctx.strokeStyle = '#2b2622'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(q[0], q[1], 3.8, 0, TAU); ctx.fill(); ctx.stroke(); }
+  ctx.globalAlpha = 1;
 }
 function star(x, y, R, r) { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } ctx.closePath(); ctx.fill(); }
 function drawGun(x, y, ang, g, item, recoil, muzzle) {
@@ -1069,7 +1178,7 @@ function drawItemIcon(it, x, y, s = 1, col) {
     ctx.save();
     if (grey) { ctx.globalAlpha *= 0.35; ctx.filter = 'grayscale(1) brightness(0.7)'; }
     ctx.drawImage(SPR, c * cw, ITEM_TOP + row * ch, cw, ch, x - cw * k / 2, y - ch * k / 2, cw * k, ch * k);
-    ctx.restore(); return;
+    ctx.restore(); setBadge(it, x, y, s, col); return;
   }
   const c = col || RARITY[it.rarity].color, r = col ? 0 : (it.rarity || 0), grey = !!col;
   const dk = shade(c, -0.45), lt = shade(c, 0.55);
@@ -1165,7 +1274,15 @@ function drawItemIcon(it, x, y, s = 1, col) {
     if (it.set && !grey) cottonEmblem(-2, -12, 3.5);
   }
   if (!grey && r >= 2) glint(10, -10, r >= 3 ? 4.5 : 3.5);
-  ctx.restore();
+  ctx.restore(); setBadge(it, x, y, s, col);
+}
+/** Which set a piece belongs to (a dot in the set's colour) and its ★, over the item picture. */
+function setBadge(it, x, y, s, col) {
+  if (col || !it.set || !SETS[it.set]) return;
+  const r = 5.5 * Math.min(s, 1.6);
+  ctx.fillStyle = SETS[it.set].c; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(x - 17 * s, y - 13 * s, r, 0, TAU); ctx.fill(); ctx.stroke();
+  if (it.star) textO('★' + it.star, x + 14 * s, y + 14 * s, Math.round(10 + 2 * s), '#ffe27a');
 }
 function drawDrop(d, x, y, t) {
   if (d.it.churu) { shadow(x, y, 10); drawChuru(x, y - 12 + d.z + Math.sin(t * 4) * 2); return; }
@@ -1251,7 +1368,7 @@ function drawHUD() {
   for (let i = 0; i < 3; i++) {
     const x = gunSlotX(i), y = H - 52, g = GUNS[i], has = save.guns.includes(g), on = P.gun === i;
     ctx.fillStyle = on ? 'rgba(246,227,196,0.9)' : 'rgba(43,42,38,0.55)'; rrect(x, y, 56, 40, 8); ctx.fill();
-    if (has) drawGun(x + 16, y + 22, 0, g, null, 0, 0);
+    if (has) { if (sprReady()) drawItemIcon({ slot: 'weapon', gun: g, rarity: 0 }, x + 28, y + 22, 0.95); else drawGun(x + 16, y + 22, 0, g, null, 0, 0); }
     else { ctx.fillStyle = '#8a8270'; rrect(x + 20, y + 18, 16, 13, 3); ctx.fill(); ctx.strokeStyle = '#8a8270'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + 28, y + 18, 5, Math.PI, TAU); ctx.stroke(); }
     text(String(i + 1), x + 8, y + 9, 13, on ? '#3d352b' : '#f2ead8', 'left', 'bold');
   }
@@ -1264,13 +1381,14 @@ function drawHUD() {
   const pp = py1 - (py1 - py0) * clamp(-P.y / L, 0, 1);
   ctx.fillStyle = '#e9a35f'; ctx.beginPath(); ctx.arc(px, pp, 7, 0, TAU); ctx.fill(); ctx.strokeStyle = '#fff8e6'; ctx.lineWidth = 2; ctx.stroke();
   // set pieces (equipped)
-  const n = setCount();
+  const key = setOfGun(save.tab), n = setCount(key);
   ctx.fillStyle = 'rgba(43,42,38,0.55)'; rrect(W - 300, 14, 284, 56, 12); ctx.fill();
   SLOTS.forEach((s, i) => {
-    const on = save.equip[s] && save.equip[s].set;
+    const on = save.equip[s] && save.equip[s].set === key;
     drawItemIcon({ slot: s, gun: 'mg' }, W - 278 + i * 32, 42, 0.75, on ? RARITY[4].color : '#6e685c');
   });
-  text(`세트 ${n}/6`, W - 66, 42, 15, n >= 2 ? '#bfe8cf' : '#d8d0bf', 'center', 'bold');
+  text(`${SETS[key].short} ${n}/6`, W - 64, 34, 14, n >= 2 ? '#bfe8cf' : '#d8d0bf', 'center', 'bold');
+  ctx.fillStyle = SETS[key].c; rrect(W - 96, 50, 64, 4, 2); ctx.fill();
   // boss bar
   if (state.boss && !state.boss.dead && state.boss.warn <= 0) {
     const b = state.boss, by = PORTRAIT ? 96 : 18;
@@ -1313,6 +1431,29 @@ function clickedButton() {
   return b && !b.off ? b.id : (b ? 'off' : null);
 }
 function panel(x, y, w, h) { ctx.fillStyle = 'rgba(43,42,38,0.88)'; rrect(x, y, w, h, 16); ctx.fill(); }
+/** 기관총 · 물총 · 샷건 tabs: each gun's own loadout; the set colour under each, a lock on a gun not found yet. */
+function gunTabs(x, y, w, gap, h, size) {
+  GUNS.forEach((g, i) => {
+    const on = save.tab === g, has = save.guns.includes(g), bx = x + i * gap;
+    button('tab:' + g, bx, y, w, h, `${i + 1} ${GUN_NAME[g]}${has ? '' : ' 🔒'}`, { primary: on, size });
+    ctx.fillStyle = SETS[setOfGun(g)].c; ctx.globalAlpha = on ? 1 : 0.5; rrect(bx + 12, y + h - 5, w - 24, 3, 1); ctx.fill(); ctx.globalAlpha = 1;
+  });
+}
+/** 노릴 세트: the set the boss will drop, with how many of its pieces are owned. */
+/** 각성 ★: needs a spare of the same set piece in the bag and gold; shows what is missing. */
+function awakenButton(it, x, y, w, h, size) {
+  const a = awakenInfo(it);
+  const label = a.max ? `각성 ★${a.star} 최대` : !a.mat ? `각성 ★${a.star} · 조각 없음` : `각성 ★${a.star}→${a.star + 1} · ${a.cost}`;
+  button('awaken', x, y, w, h, label, { size, off: !a.ok, primary: a.ok });
+}
+function targetButton(x, y, w, h, size) {
+  const set = SETS[save.target], have = new Set(ownedSet(save.target).map(i => i.slot)).size;
+  button('target', x, y, w, h, '', { size });
+  ctx.fillStyle = set.c; ctx.beginPath(); ctx.arc(x + 26, y + h / 2, 9, 0, TAU); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
+  text('노릴 세트', x + 44, y + h * 0.3, size - 4, '#cfc6b4', 'left');
+  text(`${set.short} (${GUN_NAME[set.gun]}) ${have}/6`, x + 44, y + h * 0.66, size, '#f6efe0', 'left', 'bold');
+  text('▸', x + w - 18, y + h / 2, size + 4, '#f6e3c4', 'center', 'bold');
+}
 function itemCard(it, x, y, w, cmp) { // name, main stat and options; ▲▼ against what is worn
   ctx.fillStyle = 'rgba(70,64,56,0.95)'; rrect(x, y, w, 150, 12); ctx.fill();
   ctx.strokeStyle = RARITY[it.rarity].color; ctx.lineWidth = 2.5; rrect(x, y, w, 150, 12); ctx.stroke();
@@ -1320,10 +1461,13 @@ function itemCard(it, x, y, w, cmp) { // name, main stat and options; ▲▼ aga
   text(it.name, x + 62, y + 26, 17, RARITY[it.rarity].color, 'left', 'bold');
   text(`${RARITY[it.rarity].name} · ${SLOT_NAME[it.slot]}`, x + 62, y + 48, 13, '#cfc6b4', 'left');
   let ly = y + 78;
-  const sumOf = (i, key) => i ? ((i.main[key] || 0) + i.opts.filter(o => o.k === key).reduce((a, o) => a + o.v, 0)) : 0;
+  const sumOf = (i, key) => i ? ((mainOf(i)[key] || 0) + i.opts.filter(o => o.k === key).reduce((a, o) => a + o.v, 0)) : 0;
   for (const [k, v] of mainLines(it)) { text(`${k} ${v}`, x + 16, ly, 14, '#f2ead8', 'left'); ly += 20; }
   for (const o of it.opts) { text(`${OPT[o.k].name} ${OPT[o.k].fmt(o.v)}`, x + 16, ly, 14, '#bfd7e6', 'left'); ly += 20; }
-  if (it.set) { text(SET_NAME, x + w - 14, y + 48, 13, RARITY[4].color, 'right', 'bold'); text(SETS.cotton.tag, x + w - 14, y + 26, 13, '#bfe9f0', 'right', 'bold'); }
+  if (it.set) {
+    const st = SETS[it.set];
+    text(st.name + (it.star ? ` ★${it.star}` : ''), x + w - 14, y + 48, 13, RARITY[4].color, 'right', 'bold'); text(st.tag, x + w - 14, y + 26, 13, st.c, 'right', 'bold');
+  }
   if (cmp !== undefined && cmp !== it) { // compare arrows
     const keys = ['atk', 'hp', 'armor', 'move'];
     let cx = x + w - 16, cy = y + 80;
@@ -1340,6 +1484,13 @@ let sel = null; // {from:'bag'|'equip', i | slot}
 function selectedItem() { if (!sel) return null; return sel.from === 'bag' ? save.bag[sel.i] : save.equip[sel.slot]; }
 let pick = null; // 선택 판매: a Set of item ids while picking, else null
 const pickGold = () => save.bag.filter(i => pick && pick.has(i.id)).reduce((a, i) => a + itemCost(tune.sellBase, i), 0);
+/** Whether a set piece can be awakened: its ★, the gold it costs and the spare piece (same set and slot, in the bag) it uses up. */
+function awakenInfo(it) {
+  if (!it || !it.set) return { ok: false };
+  const star = it.star || 0, max = star >= tune.awakenMaxStar, cost = Math.round(tune.awakenCostBase * (star + 1));
+  const mat = save.bag.filter(o => o !== it && o.set === it.set && o.slot === it.slot).sort((a, b) => (a.star || 0) - (b.star || 0))[0] || null;
+  return { ok: !max && !!mat && save.gold >= cost, star, max, cost, mat };
+}
 function updateLoadout() {
   const id = clickedButton();
   if (pressed('Enter') || pressed('Space') || id === 'go') { sfx('click'); pick = null; reset(); scene = 'play'; return; }
@@ -1357,9 +1508,19 @@ function updateLoadout() {
     return;
   }
   const it = selectedItem();
+  if (id && id.startsWith('tab:')) { save.tab = id.slice(4); sel = null; sfx('click'); writeSave(); return; } // 무기별 장비 한 벌
+  for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) { save.tab = GUNS[i]; sel = null; sfx('click'); }
+  if (id === 'target' || pressed('KeyT')) { save.target = SET_KEYS[(SET_KEYS.indexOf(save.target) + 1) % SET_KEYS.length]; sfx('click'); writeSave(); return; }
   if (id && id.startsWith('bag:')) { sel = { from: 'bag', i: +id.slice(4) }; sfx('click'); }
   if (id && id.startsWith('eq:')) { const s = id.slice(3); if (save.equip[s]) { sel = { from: 'equip', slot: s }; sfx('click'); } }
+  if (it && (id === 'awaken' || pressed('KeyA')) && awakenInfo(it).ok) { // 세트 각성: a spare of the same piece and gold → ★ + 1
+    const a = awakenInfo(it);
+    save.gold -= a.cost; save.bag.splice(save.bag.indexOf(a.mat), 1); it.star = (it.star || 0) + 1;
+    if (sel.from === 'bag') sel.i = save.bag.indexOf(it);
+    sfx('bell'); sfx('win'); writeSave(); return;
+  }
   if (it && (id === 'equip' || pressed('KeyE')) && sel.from === 'bag') {
+    if (it.slot === 'weapon' && it.gun !== save.tab) save.tab = it.gun; // a gun goes into its own loadout
     const old = save.equip[it.slot]; save.equip[it.slot] = it; save.bag.splice(sel.i, 1);
     if (old) save.bag.splice(sel.i, 0, old);
     sel = { from: 'equip', slot: it.slot }; sfx('gear'); writeSave();
@@ -1381,18 +1542,19 @@ function drawLoadout() {
   // cat preview
   panel(24, 24, 330, 560);
   text('정비', 189, 50, 22, '#f6e3c4', 'center', 'bold');
-  drawCat(189, 300, { ...catLook(), scale: 2.6, equip: save.equip, gun: GUNS[0], ang: -0.3, face: 1 });
-  const s = stats(), n = setCount();
+  drawCat(189, 300, { ...catLook(), scale: 2.6, equip: save.equip, gun: save.tab, ang: -0.3, face: 1 });
+  const s = stats(), key = setOfGun(save.tab), set = SETS[key], n = setCount(key), stars = setStars(key);
   const rows = [['체력', s.hp], ['방어', s.armor], ['공격', `+${s.atk}%`], ['이동', `+${Math.round(s.move)}%`], ['관통', `+${s.pierce}`], ['골드', `+${Math.round(s.gold)}%`]];
   rows.forEach(([k, v], i) => { const x = 50 + (i % 2) * 150, y = 350 + Math.floor(i / 2) * 26; text(k, x, y, 15, '#cfc6b4', 'left'); text(String(v), x + 120, y, 15, '#f6efe0', 'right', 'bold'); });
-  text(`${SET_NAME} · ${SETS.cotton.tag}`, 189, 448, 15, n ? RARITY[4].color : '#a59d8c', 'center', 'bold');
-  SETS.cotton.bonus.forEach(([k, v], i) => {
-    const on = n >= +k; ctx.fillStyle = on ? 'rgba(0,240,122,0.18)' : 'rgba(90,84,74,0.5)'; rrect(44, 466 + i * 34, 290, 28, 8); ctx.fill();
-    text(`${k}세트`, 60, 480 + i * 34, 14, on ? RARITY[4].color : '#a59d8c', 'left', 'bold'); text(v, 318, 480 + i * 34, 14, on ? '#e8fff0' : '#a59d8c', 'right');
+  text(`${set.name} · ${set.tag}`, 189, 440, 15, n ? RARITY[4].color : '#a59d8c', 'center', 'bold');
+  text(stars ? `★${stars} · 효과 +${Math.round((s.setAw - 1) * 100)}%` : `${n}/6`, 189, 460, 13, stars ? '#ffe27a' : '#a59d8c', 'center', 'bold');
+  set.bonus.forEach(([k, v], i) => {
+    const on = n >= +k; ctx.fillStyle = on ? 'rgba(0,240,122,0.18)' : 'rgba(90,84,74,0.5)'; rrect(44, 474 + i * 34, 290, 28, 8); ctx.fill();
+    text(`${k}세트`, 60, 488 + i * 34, 14, on ? RARITY[4].color : '#a59d8c', 'left', 'bold'); text(v, 318, 488 + i * 34, 14, on ? '#e8fff0' : '#a59d8c', 'right');
   });
-  // worn slots
+  // worn slots: one loadout per gun, a tab each
   panel(370, 24, 420, 300);
-  text('장착', 580, 50, 18, '#f6e3c4', 'center', 'bold');
+  gunTabs(386, 30, 122, 134, 36, 15);
   SLOTS.forEach((sl, i) => {
     const x = 386 + (i % 3) * 134, y = 72 + Math.floor(i / 3) * 122, it = save.equip[sl];
     const on = sel && sel.from === 'equip' && sel.slot === sl;
@@ -1443,11 +1605,13 @@ function drawLoadout() {
       button('sell', 520, 526, 160, 44, `팔기 +${itemCost(tune.sellBase, it)}`);
     } else button('unequip', 390, 526, 120, 44, '벗기', { off: save.bag.length >= tune.bagSize });
     button('reroll', 690, 526, 200, 44, `옵션 굴리기 ${rc}`, { off: save.gold < rc });
+    if (it.set) awakenButton(it, 900, 526, 336, 44, 16);
   } else text('장비 선택', 813, 460, 18, '#a59d8c');
   // bottom: gold and go
   ctx.fillStyle = '#c9a959'; ctx.beginPath(); ctx.arc(52, 640, 12, 0, TAU); ctx.fill(); ctx.fillStyle = '#e2c983'; ctx.beginPath(); ctx.arc(50, 638, 5, 0, TAU); ctx.fill();
   text(`${save.gold}`, 74, 640, 24, '#f6efe0', 'left', 'bold');
-  text(`돌파 ${save.clears}회`, 230, 640, 16, '#cfc6b4', 'left');
+  text(`돌파 ${save.clears}회`, 160, 640, 16, '#cfc6b4', 'left');
+  targetButton(300, 606, 390, 64, 18);
   const ac = activeCat();
   button('cats', W - 570, 606, 250, 64, '', { size: 20 });
   drawCat(W - 530, 660, { ...catLook(ac), scale: 0.62 });
@@ -1547,19 +1711,20 @@ function drawLoadoutTall() {
   // 정비: the cat, stats and set
   panel(16, 16, 688, 384);
   text('정비', 360, 44, 26, '#f6e3c4', 'center', 'bold');
-  drawCat(180, 300, { ...catLook(), scale: 2.4, equip: save.equip, gun: GUNS[0], ang: -0.3, face: 1 });
-  const s = stats(), n = setCount();
+  drawCat(180, 290, { ...catLook(), scale: 2.4, equip: save.equip, gun: save.tab, ang: -0.3, face: 1 });
+  targetButton(28, 322, 316, 66, 18);
+  const s = stats(), key = setOfGun(save.tab), set = SETS[key], n = setCount(key), stars = setStars(key);
   const rows = [['체력', s.hp], ['방어', s.armor], ['공격', `+${s.atk}%`], ['이동', `+${Math.round(s.move)}%`], ['관통', `+${s.pierce}`], ['골드', `+${Math.round(s.gold)}%`]];
   rows.forEach(([k, v], i) => { const x = 368 + (i % 2) * 168, y = 92 + Math.floor(i / 2) * 36; text(k, x, y, 19, '#cfc6b4', 'left'); text(String(v), x + 148, y, 19, '#f6efe0', 'right', 'bold'); });
-  text(SET_NAME, 525, 214, 18, n ? RARITY[4].color : '#a59d8c', 'center', 'bold');
-  text(SETS.cotton.tag, 525, 238, 15, n ? '#bfe9f0' : '#a59d8c', 'center', 'bold');
-  SETS.cotton.bonus.forEach(([k, v], i) => {
+  text(set.name, 525, 214, 18, n ? RARITY[4].color : '#a59d8c', 'center', 'bold');
+  text(stars ? `${set.tag} · ★${stars} 효과 +${Math.round((s.setAw - 1) * 100)}%` : `${set.tag} · ${n}/6`, 525, 238, 15, n ? set.c : '#a59d8c', 'center', 'bold');
+  set.bonus.forEach(([k, v], i) => {
     const on = n >= +k, y = 258 + i * 42; ctx.fillStyle = on ? 'rgba(0,240,122,0.18)' : 'rgba(90,84,74,0.5)'; rrect(360, y, 330, 34, 8); ctx.fill();
     text(`${k}세트`, 374, y + 17, 17, on ? RARITY[4].color : '#a59d8c', 'left', 'bold'); text(v, 676, y + 17, 16, on ? '#e8fff0' : '#a59d8c', 'right');
   });
   // 장착
   panel(16, 412, 688, 176);
-  text('장착', 360, 436, 20, '#f6e3c4', 'center', 'bold');
+  gunTabs(28, 416, 216, 224, 36, 18);
   SLOTS.forEach((sl, i) => {
     const x = 28 + i * 112, y = 456, it = save.equip[sl], on = sel && sel.from === 'equip' && sel.slot === sl;
     ctx.fillStyle = on ? '#6f6656' : '#5b5449'; rrect(x, y, 104, 120, 10); ctx.fill();
@@ -1604,11 +1769,20 @@ function drawLoadoutTall() {
     itemCard(it, 28, 912, 328, sel.from === 'bag' ? save.equip[it.slot] || null : undefined);
     if (sel.from === 'bag' && save.equip[it.slot]) { text('착용 중', 528, 903, 13, '#cfc6b4', 'center'); itemCard(save.equip[it.slot], 364, 912, 328); }
     const rc = itemCost(tune.rerollCostBase, it);
-    if (sel.from === 'bag') {
-      button('equip', 28, 1080, 150, 66, '장착', { size: 20 });
-      button('sell', 188, 1080, 200, 66, `팔기 +${itemCost(tune.sellBase, it)}`, { size: 20 });
-    } else button('unequip', 28, 1080, 150, 66, '벗기', { size: 20, off: save.bag.length >= tune.bagSize });
-    button('reroll', 398, 1080, 294, 66, `옵션 굴리기 ${rc}`, { size: 20, off: save.gold < rc });
+    if (it.set) { // set pieces also get 각성: four narrower buttons
+      if (sel.from === 'bag') {
+        button('equip', 28, 1080, 110, 66, '장착', { size: 18 });
+        button('sell', 146, 1080, 130, 66, `팔기 +${itemCost(tune.sellBase, it)}`, { size: 17 });
+      } else button('unequip', 28, 1080, 110, 66, '벗기', { size: 18, off: save.bag.length >= tune.bagSize });
+      button('reroll', 284, 1080, 150, 66, `옵션 ${rc}`, { size: 18, off: save.gold < rc });
+      awakenButton(it, 442, 1080, 250, 66, 17);
+    } else {
+      if (sel.from === 'bag') {
+        button('equip', 28, 1080, 150, 66, '장착', { size: 20 });
+        button('sell', 188, 1080, 200, 66, `팔기 +${itemCost(tune.sellBase, it)}`, { size: 20 });
+      } else button('unequip', 28, 1080, 150, 66, '벗기', { size: 20, off: save.bag.length >= tune.bagSize });
+      button('reroll', 398, 1080, 294, 66, `옵션 굴리기 ${rc}`, { size: 20, off: save.gold < rc });
+    }
   } else text('장비 선택', 360, 1028, 22, '#a59d8c');
   // bottom: gold, cat, go
   coin(36, 1204, 13);
@@ -1821,9 +1995,9 @@ const scenes = {
         drawCat(x, 214, { ...catLook(k), scale: 0.95 });
         text(`${RARITY[k.grade].name} ${FURS[k.fur].name}`, x, 230, 13, gc, 'center', 'bold');
       }
-      const n = [...Object.values(save.equip), ...save.bag].filter(i => i && i.set).map(i => i.slot);
-      SLOTS.forEach((s, i) => drawItemIcon({ slot: s, gun: 'mg' }, W / 2 - 150 + i * 60, 486, 1, n.includes(s) ? RARITY[4].color : '#6e685c'));
-      text(`${SET_NAME} ${new Set(n).size}/6`, W / 2, 522, 16, RARITY[4].color, 'center', 'bold');
+      const n = ownedSet(save.target).map(i => i.slot), tset = SETS[save.target];
+      SLOTS.forEach((s, i) => drawItemIcon({ slot: s, gun: tset.gun }, W / 2 - 150 + i * 60, 486, 1, n.includes(s) ? RARITY[4].color : '#6e685c'));
+      text(`${tset.name} ${new Set(n).size}/6` + (new Set(n).size >= 6 ? ' · 각성 재료' : ''), W / 2, 522, 16, RARITY[4].color, 'center', 'bold');
       button('next', W / 2 - 120, 548, 240, 50, '정비 (Enter)', { primary: true });
       uiEnd();
     },
@@ -1846,9 +2020,27 @@ function tick() {
   ALPHA = acc / STEP;
   drawFrame();
 }
-function drawFrame() { scenes[scene].draw(); if (muted) textO('음소거', W - 60, H - 24, 14, '#f2ead8'); }
-function frame() { tick(); requestAnimationFrame(frame); }
-function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+function drawFrame() {
+  fullBtn = null; scenes[scene].draw();
+  if (scene === 'title' || scene === 'pause') drawFullBtn(); // once on, full screen stays through every scene
+  if (muted) textO('음소거', W - 60, H - 24, 14, '#f2ead8');
+}
+// ⛶: full screen (where the browser allows it); handled on pointerdown, not in the loop
+let fullBtn = null;
+function drawFullBtn() {
+  if (!canFull) return;
+  const s = PORTRAIT ? 64 : 48, x = W - s - 16, y = 16, on = !!document.fullscreenElement;
+  ctx.fillStyle = 'rgba(43,42,38,0.7)'; rrect(x, y, s, s, 10); ctx.fill();
+  ctx.strokeStyle = '#f6e3c4'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  const a = s * 0.22, b = s * 0.42, c = s / 2;
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { // four corners, pointing out (or in when on)
+    const px = x + c + sx * b * (on ? 0.45 : 1), py = y + c + sy * b * (on ? 0.45 : 1), dx = (on ? 1 : -1) * sx * a, dy = (on ? 1 : -1) * sy * a;
+    ctx.beginPath(); ctx.moveTo(px + dx, py); ctx.lineTo(px, py); ctx.lineTo(px, py + dy); ctx.stroke();
+  }
+  fullBtn = { x, y, w: s, h: s };
+}
+function frame() { refit(); tick(); requestAnimationFrame(frame); }
+function timer() { refit(); if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
 
 // ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
 window.game = {

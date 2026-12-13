@@ -107,6 +107,28 @@ window.CONFIG = {
   set6Radius: { value: 75, min: 20, max: 250, step: 5 },        // 6세트: 물보라 반경
   set6Damage: { value: 9, min: 0, max: 100, step: 1 },          // 6세트: 물보라 피해
 
+  // ---- 세트 효과: 단추 특공대 = 샷건(3번 무기) 특화 ----
+  set2ShotPellets: { value: 2, min: 0, max: 8, step: 1 },       // 2세트: 샷건 산탄 수 +
+  set2ShotDamage: { value: 0.2, min: 0, max: 1.5, step: 0.05 }, // 2세트: 샷건 피해 +
+  set4ShotKnock: { value: 0.5, min: 0, max: 2, step: 0.05 },    // 4세트: 샷건 넉백 +
+  set4ShotRate: { value: 0.25, min: 0, max: 1.5, step: 0.05 },  // 4세트: 샷건 연사 +
+  set6BurstRadius: { value: 90, min: 20, max: 250, step: 5 },   // 6세트: 샷건으로 쓰러뜨린 인형이 터지는 반경
+  set6BurstDamage: { value: 14, min: 0, max: 100, step: 1 },    // 6세트: 단추 폭발 피해
+
+  // ---- 세트 효과: 실타래 특공대 = 기관총(1번 무기) 특화 ----
+  set2MgRate: { value: 0.2, min: 0, max: 1.5, step: 0.05 },     // 2세트: 기관총 연사 +
+  set2MgDamage: { value: 0.2, min: 0, max: 1.5, step: 0.05 },   // 2세트: 기관총 피해 +
+  set4MgPierce: { value: 1, min: 0, max: 5, step: 1 },          // 4세트: 기관총 관통 +
+  set4MgSpread: { value: 0.5, min: 0, max: 1, step: 0.05 },     // 4세트: 탄 퍼짐 감소 비율
+  set6SpinMax: { value: 0.8, min: 0, max: 3, step: 0.05 },      // 6세트: 계속 쏘면 오르는 연사 최대 +
+  set6SpinTime: { value: 2.5, min: 0.2, max: 10, step: 0.1 },   // 6세트: 최대 가속까지 걸리는 s
+
+  // ---- 세트 각성 (★): 같은 세트·같은 부위 조각 하나 + 골드 ----
+  awakenMaxStar: { value: 5, min: 1, max: 10, step: 1 },        // 조각 하나의 최대 ★
+  awakenCostBase: { value: 40, min: 0, max: 500, step: 5 },     // 골드 = 기본 × (지금 ★ + 1)
+  awakenPerStar: { value: 0.04, min: 0, max: 0.2, step: 0.01 }, // 장착한 세트 ★ 하나당 세트 효과 +
+  awakenMainPerStar: { value: 0.1, min: 0, max: 0.5, step: 0.01 }, // ★ 하나당 그 조각의 기본 능력치 +
+
   // ---- 투사체: 공기를 가르는 느낌 ----
   trailLength: { value: 1, min: 0, max: 3, step: 0.1 },         // 탄 꼬리 길이 배수
   airLines: { value: 1, min: 0, max: 1, step: 1 },              // 1: 탄 양옆에 바람 가르는 선
