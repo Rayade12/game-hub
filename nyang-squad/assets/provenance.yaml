@@ -11,7 +11,7 @@
 #   placeholder: true         # until it is replaced; leave the line out otherwise
 - path: assets/sprites.webp
   origin: ai
-  tool: "made by the user in ChatGPT (references/nyang-squad-sprites.png); background removed and cut into cells by references/nyang-squad-cut-sprites.py"
+  tool: "made by the user in ChatGPT, background made transparent by the user (references/nyang-squad-sprites-v2.webp); cut into cells by references/nyang-squad-cut-sprites-alpha.py"
   model: "ChatGPT image generation (model not stated)"
-  date: 2026-12-13
+  date: 2026-12-16
   ships: true

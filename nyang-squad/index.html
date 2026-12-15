@@ -889,7 +889,7 @@ function drawCat(x, y, o = {}) {
     const dressed = grade >= 1 && F.dress >= 0, [cw, ch] = CAT_CELL, k = 0.37;
     ctx.drawImage(SPR, (dressed ? F.dress : F.spr) * cw, dressed ? ch : 0, cw, ch, -cw * k / 2, -ch * k + 2, cw * k, ch * k);
     ctx.restore();
-    if (o.gun) drawHeldGun(0, -17 - bob, o.ang ?? -Math.PI / 2, o.gun, eq.weapon, o.recoil || 0, o.muzzle || 0, F, dressed, o.flash > 0);
+    if (o.gun) drawHeldGun(0, -14 - bob, o.ang ?? -Math.PI / 2, o.gun, eq.weapon, o.recoil || 0, o.muzzle || 0, F, dressed, o.flash > 0);
     ctx.restore(); return;
   }
   // tail
@@ -960,26 +960,48 @@ function drawCat(x, y, o = {}) {
 const PAW = ['#fbf3e6', '#fdebd0', '#f6f4f0', '#f8e6c4', '#f6f4f0', '#ffffff', '#fbf6ee']; // by sprite column
 const ARM = ['#b0825a', '#ee9f4f', '#a9a7a2', '#f1d6a4', '#3b3431', '#f7f5f0', '#f7f3ea'];
 const SLEEVE = ['#a9b1ba', '#6b3a8f', '#2f6fc2', '#f3ead8', '#2b2a2e', '#f4f1ea']; // dressed: armour, cloak, armour, robe, hood, ermine
+// Where the paws go on each gun picture, in gun space (x along the barrel from the pivot, y down).
+const GRIPS = { mg: [[3, 6], [13, 1]], water: [[2, 6], [13, 2]], shot: [[1, 5], [12, 3]] };
 function drawHeldGun(x, y, ang, g, item, recoil, muzzle, F, dressed, flash) {
-  const [cw, ch] = ITEM_CELL, w = 50, h = w * ch / cw, flip = Math.cos(ang) < 0 ? -1 : 1;
+  const [cw, ch] = ITEM_CELL, w = 42, h = w * ch / cw, flip = Math.cos(ang) < 0 ? -1 : 1;
   const row = item && item.gun === g ? (item.set ? 4 : item.rarity) : 0;
-  const ca = Math.cos(ang), sa = Math.sin(ang);
+  // held across the chest: the picture tilts toward the aim but never stands on end over the face
+  let local = flip > 0 ? ang : Math.PI - ang;
+  local = Math.atan2(Math.sin(local), Math.cos(local));
+  local = clamp(local, -0.9, 0.45);
+  const va = flip > 0 ? local : Math.PI - local, ca = Math.cos(va), sa = Math.sin(va);
+  const cx0 = x; x += flip * (2 + 6 * clamp(-local / 0.9, 0, 1)); // aiming up, the gun moves to the side of the face
   const at = (px, py) => [x + ca * (px - recoil) - sa * py * flip, y + sa * (px - recoil) + ca * py * flip]; // gun space to cat space
-  const grip = at(-2, 5), fore = at(11, 2);
-  // arms: from each shoulder to the nearer grip, under the paws
-  const sh = [[x - 9, y - 10], [x + 9, y - 10]], near = (grip[0] < fore[0]) === (sh[0][0] < sh[1][0]) ? [grip, fore] : [fore, grip];
+  const [gp, fp] = GRIPS[g] || GRIPS.mg, grip = at(gp[0], gp[1]), fore = at(fp[0], fp[1]);
   const arm = dressed ? SLEEVE[F.dress] : ARM[F.spr], paw = PAW[F.spr];
+  // shoulders sit at the sides of the chest; the back arm goes to the grip, the front arm to the fore-grip
+  const back = [cx0 - 3 * flip, y - 8], front = [cx0 + 10 * flip, y - 6];
   if (flash) ctx.globalAlpha = 0.55;
-  ctx.lineCap = 'round';
-  const limb = (a, b) => { ctx.strokeStyle = '#2b2622'; ctx.lineWidth = 7.5; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.strokeStyle = arm; ctx.lineWidth = 4.6; ctx.stroke(); };
-  limb(sh[0], near[0]);
+  const limb = (s, p) => { // a soft bent arm: shoulder, elbow pushed out and down, paw
+    const mx = (s[0] + p[0]) / 2, my = (s[1] + p[1]) / 2, dx = p[0] - s[0], dy = p[1] - s[1], L = Math.hypot(dx, dy) || 1;
+    const side = s[0] < cx0 ? -1 : 1, bend = Math.min(3, 1.5 + L * 0.06);
+    const ex = mx + (-dy / L) * bend * side * (dx * side < 0 ? -1 : 1) + side, ey = my + 1.5;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [col, lw] of [['#2b2622', 6.8], [arm, 4.6]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.quadraticCurveTo(ex, ey, p[0], p[1]); ctx.stroke();
+    }
+  };
+  const pawAt = (p) => { // a round mitten with two toe lines, turned along the gun
+    ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(va);
+    ctx.fillStyle = paw; ctx.strokeStyle = '#2b2622'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(0, 0, 3.9, 3.4, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(43,38,34,0.55)'; ctx.lineWidth = 0.9;
+    for (const t of [-1.4, 1.4]) { ctx.beginPath(); ctx.moveTo(t, -3.6 * flip); ctx.lineTo(t, -1.6 * flip); ctx.stroke(); }
+    ctx.restore();
+  };
+  limb(back, grip);
   // the gun
-  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (flip < 0) ctx.scale(1, -1); ctx.translate(-recoil, 0);
-  ctx.drawImage(SPR, ITEM_COL[g] * cw, ITEM_TOP + row * ch, cw, ch, -w * 0.32, -h * 0.5, w, h);
-  if (muzzle > 0) { ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.moveTo(w * 0.62, 0); ctx.lineTo(w * 0.62 + 12, -6); ctx.lineTo(w * 0.62 + 8, 0); ctx.lineTo(w * 0.62 + 12, 6); ctx.closePath(); ctx.fill(); }
+  ctx.save(); ctx.translate(x, y); ctx.rotate(va); if (flip < 0) ctx.scale(1, -1); ctx.translate(-recoil, 0);
+  ctx.drawImage(SPR, ITEM_COL[g] * cw, ITEM_TOP + row * ch, cw, ch, -w * 0.3, -h * 0.5, w, h);
+  if (muzzle > 0) { const m = w * 0.66; ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.moveTo(m, 0); ctx.lineTo(m + 12, -6); ctx.lineTo(m + 8, 0); ctx.lineTo(m + 12, 6); ctx.closePath(); ctx.fill(); }
   ctx.restore();
-  limb(sh[1], near[1]);
-  for (const q of [grip, fore]) { ctx.fillStyle = paw; ctx.strokeStyle = '#2b2622'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(q[0], q[1], 3.8, 0, TAU); ctx.fill(); ctx.stroke(); }
+  pawAt(grip);
+  limb(front, fore); pawAt(fore);
   ctx.globalAlpha = 1;
 }
 function star(x, y, R, r) { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } ctx.closePath(); ctx.fill(); }
