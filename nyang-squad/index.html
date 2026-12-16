@@ -99,6 +99,15 @@ const SPR = new Image(); SPR.src = 'assets/sprites.webp';
 const sprReady = () => SPR.complete && SPR.naturalWidth > 0; // until it loads, the code-drawn art stands in
 const CAT_CELL = [200, 250], ITEM_CELL = [168, 112], ITEM_TOP = 500; // cats: two rows of cells, items below
 const ITEM_COL = { mg: 0, water: 1, shot: 2, helmet: 3, vest: 4, belt: 5, pants: 6, boots: 7 };
+// Paper-doll sheet (assets/gear.webp, built by references/nyang-squad-build-gear.py): every cell shares one pose,
+// so a base cat and the gear it wears are drawn on top of each other with the same transform.
+// Row 0: 7 base cats (FURS[].spr). Rows 1-5: helmet, vest, belt, pants, boots by rarity (col 4 = set).
+// Rows 6-8: guns held in paws (mg, water, shot), placed around GEAR_PIVOT on the chest.
+const GEAR = new Image(); GEAR.src = 'assets/gear.webp';
+const gearReady = () => GEAR.complete && GEAR.naturalWidth > 0;
+const GEAR_CELL = [180, 276], GEAR_FEET = [90, 274], GEAR_PIVOT = [100, 184];
+const GEAR_ROW = { helmet: 1, vest: 2, belt: 3, pants: 4, boots: 5 }, GUN_ROW = { mg: 6, water: 7, shot: 8 };
+const GEAR_ORDER = ['pants', 'boots', 'vest', 'belt', 'helmet']; // back to front
 
 // ---- Input -----------------------------------------------------------------------------
 const down = new Set(), hit = new Set();
@@ -885,6 +894,24 @@ function drawCat(x, y, o = {}) {
   }
   ctx.save(); ctx.scale(face, 1); ctx.translate(0, -bob);
   if (o.flash > 0) ctx.globalAlpha = 0.55;
+  if (gearReady()) { // the base cat, then each worn piece, then the gun in its paws
+    const [cw, ch] = GEAR_CELL, k = tune.catSize, ox = -GEAR_FEET[0] * k, oy = -GEAR_FEET[1] * k + 2;
+    const cell = (col, row) => ctx.drawImage(GEAR, col * cw, row * ch, cw, ch, ox, oy, cw * k, ch * k);
+    cell(F.spr, 0);
+    for (const s of GEAR_ORDER) if (eq[s]) cell(eq[s].set ? 4 : eq[s].rarity, GEAR_ROW[s]);
+    if (o.gun && GUN_ROW[o.gun]) {
+      const it = eq.weapon, col = it && it.gun === o.gun ? (it.set ? 4 : it.rarity) : 0;
+      // aim in the cat's own facing; the gun only tilts a little so the paws stay on it
+      let a = o.ang ?? -Math.PI / 2; a = face < 0 ? Math.PI - a : a; a = Math.atan2(Math.sin(a), Math.cos(a));
+      a = clamp(a, -tune.gunTilt, tune.gunTilt * 0.5);
+      const px = ox + GEAR_PIVOT[0] * k, py = oy + GEAR_PIVOT[1] * k;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.translate(-(o.recoil || 0), 0);
+      ctx.drawImage(GEAR, col * cw, GUN_ROW[o.gun] * ch, cw, ch, -GEAR_PIVOT[0] * k, -GEAR_PIVOT[1] * k, cw * k, ch * k);
+      if (o.muzzle > 0) { const mx = 66 * k, my = -22 * k; ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + 12, my - 6); ctx.lineTo(mx + 8, my); ctx.lineTo(mx + 12, my + 6); ctx.closePath(); ctx.fill(); }
+      ctx.restore();
+    }
+    ctx.restore(); ctx.restore(); return;
+  }
   if (sprReady()) {
     const dressed = grade >= 1 && F.dress >= 0, [cw, ch] = CAT_CELL, k = 0.37;
     ctx.drawImage(SPR, (dressed ? F.dress : F.spr) * cw, dressed ? ch : 0, cw, ch, -cw * k / 2, -ch * k + 2, cw * k, ch * k);

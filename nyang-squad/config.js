@@ -11,6 +11,8 @@ window.CONFIG = {
   playerHp: { value: 100, min: 20, max: 400, step: 5 },          // 기본 최대 체력
   playerSpeed: { value: 250, min: 100, max: 500, step: 10 },     // px/s
   playerRadius: { value: 16, min: 8, max: 30, step: 1 },         // 피격 반경 px
+  catSize: { value: 0.36, min: 0.2, max: 0.6, step: 0.01 },      // 장비 입은 고양이 그림 배율 (시트 px → 화면 px)
+  gunTilt: { value: 0.5, min: 0, max: 1.2, step: 0.05 },         // 든 총이 겨누는 쪽으로 기우는 최대 각도 rad (아래로는 절반)
   hurtInvuln: { value: 0.6, min: 0, max: 2, step: 0.05 },        // 맞은 뒤 무적 s
   churuHeal: { value: 35, min: 5, max: 100, step: 5 },           // 츄르 회복량
   autoFire: { value: 1, min: 0, max: 1, step: 1 },               // 1: 사거리 안에 인형이 있으면 저절로 쏨

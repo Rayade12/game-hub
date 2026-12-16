@@ -15,3 +15,9 @@
   model: "ChatGPT image generation (model not stated)"
   date: 2026-12-16
   ships: true
+- path: assets/gear.webp
+  origin: ai
+  tool: "made by the user in ChatGPT, transparent (references/nyang-squad-gear/*.webp); fitted to one pose and packed by references/nyang-squad-build-gear.py"
+  model: "ChatGPT image generation (model not stated)"
+  date: 2026-12-16
+  ships: true
