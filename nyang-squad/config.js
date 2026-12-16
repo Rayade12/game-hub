@@ -64,12 +64,32 @@ window.CONFIG = {
   yarnSpeed: { value: 260, min: 80, max: 600, step: 10 },
   sockHp: { value: 28, min: 5, max: 200, step: 1 },
   miniSockHp: { value: 9, min: 1, max: 100, step: 1 },
+  frogHp: { value: 30, min: 1, max: 200, step: 1 },              // 개구리 인형: 웅크렸다가 고양이 쪽으로 펄쩍
+  frogLeap: { value: 520, min: 100, max: 1000, step: 10 },       // 뛰는 속도 px/s
+  frogShock: { value: 60, min: 0, max: 200, step: 5 },           // 내려앉을 때 충격 반경 px
+  frogDamage: { value: 14, min: 0, max: 80, step: 1 },
+  duckHp: { value: 12, min: 1, max: 200, step: 1 },              // 폭죽 오리 인형: 달려와서 펑
+  duckSpeed: { value: 320, min: 20, max: 600, step: 5 },        // 목표 속도 (마찰 때문에 실제로는 약 0.4배 ≈ 130px/s)
+  duckFuse: { value: 0.8, min: 0.2, max: 3, step: 0.05 },        // 터지기 전 깜빡이는 s (이 사이에 쓰러뜨리면 안 터짐)
+  duckBlast: { value: 85, min: 20, max: 250, step: 5 },          // 폭발 반경 px
+  duckBlastDamage: { value: 22, min: 0, max: 100, step: 1 },
+  spiderHp: { value: 22, min: 1, max: 200, step: 1 },            // 거미 인형: 떨어져서 끈끈한 실을 쏨
+  spiderRange: { value: 300, min: 100, max: 600, step: 10 },
+  webSpeed: { value: 240, min: 80, max: 600, step: 10 },
+  webDamage: { value: 4, min: 0, max: 60, step: 1 },
+  webSlow: { value: 0.45, min: 0, max: 0.9, step: 0.05 },        // 실에 맞으면 줄어드는 이동 속도 비율
+  webSlowTime: { value: 2, min: 0, max: 6, step: 0.1 },          // 느려지는 시간 s
+  dollArtScale: { value: 1, min: 0.5, max: 2, step: 0.05 },      // 인형 그림 크기 배수 (assets/dolls.webp)
   contactDamage: { value: 10, min: 0, max: 60, step: 1 },
   bearDamage: { value: 18, min: 0, max: 80, step: 1 },
   yarnDamage: { value: 8, min: 0, max: 60, step: 1 },
   bossHp: { value: 1100, min: 100, max: 6000, step: 50 },
   bossSlamDamage: { value: 26, min: 0, max: 100, step: 1 },
   bossSprayCount: { value: 9, min: 3, max: 24, step: 1 },
+
+  // ---- 난이도 (2026-12-16 "2배 어렵게": 인형 수 1.4배 × 체력 1.4배 ≈ 쓰러뜨리는 데 드는 화력 2배) ----
+  dollHpMul: { value: 1.4, min: 0.5, max: 4, step: 0.05 },      // 모든 인형·보스 체력 배수
+  waveMul: { value: 1.4, min: 0.5, max: 4, step: 0.05 },        // 웨이브 인형 수 배수
 
   // ---- 웨이브 (다리를 오를수록 촘촘해짐) ----
   waveGap: { value: 300, min: 100, max: 800, step: 10 },   // 웨이브 사이 거리 px

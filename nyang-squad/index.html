@@ -103,6 +103,12 @@ const ITEM_COL = { mg: 0, water: 1, shot: 2, helmet: 3, vest: 4, belt: 5, pants:
 // so a base cat and the gear it wears are drawn on top of each other with the same transform.
 // Row 0: 7 base cats (FURS[].spr). Rows 1-5: helmet, vest, belt, pants, boots by rarity (col 4 = set).
 // Rows 6-8: guns held in paws (mg, water, shot), placed around GEAR_PIVOT on the chest. Row 9: capes, drawn behind the cat.
+// Doll pictures (assets/dolls.webp, built by references/nyang-squad-build-dolls.py): one 200x240 cell each,
+// feet on the bottom edge. DOLL_ART = [column, on-screen height px at dollArtScale 1]. Without it the dolls are drawn in code.
+const DOLLS = new Image(); DOLLS.src = 'assets/dolls.webp';
+const dollsReady = () => DOLLS.complete && DOLLS.naturalWidth > 0;
+const DOLL_CELL = [200, 240];
+const DOLL_ART = { rabbit: [0, 62], bear: [1, 92], sheep: [2, 60], sock: [3, 62], mini: [3, 40], frog: [4, 52], duck: [5, 64], spider: [6, 50] };
 const GEAR = new Image(); GEAR.src = 'assets/gear.webp';
 const gearReady = () => GEAR.complete && GEAR.naturalWidth > 0;
 const GEAR_CELL = [180, 276], GEAR_FEET = [90, 274], GEAR_PIVOT = [100, 184];
@@ -447,8 +453,10 @@ function reset() {
 function spawnEnemy(kind, x, y, warn = tune.spawnWarn) {
   if (state.enemies.length >= tune.enemyCap) return null;
   const base = { rabbit: [tune.rabbitHp, 14], bear: [tune.bearHp, 28], sheep: [tune.sheepHp, 17],
-    sock: [tune.sockHp, 15], mini: [tune.miniSockHp, 10], boss: [tune.bossHp, 52] }[kind];
-  const e = { id: state.eid++, kind, x, y, vx: 0, vy: 0, hp: base[0], max: base[0], r: base[1], warn, t: rng() * 3,
+    sock: [tune.sockHp, 15], mini: [tune.miniSockHp, 10], frog: [tune.frogHp, 16], duck: [tune.duckHp, 13],
+    spider: [tune.spiderHp, 16], boss: [tune.bossHp, 52] }[kind];
+  const hp = base[0] * tune.dollHpMul;
+  const e = { id: state.eid++, kind, x, y, vx: 0, vy: 0, hp, max: hp, r: base[1], warn, t: rng() * 3,
     cd: rr(0.5, 1.5), st: 'move', stT: 0, slip: 0, flash: 0 };
   state.enemies.push(e);
   if (warn > 0) sfx('warn');
@@ -456,15 +464,19 @@ function spawnEnemy(kind, x, y, warn = tune.spawnWarn) {
 }
 function spawnWave() {
   const L = tune.bridgeLength, p = clamp(-P.y / L, 0, 1);
-  let n = Math.round(tune.waveBase + tune.waveGrow * p);
+  let n = Math.round((tune.waveBase + tune.waveGrow * p) * tune.waveMul);
   const big = !state.rushDone && p >= tune.firstRush;
-  if (big) { n += 8; state.rushDone = true; toast('큰 무리!', '#f0e6c8'); }
+  if (big) { n += Math.round(8 * tune.waveMul); state.rushDone = true; toast('큰 무리!', '#f0e6c8'); }
   const top = state.camY;
+  // which dolls show up, by how far up the bridge: new kinds join step by step
+  const mix = p < tune.warmup ? { rabbit: 1 }
+    : p < 0.2 ? { rabbit: 45, sock: 55 }
+    : p < tune.firstRush * 0.9 ? { rabbit: 35, sock: 35, duck: 30 }
+    : { rabbit: 20, sock: 17, sheep: 15, bear: 12, frog: 14, duck: 12, spider: 10 };
+  const total = Object.values(mix).reduce((a, b) => a + b, 0);
   for (let i = 0; i < n; i++) {
-    let kind = 'rabbit';
-    const r = rng();
-    if (p >= tune.warmup) kind = r < 0.45 ? 'rabbit' : 'sock';
-    if (p >= tune.firstRush * 0.9) kind = r < 0.32 ? 'rabbit' : r < 0.55 ? 'sock' : r < 0.8 ? 'sheep' : 'bear';
+    let r = rng() * total, kind = 'rabbit';
+    for (const k in mix) { r -= mix[k]; if (r < 0) { kind = k; break; } }
     const x = BX() + 40 + rng() * (tune.bridgeWidth - 80);
     const y = top + 40 + rng() * 130; // the top of the screen, never beside the cat
     spawnEnemy(kind, x, y);
@@ -648,7 +660,9 @@ function updatePlay(dt) {
   if (down.has('KeyS') || down.has('ArrowDown')) iy++;
   if (stick.id !== null) { const m = Math.hypot(stick.dx, stick.dy); if (m > 8) { ix = stick.dx / Math.max(m, 50); iy = stick.dy / Math.max(m, 50); } }
   const im = Math.hypot(ix, iy); if (im > 1) { ix /= im; iy /= im; }
-  const sp = tune.playerSpeed * (1 + ST.move / 100);
+  P.slowT = Math.max(0, (P.slowT || 0) - dt);
+  if (P.slowT > 0 && rng() < dt * 10) addPart({ k: 'thread', x: P.x + rr(-14, 14), y: P.y - rr(0, 30), vx: 0, vy: 20, life: 0, max: 0.5, size: rr(6, 10), rot: rng() * TAU, vr: 0 }); // stuck in thread
+  const sp = tune.playerSpeed * (1 + ST.move / 100) * (P.slowT > 0 ? 1 - tune.webSlow : 1);
   P.vx += (ix * sp - P.vx) * Math.min(1, dt * 14); P.vy += (iy * sp - P.vy) * Math.min(1, dt * 14);
   P.x += P.vx * dt; P.y += P.vy * dt;
   const bx = BX(), arena = P.y < -L;
@@ -721,7 +735,7 @@ function updatePlay(dt) {
     e.t += dt; e.flash -= dt;
     if (e.warn > 0) { e.warn -= dt; continue; }
     if (e.kind === 'boss') bossAI(e, dt); else dollAI(e, dt);
-    const fr = e.slip > 0 ? 1.2 : 6; e.slip -= dt;
+    const fr = e.st === 'leap' ? 0 : e.slip > 0 ? 1.2 : 6; e.slip -= dt; // a leaping frog keeps its speed in the air
     e.vx *= Math.exp(-fr * dt); e.vy *= Math.exp(-fr * dt);
     e.x += e.vx * dt; e.y += e.vy * dt;
     const eh = e.y < -L ? tune.bridgeWidth / 2 + 120 : tune.bridgeWidth / 2;
@@ -747,7 +761,9 @@ function updatePlay(dt) {
   // enemy yarn
   for (const b of state.ebullets) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; b.t = (b.t || 0) + dt;
-    if (Math.hypot(b.x - P.x, b.y - (P.y - 14)) < tune.playerRadius + 7) { hurtPlayer(b.dmg, b.vx, b.vy); b.life = 0; }
+    if (Math.hypot(b.x - P.x, b.y - (P.y - 14)) < tune.playerRadius + 7) {
+      if (b.web) P.slowT = tune.webSlowTime; // 거미 실: 잠깐 끈적끈적, 느려짐
+      hurtPlayer(b.dmg, b.vx, b.vy); b.life = 0; }
   }
   state.ebullets = state.ebullets.filter(b => b.life > 0);
   for (const t of state.telegraphs) t.t += dt;
@@ -801,7 +817,32 @@ function dollAI(e, dt) {
   } else if (e.kind === 'bear') acc(tune.bearSpeed);
   else if (e.kind === 'sock') acc(70 + Math.sin(e.t * 4) * 20);
   else if (e.kind === 'mini') acc(115);
-  else if (e.kind === 'sheep') {
+  else if (e.kind === 'frog') { // hops along slowly, crouches, then leaps at the cat; the landing shakes the ground
+    e.cd -= dt;
+    if (e.st === 'move') { acc(35); if (d < 360 && e.cd <= 0) { e.st = 'wind'; e.stT = 0.4; e.tx = P.x; e.ty = P.y; } }
+    else if (e.st === 'wind') { e.vx *= 0.7; e.vy *= 0.7; e.stT -= dt; if (e.stT <= 0) {
+      const lx = e.tx - e.x, ly = e.ty - e.y, ld = Math.hypot(lx, ly) || 1, air = Math.min(0.6, ld / tune.frogLeap);
+      e.st = 'leap'; e.stT = air; e.air = air; e.vx = lx / ld * tune.frogLeap; e.vy = ly / ld * tune.frogLeap; } }
+    else if (e.st === 'leap') { e.stT -= dt; if (e.stT <= 0) {
+      e.st = 'move'; e.cd = 1.8; e.vx *= 0.2; e.vy *= 0.2; e.land = 0.35; sfx('pop'); state.shake = Math.max(state.shake, 3);
+      if (Math.hypot(P.x - e.x, P.y - e.y) < tune.frogShock + tune.playerRadius) hurtPlayer(tune.frogDamage, P.x - e.x, P.y - e.y); } }
+    if (e.land > 0) e.land -= dt;
+  } else if (e.kind === 'duck') { // runs at the cat, stops, flashes, and pops like a firecracker
+    if (e.st === 'move') { acc(tune.duckSpeed); if (d < tune.duckBlast * 0.7) { e.st = 'fuse'; e.stT = tune.duckFuse; sfx('warn'); } }
+    else { e.vx *= 0.85; e.vy *= 0.85; e.stT -= dt; if (e.stT <= 0) {
+      e.dead = true; cottonBurst(e.x, e.y, 1.3); state.shake = Math.max(state.shake, 7);
+      for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; addPart({ k: 'spark', x: e.x + Math.cos(a) * 20, y: e.y - 10 + Math.sin(a) * 20, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, life: 0, max: 0.2, size: 12, rot: a }); }
+      if (Math.hypot(P.x - e.x, P.y - e.y) < tune.duckBlast + tune.playerRadius) hurtPlayer(tune.duckBlastDamage, P.x - e.x, P.y - e.y); } }
+  } else if (e.kind === 'spider') { // keeps its distance and shoots sticky thread that slows the cat
+    const want = tune.spiderRange;
+    if (d > want + 40) acc(80); else if (d < want - 60) { e.vx += (-ux * 90 - e.vx) * dt * 3; e.vy += (-uy * 90 - e.vy) * dt * 3; }
+    else { e.vx += (-uy * 50 - e.vx) * dt * 2; e.vy += (ux * 50 - e.vy) * dt * 2; }
+    e.cd -= dt;
+    if (e.st === 'move' && e.cd <= 0 && d < want + 200) { e.st = 'wind'; e.stT = 0.4; }
+    if (e.st === 'wind') { e.stT -= dt; if (e.stT <= 0) {
+      state.ebullets.push({ x: e.x, y: e.y - 14, vx: ux * tune.webSpeed, vy: uy * tune.webSpeed, life: 3, dmg: tune.webDamage, web: true });
+      sfx('whoosh'); e.st = 'move'; e.cd = 2.6; } }
+  } else if (e.kind === 'sheep') {
     const want = tune.sheepRange;
     if (d > want + 40) acc(70); else if (d < want - 60) { e.vx += (-ux * 80 - e.vx) * dt * 3; e.vy += (-uy * 80 - e.vy) * dt * 3; }
     else { e.vx += (uy * 40 - e.vx) * dt * 2; e.vy += (-ux * 40 - e.vy) * dt * 2; }
@@ -1066,10 +1107,33 @@ function drawDoll(e, x, y) {
     ctx.strokeStyle = '#f2ead8'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
     ctx.beginPath(); ctx.ellipse(0, -e.r * 0.4, e.r + 6, (e.r + 6) * 0.7, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
   }
+  if (k === 'duck' && e.st === 'fuse') { // how far the pop will reach
+    const f = 1 - e.stT / tune.duckFuse;
+    ctx.fillStyle = `rgba(232,96,60,${0.12 + 0.18 * f})`; ctx.strokeStyle = `rgba(232,96,60,${0.5 + 0.4 * Math.sin(t * 30)})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 0, tune.duckBlast, tune.duckBlast * 0.75, 0, 0, TAU); ctx.fill(); ctx.stroke();
+  }
+  if (k === 'frog' && e.land > 0) { // the landing ring
+    const f = 1 - e.land / 0.35;
+    ctx.strokeStyle = `rgba(242,234,216,${0.7 * (1 - f)})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(0, 0, tune.frogShock * (0.4 + 0.6 * f), tune.frogShock * 0.7 * (0.4 + 0.6 * f), 0, 0, TAU); ctx.stroke();
+  }
   shadow(0, 0, e.r * 0.95);
+  if (k === 'frog' && e.st === 'leap') ctx.translate(0, -Math.sin(clamp(1 - e.stT / (e.air || 0.5), 0, 1) * Math.PI) * 40); // up in the air
   const wob = e.slip > 0 ? Math.sin(t * 25) * 0.25 : Math.sin(t * 8) * 0.06;
   ctx.rotate(wob);
   if (e.flash > 0) ctx.filter = 'brightness(1.8)';
+  const art = DOLL_ART[k];
+  if (art && dollsReady()) { // the drawn picture, squashed and nudged by what the doll is doing
+    const st = e.st;
+    const sq = (k === 'rabbit' || k === 'frog') ? (st === 'wind' ? 0.8 : st === 'dash' || st === 'leap' ? 1.15 : 1) : 1;
+    if ((k === 'sheep' || k === 'spider') && st === 'wind') ctx.translate(0, -5);
+    if (k === 'duck' && st === 'fuse') { ctx.translate(Math.sin(t * 60) * 1.5, 0); if (Math.sin(t * 30) > 0) ctx.filter = 'brightness(1.35) saturate(1.4)'; }
+    const face = e.x !== undefined && typeof P !== 'undefined' && P.x < e.x ? -1 : 1; // turn toward the cat
+    const h = art[1] * tune.dollArtScale, w = h * DOLL_CELL[0] / DOLL_CELL[1];
+    ctx.scale(face / sq, sq);
+    ctx.drawImage(DOLLS, art[0] * DOLL_CELL[0], 0, DOLL_CELL[0], DOLL_CELL[1], -w / 2, -h + 4, w, h);
+    ctx.restore(); return;
+  }
   if (k === 'rabbit') {
     const sq = e.st === 'wind' ? 0.8 : e.st === 'dash' ? 1.15 : 1;
     ctx.scale(1 / sq, sq);
@@ -1109,6 +1173,39 @@ function drawDoll(e, x, y) {
     ctx.fillStyle = '#b3a49a'; ctx.beginPath(); ctx.ellipse(20, 1, 6, 4, 0, 0, TAU); ctx.fill();
     buttonEye(-3, -36, 2.6); buttonEye(4, -36, 2.6);
     stitch(() => { ctx.beginPath(); ctx.moveTo(-5, -28); ctx.quadraticCurveTo(0, -24, 5, -28); ctx.stroke(); });
+  } else if (k === 'frog') { // green felt frog, big button eyes on top
+    const sq = e.st === 'wind' ? 0.78 : e.st === 'leap' ? 1.15 : 1;
+    ctx.scale(1 / sq, sq);
+    ctx.fillStyle = '#8fae74';
+    ctx.beginPath(); ctx.ellipse(-15, -4, 9, 5, 0.3, 0, TAU); ctx.ellipse(15, -4, 9, 5, -0.3, 0, TAU); ctx.fill(); // back feet
+    ctx.beginPath(); ctx.ellipse(0, -16, 18, 15, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(-9, -30, 7, 0, TAU); ctx.arc(9, -30, 7, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c9d9a8'; ctx.beginPath(); ctx.ellipse(0, -12, 11, 9, 0, 0, TAU); ctx.fill();
+    buttonEye(-9, -31, 3.2); buttonEye(9, -31, 3.2);
+    stitch(() => { ctx.beginPath(); ctx.moveTo(-8, -20); ctx.quadraticCurveTo(0, -15, 8, -20); ctx.stroke(); });
+  } else if (k === 'duck') { // yellow felt duck with a firecracker fuse on its head
+    const fuse = e.st === 'fuse';
+    if (fuse) ctx.translate(Math.sin(t * 60) * 1.5, 0);
+    ctx.fillStyle = fuse && Math.sin(t * 30) > 0 ? '#f2c48a' : '#e9cf78';
+    ctx.beginPath(); ctx.ellipse(0, -12, 15, 12, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-14, -16, 6, 4, -0.6, 0, TAU); ctx.fill(); // tail
+    ctx.beginPath(); ctx.arc(4, -28, 10, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#d98b4a'; ctx.beginPath(); ctx.ellipse(15, -26, 7, 3.5, 0, 0, TAU); ctx.fill(); // bill
+    ctx.strokeStyle = '#6b5a48'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(3, -37); ctx.quadraticCurveTo(0, -46, 5, -50); ctx.stroke();
+    ctx.fillStyle = fuse ? '#ff7a3a' : '#e8b04a'; ctx.beginPath(); ctx.arc(5, -51, fuse ? 3.5 + Math.sin(t * 40) : 2.5, 0, TAU); ctx.fill();
+    buttonEye(6, -30, 2.4);
+    stitch(() => { ctx.beginPath(); ctx.moveTo(-8, -14); ctx.quadraticCurveTo(0, -8, 8, -14); ctx.stroke(); });
+  } else if (k === 'spider') { // round grey-purple felt spider with yarn legs
+    const lift = e.st === 'wind' ? -4 : 0;
+    ctx.strokeStyle = '#5f566c'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const a = (i - 1.5) * 0.45, wig = Math.sin(t * 10 + i) * 3;
+      ctx.beginPath(); ctx.moveTo(sx * 8, -14); ctx.quadraticCurveTo(sx * 22, -26 + i * 6 + wig, sx * 26, -6 + i * 4 + a * 4); ctx.stroke();
+    }
+    ctx.fillStyle = '#7d7290'; ctx.beginPath(); ctx.ellipse(0, -16 + lift, 15, 13, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#9a8fae'; ctx.beginPath(); ctx.ellipse(0, -30 + lift, 9, 8, 0, 0, TAU); ctx.fill();
+    buttonEye(-4, -31 + lift, 2.2); buttonEye(4, -31 + lift, 2.2); buttonEye(-2, -26 + lift, 1.4); buttonEye(2, -26 + lift, 1.4);
+    stitch(() => { ctx.beginPath(); ctx.moveTo(0, -27 + lift); ctx.lineTo(0, -5 + lift); ctx.stroke(); });
   } else if (k === 'boss') {
     const s = 1.0;
     ctx.scale(s, s);
@@ -1165,6 +1262,13 @@ function drawShot(b, x, y) {
 }
 function drawYarnShot(b, x, y) { // a spinning yarn ball, nothing trailing behind it
   const t = b.t || 0;
+  if (b.web) { // spider thread: a sticky white blob with a few loose strands
+    ctx.save(); ctx.translate(x, y); ctx.rotate(t * 6);
+    ctx.strokeStyle = 'rgba(245,242,232,0.9)'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(Math.cos(a + 0.5) * 7, Math.sin(a + 0.5) * 7, Math.cos(a) * 11, Math.sin(a) * 11); ctx.stroke(); }
+    ctx.fillStyle = '#f4f1e6'; ctx.beginPath(); ctx.arc(0, 0, 5, 0, TAU); ctx.fill();
+    ctx.restore(); return;
+  }
   ctx.save(); ctx.translate(x, y); ctx.rotate(t * 14); drawYarn(0, 0, 7); ctx.restore();
 }
 function drawChest(c, x, y) {
@@ -1965,8 +2069,11 @@ const scenes = {
         ['실뭉치 양 인형 (던짐)', () => drawDoll({ kind: 'sheep', t, r: 17, st: 'move', warn: 0 }, 0, 0)],
         ['양말 인형 (갈라짐)', () => drawDoll({ kind: 'sock', t, r: 15, st: 'move', warn: 0 }, 0, 0)],
         ['꼬마 양말', () => drawDoll({ kind: 'mini', t, r: 10, st: 'move', warn: 0 }, 0, 0)],
+        ['개구리 인형 (펄쩍)', () => drawDoll({ kind: 'frog', t, r: 16, st: 'move', warn: 0 }, 0, 0)],
+        ['폭죽 오리 인형 (펑)', () => drawDoll({ kind: 'duck', t, r: 13, st: 'move', warn: 0 }, 0, 0)],
+        ['거미 인형 (끈끈이)', () => drawDoll({ kind: 'spider', t, r: 16, st: 'move', warn: 0 }, 0, 0)],
       ];
-      row1.forEach(([n, f], i) => { const x = 90 + i * 180, y = 230; ctx.save(); ctx.translate(x, y); ctx.scale(1.4, 1.4); f(); ctx.restore(); textO(n, x, y + 40, 15, '#fff8e6'); });
+      row1.forEach(([n, f], i) => { const x = 90 + i * (W - 180) / (row1.length - 1), y = 230; ctx.save(); ctx.translate(x, y); ctx.scale(1.4, 1.4); f(); ctx.restore(); textO(n, x, y + 40, 15, '#fff8e6'); });
       ctx.save(); ctx.translate(140, 560); drawDoll({ kind: 'boss', t, r: 52, st: 'move', warn: 0 }, 0, 0); ctx.restore(); textO('태엽 광대 인형 (보스)', 140, 600, 15, '#fff8e6');
       drawChest({ open: false }, 340, 560); textO('상자', 340, 600, 15, '#fff8e6');
       drawChuru(440, 545); textO('츄르', 440, 600, 15, '#fff8e6');
