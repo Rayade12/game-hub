@@ -241,19 +241,31 @@ const OPT = {
   move: { name: '이동', fmt: v => `+${v}%`, roll: m => Math.round(rr(3, 7) * m) },
   hp: { name: '체력', fmt: v => `+${v}`, roll: m => Math.round(rr(8, 16) * m) },
   gold: { name: '골드', fmt: v => `+${v}%`, roll: m => Math.round(rr(10, 25) * m) },
+  // set-only lines: each set piece gets one for its own gun (OPT[k].gun), never from the random pool
+  mgDmg: { name: '기관총 피해', gun: 'mg', fmt: v => `+${v}%` }, mgRate: { name: '기관총 연사', gun: 'mg', fmt: v => `+${v}%` },
+  waterDmg: { name: '물총 피해', gun: 'water', fmt: v => `+${v}%` }, waterRate: { name: '물총 연사', gun: 'water', fmt: v => `+${v}%` },
+  shotDmg: { name: '샷건 피해', gun: 'shot', fmt: v => `+${v}%` }, shotRate: { name: '샷건 연사', gun: 'shot', fmt: v => `+${v}%` },
+  shotPellet: { name: '산탄', gun: 'shot', fmt: v => `+${v}` },
 };
+/** The set piece's own-gun line: gun damage or fire rate (단추 may roll 산탄 +1), ★ not applied. */
+function rollSpec(item) {
+  const g = SETS[item.set].gun;
+  if (g === 'shot' && rng() < tune.specPelletChance) return { k: 'shotPellet', v: 1 };
+  return rng() < 0.5 ? { k: g + 'Dmg', v: Math.round(rr(tune.specDmgMin, tune.specDmgMax)) } : { k: g + 'Rate', v: Math.round(rr(tune.specRateMin, tune.specRateMax)) };
+}
 const MULT = [1, 1.3, 1.7, 2.2, 2.0];
 const LINES = [1, 1, 2, 2, 2];
 const PREFIX = ['낡은', '튼튼한', '용맹한', '전설의', '솜뭉치 특공'];
 let itemId = 1;
 function rollOpts(item) {
-  const m = MULT[item.rarity], keys = Object.keys(OPT), out = [];
+  const m = MULT[item.rarity], keys = Object.keys(OPT).filter(k => !OPT[k].gun), out = [];
   while (out.length < LINES[item.rarity]) {
     let k = keys[Math.floor(rng() * keys.length)];
     if (k === 'pierce' && item.rarity < 2 && rng() < 0.7) continue; // 관통은 높은 등급에서 주로
     if (out.some(o => o.k === k)) continue;
     out.push({ k, v: OPT[k].roll(m) });
   }
+  if (item.set) out.push(rollSpec(item));
   item.opts = out;
 }
 function makeItem(slot, rarity, setKey) {
@@ -342,7 +354,7 @@ function catStats(st) { // the active cat's grade and trait add to the gear's st
 
 // ---- Save: versioned, in the browser ------------------------------------------------------
 const SAVE_KEY = 'nyang-squad-save';
-const SAVE_V = 3;
+const SAVE_V = 4;
 let save;
 function starterCats(s) { const c = { id: 1, grade: 0, fur: 0, trait: 'gold' }; s.cats = [c]; s.activeCat = 1; s.catNext = 2; s.pulls = 0; }
 function freshSave() { const s = { v: SAVE_V, gold: 0, equips: { mg: {}, water: {}, shot: {} }, tab: 'mg', target: 'yarn', bag: [], guns: ['mg'], clears: 0, nextId: 1 }; starterCats(s); return s; }
@@ -356,6 +368,11 @@ function migrate(s) { // later versions add steps here, so a live player's save 
     Object.values(old).forEach(fix); (s.bag || []).forEach(fix);
     s.equips = { mg: {}, water: {}, shot: {} }; s.equips[g] = old; delete s.equip;
     s.tab = g; s.target = 'cotton'; s.v = 3;
+  }
+  if (s.v < 4) { // v4: every set piece gets its own-gun line
+    const add = it => { if (it && it.set && !it.opts.some(o => OPT[o.k].gun)) it.opts.push(rollSpec(it)); };
+    Object.values(s.equips || {}).forEach(l => Object.values(l).forEach(add)); (s.bag || []).forEach(add);
+    s.v = 4;
   }
   return s;
 }
@@ -387,7 +404,8 @@ function ownedSet(key, extra = []) {
   return [...GUNS.flatMap(g => Object.values(save.equips[g])), ...save.bag, ...extra].filter(i => i && i.set === key);
 }
 function stats() {
-  const st = { hp: tune.playerHp, armor: 0, move: 0, atk: 0, gunAtk: {}, pierce: 0, knock: 0, rate: 0, gold: 0, churu: 0, magnet: 0 };
+  const st = { hp: tune.playerHp, armor: 0, move: 0, atk: 0, gunAtk: {}, pierce: 0, knock: 0, rate: 0, gold: 0, churu: 0, magnet: 0,
+    mgDmg: 0, mgRate: 0, waterDmg: 0, waterRate: 0, shotDmg: 0, shotRate: 0, shotPellet: 0 };
   for (const s of SLOTS) {
     const it = save.equip[s]; if (!it) continue;
     const m = mainOf(it);
@@ -622,9 +640,9 @@ function nearestEnemy(maxD = 650) {
 }
 function fire() {
   const g = GUNS[P.gun], special = g === ST.setGun; // the loadout's set bonus is for its own gun
-  const atk = (1 + (ST.atk + (ST.gunAtk[g] || 0)) / 100) * (special ? 1 + ST.setDmg : 1);
+  const atk = (1 + (ST.atk + (ST.gunAtk[g] || 0) + ST[g + 'Dmg']) / 100) * (special ? 1 + ST.setDmg : 1); // + set pieces' own-gun lines
   const spin = special && ST.spin ? tune.set6SpinMax * P.spin * ST.setAw : 0; // 실타래 6세트: 가속 사격
-  const rate = (1 + ST.rate / 100) * (special ? 1 + ST.setRate + spin : 1), kn = (1 + ST.knock / 100) * (special ? 1 + ST.setKnock : 1);
+  const rate = (1 + (ST.rate + ST[g + 'Rate']) / 100) * (special ? 1 + ST.setRate + spin : 1), kn = (1 + ST.knock / 100) * (special ? 1 + ST.setKnock : 1);
   const a = P.ang, mx = P.x + Math.cos(a) * 30, my = P.y - 18 + Math.sin(a) * 30;
   const shoot = (ang, spd, dmg, knock, kind, slip = 0) => {
     if (state.bullets.length >= tune.bulletCap) return;
@@ -639,7 +657,7 @@ function fire() {
     shoot(a + (rng() - 0.5) * tune.waterSpread * Math.PI / 180, tune.waterSpeed * rr(0.9, 1.1), tune.waterDamage * atk, tune.waterKnock * kn, 'water', tune.waterSlip);
     P.cd = 1 / (tune.waterRate * rate); P.recoil = 2; sfx('water');
   } else {
-    const n = tune.shotPellets + (special ? ST.setPellets : 0), sp = tune.shotSpread * Math.PI / 180;
+    const n = tune.shotPellets + ST.shotPellet + (special ? ST.setPellets : 0), sp = tune.shotSpread * Math.PI / 180;
     for (let i = 0; i < n; i++) shoot(a - sp / 2 + sp * (i + rng() * 0.6) / n, tune.shotSpeed * rr(0.85, 1.1), tune.shotDamage * atk, tune.shotKnock * kn, 'shot');
     P.cd = 1 / (tune.shotRate * rate); P.recoil = 10;
     P.vx -= Math.cos(a) * tune.shotRecoil * 3; P.vy -= Math.sin(a) * tune.shotRecoil * 3;
@@ -1613,7 +1631,7 @@ function itemCard(it, x, y, w, cmp) { // name, main stat and options; ▲▼ aga
   let ly = y + 78;
   const sumOf = (i, key) => i ? ((mainOf(i)[key] || 0) + i.opts.filter(o => o.k === key).reduce((a, o) => a + o.v, 0)) : 0;
   for (const [k, v] of mainLines(it)) { text(`${k} ${v}`, x + 16, ly, 14, '#f2ead8', 'left'); ly += 20; }
-  for (const o of it.opts) { text(`${OPT[o.k].name} ${OPT[o.k].fmt(o.v)}`, x + 16, ly, 14, '#bfd7e6', 'left'); ly += 20; }
+  for (const o of it.opts) { text(`${OPT[o.k].gun ? '◆ ' : ''}${OPT[o.k].name} ${OPT[o.k].fmt(o.v)}`, x + 16, ly, 14, OPT[o.k].gun && it.set ? SETS[it.set].c : '#bfd7e6', 'left'); ly += 20; } // ◆ the set's own-gun line
   if (it.set) {
     const st = SETS[it.set];
     text(st.name + (it.star ? ` ★${it.star}` : ''), x + w - 14, y + 48, 13, RARITY[4].color, 'right', 'bold'); text(st.tag, x + w - 14, y + 26, 13, st.c, 'right', 'bold');

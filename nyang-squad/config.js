@@ -150,6 +150,12 @@ window.CONFIG = {
   awakenCostBase: { value: 40, min: 0, max: 500, step: 5 },     // 골드 = 기본 × (지금 ★ + 1)
   awakenPerStar: { value: 0.04, min: 0, max: 0.2, step: 0.01 }, // 장착한 세트 ★ 하나당 세트 효과 +
   awakenMainPerStar: { value: 0.1, min: 0, max: 0.5, step: 0.01 }, // ★ 하나당 그 조각의 기본 능력치 +
+  // ---- 세트템 전용 옵션: 세트 조각마다 자기 총 전용 옵션 1줄 (그 총을 들 때만) ----
+  specDmgMin: { value: 8, min: 0, max: 50, step: 1 },          // 총 피해 +% 최소
+  specDmgMax: { value: 16, min: 0, max: 80, step: 1 },         // 총 피해 +% 최대
+  specRateMin: { value: 5, min: 0, max: 40, step: 1 },         // 총 연사 +% 최소
+  specRateMax: { value: 10, min: 0, max: 60, step: 1 },        // 총 연사 +% 최대
+  specPelletChance: { value: 0.25, min: 0, max: 1, step: 0.05 }, // 단추 조각이 '산탄 +1'을 받을 확률
 
   // ---- 투사체: 공기를 가르는 느낌 ----
   trailLength: { value: 1, min: 0.3, max: 3, step: 0.1 },       // 바람 가르는 선 길이 배수 (탄은 이 선으로만 그림)
