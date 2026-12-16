@@ -108,7 +108,7 @@ const ITEM_COL = { mg: 0, water: 1, shot: 2, helmet: 3, vest: 4, belt: 5, pants:
 const DOLLS = new Image(); DOLLS.src = 'assets/dolls.webp';
 const dollsReady = () => DOLLS.complete && DOLLS.naturalWidth > 0;
 const DOLL_CELL = [200, 240];
-const DOLL_ART = { rabbit: [0, 62], bear: [1, 92], sheep: [2, 60], sock: [3, 62], mini: [3, 40], frog: [4, 52], duck: [5, 64], spider: [6, 50] };
+const DOLL_ART = { rabbit: [0, 62], bear: [1, 92], sheep: [2, 60], sock: [3, 62], mini: [3, 40], frog: [4, 52], duck: [5, 64], spider: [6, 50], boss: [7, 160] };
 const GEAR = new Image(); GEAR.src = 'assets/gear.webp';
 const gearReady = () => GEAR.complete && GEAR.naturalWidth > 0;
 const GEAR_CELL = [180, 276], GEAR_FEET = [90, 274], GEAR_PIVOT = [100, 184];
@@ -1125,8 +1125,13 @@ function drawDoll(e, x, y) {
   const art = DOLL_ART[k];
   if (art && dollsReady()) { // the drawn picture, squashed and nudged by what the doll is doing
     const st = e.st;
-    const sq = (k === 'rabbit' || k === 'frog') ? (st === 'wind' ? 0.8 : st === 'dash' || st === 'leap' ? 1.15 : 1) : 1;
+    const sq = (k === 'rabbit' || k === 'frog') ? (st === 'wind' ? 0.8 : st === 'dash' || st === 'leap' ? 1.15 : 1) : k === 'boss' && st === 'slam' ? 1 + 0.1 * (1 - e.stT) : 1;
     if ((k === 'sheep' || k === 'spider') && st === 'wind') ctx.translate(0, -5);
+    if (k === 'boss') { // slam: rears up tall; spray: leans toward the aim; summon: shivers
+      if (st === 'slam') ctx.translate(0, -10 * (1 - e.stT));
+      if (st === 'spray' && e.aim !== undefined) ctx.rotate(Math.cos(e.aim) * 0.12);
+      if (st === 'summon') ctx.translate(Math.sin(t * 50) * 2.5, 0);
+    }
     if (k === 'duck' && st === 'fuse') { ctx.translate(Math.sin(t * 60) * 1.5, 0); if (Math.sin(t * 30) > 0) ctx.filter = 'brightness(1.35) saturate(1.4)'; }
     const face = e.x !== undefined && typeof P !== 'undefined' && P.x < e.x ? -1 : 1; // turn toward the cat
     const h = art[1] * tune.dollArtScale, w = h * DOLL_CELL[0] / DOLL_CELL[1];

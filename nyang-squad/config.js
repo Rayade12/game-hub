@@ -87,9 +87,9 @@ window.CONFIG = {
   bossSlamDamage: { value: 26, min: 0, max: 100, step: 1 },
   bossSprayCount: { value: 9, min: 3, max: 24, step: 1 },
 
-  // ---- 난이도 (2026-12-16 "2배 어렵게": 인형 수 1.4배 × 체력 1.4배 ≈ 쓰러뜨리는 데 드는 화력 2배) ----
-  dollHpMul: { value: 1.4, min: 0.5, max: 4, step: 0.05 },      // 모든 인형·보스 체력 배수
-  waveMul: { value: 1.4, min: 0.5, max: 4, step: 0.05 },        // 웨이브 인형 수 배수
+  // ---- 난이도 (2026-12-16 "2배 어렵게" 두 번: 처음 1.4 × 1.4 ≈ 2배, 다시 2배 → 인형 수 2배 × 체력 2배 ≈ 처음의 4배) ----
+  dollHpMul: { value: 2, min: 0.5, max: 4, step: 0.05 },      // 모든 인형·보스 체력 배수
+  waveMul: { value: 2, min: 0.5, max: 4, step: 0.05 },        // 웨이브 인형 수 배수
 
   // ---- 웨이브 (다리를 오를수록 촘촘해짐) ----
   waveGap: { value: 300, min: 100, max: 800, step: 10 },   // 웨이브 사이 거리 px
