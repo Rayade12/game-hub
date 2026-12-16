@@ -1158,14 +1158,8 @@ function drawShot(b, x, y) {
   else if (b.kind === 'shot') airLines(x, y, ux, uy, 20 * k, 4.5, '#fff1d0', 2);
   else airLines(x, y, ux, uy, 24 * k, 6, b.splash ? '#c8ffe4' : '#dff6fb', 2.4, b.splash ? 'rgba(30,120,80,0.45)' : 'rgba(60,110,125,0.45)'); // water
 }
-function drawYarnShot(b, x, y) { // a spinning yarn ball, its loose thread whipping behind it
-  const sp = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp, t = b.t || 0, k = tune.trailLength;
-  airLines(x, y, ux, uy, 46 * k, 10, 'rgba(255,245,245,0.85)', 1.8);
-  ctx.strokeStyle = 'rgba(185,124,124,0.22)'; ctx.lineWidth = 12; // the air pushed ahead and around
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - ux * 22 * k, y - uy * 22 * k); ctx.stroke();
-  ctx.strokeStyle = '#a86c6c'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x - ux * 6, y - uy * 6);
-  for (let i = 1; i <= 6; i++) { const d = 6 + i * 6 * k, w = Math.sin(t * 22 - i * 1.1) * (2 + i * 0.8); ctx.lineTo(x - ux * d - uy * w, y - uy * d + ux * w); }
-  ctx.stroke();
+function drawYarnShot(b, x, y) { // a spinning yarn ball, nothing trailing behind it
+  const t = b.t || 0;
   ctx.save(); ctx.translate(x, y); ctx.rotate(t * 14); drawYarn(0, 0, 7); ctx.restore();
 }
 function drawChest(c, x, y) {
