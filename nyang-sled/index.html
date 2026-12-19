@@ -740,14 +740,14 @@ function drawHud(playing) {
   if (save.best > 0) drawFlag(bx + bw * clamp(save.best / tune.goal, 0, 1), by - 4);
   drawStall(bx + bw + 6, by - 30);
   drawCatHead(bx + bw * prog, by, 1.15);
-  // One row under the course bar: speed on the left (while sliding), total distance on the right.
+  // Total distance, big in the middle under the course bar; speed bottom left while sliding.
+  text(`${fmt(state.s)} m`, W / 2, 150, 72, '#ffffff', 'center', '#2a5d9a');
   const kmh = Math.round(state.v * 3.6);
   if (playing) {
-    text(`${kmh}`, 40, 150, 64, state.boostT > 0 ? '#ffb347' : '#ffffff', 'left', '#2a5d9a');
+    text(`${kmh}`, 40, H - 80, 64, state.boostT > 0 ? '#ffb347' : '#ffffff', 'left', '#2a5d9a');
     ctx.font = `bold 64px ${FONT}`; const kw = ctx.measureText(`${kmh}`).width;
-    text('km/h', 40 + kw + 10, 164, 26, '#e9f4ff', 'left', '#2a5d9a');
+    text('km/h', 40 + kw + 10, H - 66, 26, '#e9f4ff', 'left', '#2a5d9a');
   }
-  text(`${fmt(state.s)} m`, W - 40, 150, 64, '#ffffff', 'right', '#2a5d9a');
   // Fish this run.
   drawFishIcon(70, 228, 1.2); text(`${state.fish}`, 110, 228, 40, '#fff6d6', 'left', '#2a5d9a');
   if (!playing) return;
