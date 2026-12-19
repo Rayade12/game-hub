@@ -264,22 +264,20 @@ const makeFish = (gold = false) => { const g = figBoard(gold ? 'gold' : 'fish');
 // (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title. [picture, width / height, height m]
 const CAT_POSE = { stand: ['cat-back.png', 151 / 232, 1.5], hold: ['cat-hold.png', 252 / 264, 1.2], cheer: ['cat-cheer.png', 261 / 277, 1.3],
   tumble: ['cat-tumble.png', 305 / 251, 1.15], jump: ['cat-jump.png', 287 / 344, 1.5] };
-const catTex = art('cat-back.png');
+const catTex = art('cat-back.png'); art('sled-far.png'); art('sled-near.png');
 // Load every picture now, so nothing pops in blank the first time it appears.
 [...Object.values(FIG).map(f => f[0]), ...Object.values(CAT_POSE).map(p => p[0]), 'ob-ice.png', 'pad-boost.png', 'pad-ramp.png', 'market.png'].forEach(art);
+// The sled: the user's picture of it from behind, on a board facing the camera. The cat sits just
+// behind it, so the near backrest covers the cat's bottom as if it sat on the seat.
 function makeSled() {
-  const g = new THREE.Group();
-  const board = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.12, 2.0), MAT.wood); board.position.y = 0.46; g.add(board);
-  [-0.42, 0, 0.42].forEach(x => { const slat = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 2.0), MAT.darkWood); slat.position.set(x + 0.2, 0.53, 0); g.add(slat); });
-  const back = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.42, 0.1), MAT.wood); back.position.set(0, 0.68, 0.95); g.add(back);
-  [-0.55, 0.55].forEach(x => {
-    const run = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.1), MAT.steel); run.position.set(x, 0.12, 0); g.add(run);
-    const curl = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.04, 6, 12, Math.PI), MAT.steel); curl.rotation.y = Math.PI / 2; curl.position.set(x, 0.38, -1.05); g.add(curl);
-    [-0.6, 0.6].forEach(z => { const st = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.34, 0.07), MAT.steel); st.position.set(x, 0.28, z); g.add(st); });
+  const g = new THREE.Group(), w = tune.sledWidth, h = w * 800 / 681;
+  // Two layers of the one picture: far (rope, wheels, seat) and near (backrest, legs); the cat goes between.
+  ['sled-far.png', 'sled-near.png'].forEach((f, i) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: art(f), transparent: true, alphaTest: 0.08 }));
+    m.position.set(0, h / 2 - 0.05, i ? 0.32 : 0.2); m.renderOrder = i ? 3 : 1; g.add(m);
   });
-  const rope = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 6, 12), MAT.red); rope.rotation.x = Math.PI / 2; rope.position.set(0, 0.56, -0.85); g.add(rope);
   const cat = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: catTex, transparent: true, alphaTest: 0.1 }));
-  cat.position.set(0, 0.52 + 0.74, 0.15); g.add(cat); g.userData.cat = cat;
+  cat.position.set(0, 1.3, 0.26); cat.renderOrder = 2; g.add(cat); g.userData.cat = cat;
   return g;
 }
 // The slingshot posts are the user's picture (assets/post-left.png, post-right.png) on boards facing the camera.
@@ -653,10 +651,10 @@ function placeWorld() {
   const [pf, pa, ph] = CAT_POSE[pose];
   cat.material.map = art(pf); cat.scale.set(ph * pa, ph, 1);
   cat.rotation.z = state.tumble > 0 ? Math.sin(state.tumble * 14) * 0.5 : -state.vx * 0.025;
-  cat.position.y = 0.5 + ph / 2 + (state.air ? 0.25 : 0) + (scene === 'play' ? Math.abs(Math.sin(state.t * 9)) * Math.min(state.v, 20) * 0.004 : 0);
+  cat.position.y = tune.catSeat + ph / 2 + (state.air ? 0.25 : 0) + (scene === 'play' ? Math.abs(Math.sin(state.t * 9)) * Math.min(state.v, 20) * 0.004 : 0);
   sling.visible = state.s < 60;
   for (const b of sling.userData.bands) {
-    const to = new THREE.Vector3(state.x + (b.userData.from.x > 0 ? 0.55 : -0.55), 0.7, (scene === 'aim' || scene === 'title') ? back + 1.0 : 1.0);
+    const to = new THREE.Vector3(state.x + (b.userData.from.x > 0 ? 0.45 : -0.45) * tune.sledWidth, 0.75, (scene === 'aim' || scene === 'title') ? back + 1.0 : 1.0);
     const from = b.userData.from; b.position.copy(from);
     if (scene === 'aim' || scene === 'title') { b.lookAt(to); b.scale.set(1, 1, from.distanceTo(to)); b.visible = true; }
     else { b.lookAt(new THREE.Vector3(0, from.y, from.z)); b.scale.set(1, 1, Math.abs(from.x)); }

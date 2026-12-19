@@ -13,6 +13,8 @@ window.CONFIG = {
   slowViewKmh: { value: 40, min: 0, max: 120, step: 5 },     // km/h at and below which the full slowViewBoost applies
   slowViewBlend: { value: 20, min: 1, max: 60, step: 1 },    // km/h above slowViewKmh over which it fades back to 1
   signHeight: { value: 3.2, min: 0.5, max: 5, step: 0.1 },   // m: the sign floating over boost pads and ramps
+  sledWidth: { value: 1.7, min: 0.8, max: 3, step: 0.05 },   // m: the sled picture's width
+  catSeat: { value: 0.75, min: 0, max: 2, step: 0.05 },      // m: where the cat's bottom sits, behind the sled's backrest
   backdropY: { value: 120, min: -100, max: 300, step: 5 },   // m: height of the far view's middle
 
   // ---- 발사 (새총) ----
