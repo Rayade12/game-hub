@@ -70,6 +70,8 @@ window.CONFIG = {
   boostAdd: { value: 6, min: 0, max: 30, step: 0.5 },        // m/s a boost pad adds, before upgrades
   rampLift: { value: 0.32, min: 0, max: 1, step: 0.01 },     // upward speed = this × speed
   rampMaxVy: { value: 13, min: 2, max: 30, step: 0.5 },      // m/s cap on the ramp's lift
+  jumpSnowmanKmh: { value: 100, min: 0, max: 300, step: 5 }, // km/h at the ramp from which the jump clears snowmen (rocks: always)
+  jumpTreeKmh: { value: 150, min: 0, max: 300, step: 5 },    // km/h at the ramp from which the jump clears trees too
   gravity: { value: 22, min: 5, max: 60, step: 1 },          // m/s² in the air
 
   // ---- 강화 (생선) ----

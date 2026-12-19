@@ -472,7 +472,7 @@ function reset() {
   // state.gained: what this run gained, the high the ending shows.
   state = { t: 0, score: 0, gained: '', s: 0, x: 0, v: 0, vx: 0, h: 0, vy: 0, air: false, pull: 0, aim: 0, charging: false,
     steer: 0, vd: 0, nextPad: tune.firstPad, ents: [], spawnedTo: tune.firstChunk, fish: 0, fishF: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
-    newBest: false, launched: false, maxV: 0 };
+    newBest: false, launched: false, maxV: 0, jumpKmh: 0 };
 }
 function runEnd(won) {
   state.won = won; state.score = Math.floor(state.s);
@@ -634,11 +634,14 @@ const scenes = {
         if (e.done || !near) continue;
         if (!(prev < e.s + k.len / 2 && state.s >= e.s - k.len / 2)) continue;
         if (state.h > k.h) continue; // flew over it
-        if (state.air && (e.kind === 'snowman' || e.kind === 'rock' || e.kind === 'tree')) continue; // off a ramp, obstacles never catch the sled
+        // Off a ramp, how fast the sled took off decides what it clears: a rock always, a snowman from
+        // jumpSnowmanKmh, a tree from jumpTreeKmh.
+        if (state.air && (e.kind === 'rock' || (e.kind === 'snowman' && state.jumpKmh >= tune.jumpSnowmanKmh)
+          || (e.kind === 'tree' && state.jumpKmh >= tune.jumpTreeKmh))) continue;
         if (e.kind === 'boost' && !state.air) {
           e.done = true; state.v = Math.min(tune.maxSpeed, state.v + boostNow()); state.boostT = 0.8; SFX.boost(); buzz(30); events.push({ type: 'boost', s: Math.floor(e.s) });
         } else if (e.kind === 'ramp' && !state.air) {
-          e.done = true; state.air = true; state.vy = Math.min(state.v * tune.rampLift, tune.rampMaxVy); state.h = 0.05; SFX.jump(); events.push({ type: 'jump', s: Math.floor(e.s) });
+          e.done = true; state.air = true; state.jumpKmh = state.v * 3.6; state.vy = Math.min(state.v * tune.rampLift, tune.rampMaxVy); state.h = 0.05; SFX.jump(); events.push({ type: 'jump', s: Math.floor(e.s) });
         } else if (e.kind === 'fish' || e.kind === 'gold') {
           e.done = true; e.fly = { t: 0, vx: 0, vy: 6, vz: -state.v * tune.viewScale, spin: 8 }; state.fishF += (e.kind === 'gold' ? 5 : 1) * fishGain(); state.fish = Math.floor(state.fishF + 1e-9);
           (e.kind === 'gold' ? SFX.gold : SFX.fish)(); events.push({ type: e.kind, s: Math.floor(e.s) });
