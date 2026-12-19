@@ -199,7 +199,7 @@ const CATS = [
 ];
 const CAT_BY = Object.fromEntries(CATS.map(c => [c.id, c]));
 /** The picture of a cat on the sled: from behind, or its front picture while it has no back view. */
-const sledPic = (id) => `cat7-${id}.png`;
+const sledPic = (id, turn = '') => `cat7${turn}-${id}.png`;
 const SKILL_KINDS = ['fish', 'power', 'sled', 'boost'];
 const fishMul = (lv) => [1, tune.fishMul1, tune.fishMul2, tune.fishMul3][lv];
 /** How much stronger a cat's skill is at its level (★): +catLvBonus per level above the first. */
@@ -337,11 +337,12 @@ const makeFish = (gold = false) => { const g = figBoard(gold ? 'gold' : 'fish');
 // The cat on the sled, seen from behind, on a board that faces the camera: the user's poses
 // (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title. [picture, width / height, height m]
 const CAT_POSE = { stand: ['cat-back.png', 151 / 232, 1.5], hold: ['cat-hold.png', 252 / 264, 1.2], cheer: ['cat-cheer.png', 261 / 277, 1.3],
-  tumble: ['cat-tumble.png', 305 / 251, 1.15], jump: ['cat-jump.png', 287 / 344, 1.5],
-  left: ['cat-left.png', 565 / 565, 1.35], straight: ['cat-straight.png', 511 / 560, 1.35], right: ['cat-right.png', 573 / 572, 1.35] };
+  tumble: ['cat-tumble.png', 305 / 251, 1.15], jump: ['cat-jump.png', 287 / 344, 1.5] };
+// Sliding, every cat (치즈 too) stands still and only turns its head: cat7- straight, cat7l- left, cat7r- right.
+const TURN = { left: 'l', right: 'r' };
 const catTex = art('cat-back.png'); art('sled-far.png'); art('sled-near.png');
 // Load every picture now, so nothing pops in blank the first time it appears.
-[...Object.values(FIG).map(f => f[0]), ...Object.values(CAT_POSE).map(p => p[0]), 'ob-ice.png', 'pad-boost.png', 'pad-ramp.png', 'market.png', ...CATS.map(c => sledPic(c.id))].forEach(art);
+[...Object.values(FIG).map(f => f[0]), ...Object.values(CAT_POSE).map(p => p[0]), 'ob-ice.png', 'pad-boost.png', 'pad-ramp.png', 'market.png', ...CATS.flatMap(c => ['', 'l', 'r'].map(d => sledPic(c.id, d)))].forEach(art);
 // The sled: the user's picture of it from behind, on a board facing the camera. The cat sits just
 // behind it, so the near backrest covers the cat's bottom as if it sat on the seat.
 function makeSled() {
@@ -992,10 +993,13 @@ function placeWorld() {
   const pose = scene === 'title' ? 'stand' : state.tumble > 0 ? 'tumble' : state.air ? 'jump'
     : scene === 'results' ? (state.won || state.newBest ? 'cheer' : 'straight') : state.boostT > 0 ? 'cheer'
     : state.vx < -tune.leanPose * tune.steerSpeed ? 'left' : state.vx > tune.leanPose * tune.steerSpeed ? 'right' : 'straight';
-  // 치즈 has its own poses; the other cats stand in their one picture and tilt instead.
-  const [pf, pa, ph] = save.cat === 'orange' ? CAT_POSE[pose] : [sledPic(save.cat), CAT_BY[save.cat].rare ? 245 / 384 : 217 / 336, 1.45];
+  // Sliding (and for every cat but 치즈 always): the back view, the head turned toward the way it steers;
+  // the body does not lean. 치즈 keeps its own title, cheer, jump and tumble poses.
+  let pf, pa, ph;
+  if (save.cat === 'orange' && CAT_POSE[pose]) [pf, pa, ph] = CAT_POSE[pose];
+  else { pf = sledPic(save.cat, TURN[pose] || ''); const im = art(pf).image; pa = im && im.width ? im.width / im.height : 0.64; ph = 1.45; }
   cat.material.map = art(pf); cat.scale.set(ph * pa, ph, 1);
-  cat.rotation.z = state.tumble > 0 ? Math.sin(state.tumble * 14) * 0.5 : -state.vx * (save.cat === 'orange' ? 0.025 : 0.04);
+  cat.rotation.z = state.tumble > 0 ? Math.sin(state.tumble * 14) * 0.5 : 0;
   cat.position.y = tune.catSeat + ph / 2 + (state.air ? 0.25 : 0) + (scene === 'play' ? Math.abs(Math.sin(state.t * 9)) * Math.min(state.v, 20) * 0.004 : 0);
   sling.visible = state.s < 60;
   for (const b of sling.userData.bands) {
