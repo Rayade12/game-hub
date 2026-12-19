@@ -193,13 +193,13 @@ const UPS = [
 const CATS = [
   { id: 'brown', name: '갈색이' }, { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' }, { id: 'cream', name: '크림' },
   { id: 'black', name: '턱시도' }, { id: 'white', name: '눈송이' }, { id: 'calico', name: '삼색이' },
-  // Five more that come only from the cat draw (rare). Until their back views come, they ride in their front picture.
+  // Five more that come only from the cat draw (rare).
   { id: 'siamese', name: '샴', rare: true }, { id: 'blue', name: '블루', rare: true }, { id: 'cow', name: '젖소', rare: true },
   { id: 'choco', name: '초코', rare: true }, { id: 'bengal', name: '벵갈', rare: true },
 ];
 const CAT_BY = Object.fromEntries(CATS.map(c => [c.id, c]));
 /** The picture of a cat on the sled: from behind, or its front picture while it has no back view. */
-const sledPic = (id) => CAT_BY[id].rare ? `cat7f-${id}.png` : `cat7-${id}.png`;
+const sledPic = (id) => `cat7-${id}.png`;
 const SKILL_KINDS = ['fish', 'power', 'sled', 'boost'];
 const fishMul = (lv) => [1, tune.fishMul1, tune.fishMul2, tune.fishMul3][lv];
 /** How much stronger a cat's skill is at its level (★): +catLvBonus per level above the first. */
@@ -889,14 +889,16 @@ scenes.cats = {
       if (on) text('탑승', tx, r.y + 150, 18, '#e07a10', 'left');
     });
     // Slot 13: draw a skill for the riding cat.
+    // A draw it can't afford is a flat grey card (the grey button art is too short to stretch this tall).
+    const offCard = (r) => { ctx.fillStyle = '#7d8a99'; rrect(r.x, r.y + 6, r.w, r.h - 6, 22); ctx.fill(); ctx.fillStyle = '#a9b4c1'; rrect(r.x, r.y, r.w, r.h - 8, 22); ctx.fill(); };
     let r = CAT_CARD(12), can = save.fish >= tune.skillCost;
-    slice9(can ? 'btn-orange' : 'btn-off', r.x, r.y, r.w, r.h, 50);
+    if (can) slice9('btn-orange', r.x, r.y, r.w, r.h, 50); else offCard(r);
     text('스킬 뽑기', r.x + r.w / 2, r.y + 40, fitSize('스킬 뽑기', 30, r.w - 30), '#ffffff', 'center', can ? '#b2470a' : null);
     drawFishIcon(r.x + r.w / 2 - 36, r.y + 100, 0.8); text(`${tune.skillCost}`, r.x + r.w / 2 + 16, r.y + 100, 30, '#fff');
 
     // Slot 14: draw a rare cat.
     r = CAT_CARD(13); const left = catOdds().pool.length; can = left > 0 && save.fish >= tune.catDrawCost;
-    slice9(can ? 'btn-blue' : 'btn-off', r.x, r.y, r.w, r.h, 50);
+    if (can) slice9('btn-blue', r.x, r.y, r.w, r.h, 50); else offCard(r);
     text('고양이 뽑기', r.x + r.w / 2, r.y + 40, fitSize('고양이 뽑기', 28, r.w - 30), '#ffffff', 'center', can ? '#1c5e9a' : null);
     if (left) { drawFishIcon(r.x + r.w / 2 - 46, r.y + 100, 0.8); text(`${fmt(tune.catDrawCost)}`, r.x + r.w / 2 + 12, r.y + 100, 30, '#fff'); }
     else text('완료', r.x + r.w / 2, r.y + 100, 30, '#fff');
@@ -991,7 +993,7 @@ function placeWorld() {
     : scene === 'results' ? (state.won || state.newBest ? 'cheer' : 'straight') : state.boostT > 0 ? 'cheer'
     : state.vx < -tune.leanPose * tune.steerSpeed ? 'left' : state.vx > tune.leanPose * tune.steerSpeed ? 'right' : 'straight';
   // 치즈 has its own poses; the other cats stand in their one picture and tilt instead.
-  const [pf, pa, ph] = save.cat === 'orange' ? CAT_POSE[pose] : [sledPic(save.cat), CAT_BY[save.cat].rare ? 175 / 266 : 217 / 336, 1.45];
+  const [pf, pa, ph] = save.cat === 'orange' ? CAT_POSE[pose] : [sledPic(save.cat), CAT_BY[save.cat].rare ? 245 / 384 : 217 / 336, 1.45];
   cat.material.map = art(pf); cat.scale.set(ph * pa, ph, 1);
   cat.rotation.z = state.tumble > 0 ? Math.sin(state.tumble * 14) * 0.5 : -state.vx * (save.cat === 'orange' ? 0.025 : 0.04);
   cat.position.y = tune.catSeat + ph / 2 + (state.air ? 0.25 : 0) + (scene === 'play' ? Math.abs(Math.sin(state.t * 9)) * Math.min(state.v, 20) * 0.004 : 0);
