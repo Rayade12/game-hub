@@ -36,6 +36,11 @@
   tool: "made by the user in a web image tool from Claude's prompts, green screen (art-src/obstacles.webp, pads-fish.webp, market.webp, background.webp, icons.webp, buttons.webp, cat-poses.webp); keyed and cropped by tools/cut-art.py"
   date: 2026-12-19
   ships: true
+- path: "assets/ui-gear.png"
+  origin: you
+  tool: "the user's sound-button frame (ui-sound.png) with the speaker painted over by a gear drawn in tools/make-gear.py"
+  date: 2026-12-19
+  ships: true
 - path: "assets/sled-back.png, sled-far.png, sled-near.png"
   origin: you
   tool: "made by the user in a web image tool from Claude's prompt, with a painted checkerboard background (art-src/sled-back.webp); background cleared and cropped by tools/cut-art.py"

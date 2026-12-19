@@ -12,10 +12,13 @@
   body { font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
   #stage { position: relative; margin: 0 auto; }
   #stage canvas { position: absolute; left: 0; top: 0; display: block; }
+  #coupon { position: absolute; display: none; box-sizing: border-box; border: 0; outline: 0; background: transparent;
+    color: #1d3d6b; font-weight: bold; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+    text-align: center; text-transform: uppercase; -webkit-user-select: text; user-select: text; touch-action: auto; }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="view"></canvas><canvas id="game"></canvas></div>
+<div id="stage"><canvas id="view"></canvas><canvas id="game"></canvas><input id="coupon" maxlength="20" autocomplete="off" spellcheck="false"></div>
 <script src="vendor/three.js"></script>
 <script src="config.js"></script>
 <script>
@@ -69,20 +72,52 @@ function fit() { // fills the window at any size and pixel ratio
   camera.aspect = W / H; camera.updateProjectionMatrix();
 }
 function text(s, x, y, size, c, align = 'center', stroke = null, weight = 'bold') {
+  if (save.lang === 'en') s = en(String(s));
   ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
   if (stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = size / 5; ctx.strokeStyle = stroke; ctx.strokeText(s, x, y); }
   ctx.fillStyle = c; ctx.fillText(s, x, y);
+}
+/** The font size at most `size` at which `s` (in the chosen language) fits in `room` px. */
+function fitSize(s, size, room) {
+  if (save.lang === 'en') s = en(String(s));
+  ctx.font = `bold ${size}px ${FONT}`; return Math.min(size, Math.floor(size * room / ctx.measureText(s).width));
 }
 function rrect(x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 const fmt = (n) => Math.floor(n).toLocaleString('ko-KR');
+// English: every word on screen goes through text(), which swaps Korean phrases for these (longest first).
+const EN = {
+  '냥썰매 대발사 · 등장하는 것들': 'Cat Sled Launch · Who You Meet', '냥썰매 대발사': 'Cat Sled Launch',
+  '아래로 끌기: 당기기 · 좌우: 방향 · 놓기: 발사': 'Drag down: pull · Sideways: aim · Let go: fire',
+  '미끄러질 때 좌우로 끌기: 조종': 'While sliding, drag sideways: steer', 'PC: Space 길게 눌렀다 떼기 · ←→/A·D': 'PC: hold Space, let go · ←→/A·D',
+  'P: 멈춤 · R: 다시 · M: 소리': 'P: pause · R: restart · M: sound', '1·2·3: 강화 · C: 고양이 · Enter: 다시': '1·2·3: upgrade · C: cats · Enter: again',
+  '1~7: 고양이 · G: 뽑기 · Enter: 출발 · Esc: 뒤로': '1~7: cats · G: draw · Enter: go · Esc: back',
+  '아래로 끌기 · 놓으면 발사': 'Drag down · let go to fire', 'PC: Space 길게': 'PC: hold Space', 'P / 화면 누르기: 계속': 'P / tap: resume',
+  'Enter / 화면 누르기': 'Enter / tap', '생선 시장까지': 'To the Fish Market', '생선 시장 도착!': 'Fish Market!', '생선 시장': 'Fish Market',
+  '썰매 고양이': 'Sled cat', '금 생선': 'Gold fish', '멈췄다!': 'Stopped!', '최고!': 'Best!', '최고': 'Best', '보유': 'Have', '(최대)': '(Max)', '최대': 'Max',
+  '다시 쏘기': 'Again', '스킬 뽑기': 'Draw skill', '스킬 없음': 'No skill', '탑승': 'Riding', '새총 힘': 'Sling power', '썰매 날': 'Sled blades',
+  '부스터': 'Booster', '발사': 'Launch', '마찰': 'Friction', '가속': 'Boost', '점프대': 'Ramp', '눈사람': 'Snowman', '바위': 'Rock', '나무': 'Tree',
+  '얼음!': 'Ice!', '얼음': 'Ice', '새총': 'Slingshot', '생선': 'Fish', '고양이': 'Cats', '출발': 'Go', '뒤로': 'Back', '멈춤': 'Paused',
+  '갈색이': 'Brownie', '치즈': 'Cheese', '회색이': 'Smoky', '크림': 'Cream', '턱시도': 'Tuxedo', '눈송이': 'Snowflake', '삼색이': 'Calico',
+  '옵션': 'Options', '소리': 'Sound', '진동': 'Vibration', '쿠폰': 'Coupon', '언어': 'Language', '켜기': 'On', '끄기': 'Off', '받기': 'Redeem', '닫기': 'Close',
+  '없는 쿠폰': 'Unknown code', '이미 받은 쿠폰': 'Already used', '기간 끝': 'Expired',
+};
+const EN_KEYS = Object.keys(EN).sort((a, b) => b.length - a.length), enCache = new Map();
+/** The English for a line of Korean screen text; text with no Korean comes back as it is. */
+function en(s) {
+  if (!/[가-힣]/.test(s)) return s;
+  let o = enCache.get(s); if (o !== undefined) return o;
+  o = s; for (const k of EN_KEYS) if (o.includes(k)) o = o.split(k).join(EN[k]);
+  if (enCache.size > 500) enCache.clear(); enCache.set(s, o); return o;
+}
 
 // ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
 const down = new Set(), hit = new Set();
 const pressed = code => hit.has(code); // true for one step after the key goes down
 addEventListener('keydown', e => {
+  if (e.target && e.target.id === 'coupon') { if (e.code === 'Enter') redeem(); if (e.code === 'Escape') e.target.blur(); return; }
   startAudio();
   if (!e.repeat) { down.add(e.code); hit.add(e.code); }
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -111,7 +146,9 @@ function startAudio() {
   }
   if (audio.ac.state === 'suspended') audio.ac.resume();
 }
-function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; save.mute = m; writeSave(); }
+/** A short shake of the phone, when vibration is on and the phone can. */
+function buzz(ms) { if (save.vib && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* not allowed */ } }
 addEventListener('tune', () => setMuted(muted));
 function tone(freq, dur, type = 'square', vol = 0.3, to = null) {
   if (!audio || muted) return;
@@ -154,16 +191,21 @@ const UPS = [
 ];
 // Seven cats; 치즈 rides from the start, the rest open with fish. Each owned cat may hold one skill.
 const CATS = [
-  { id: 'brown', name: '고등어' }, { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' }, { id: 'cream', name: '크림' },
+  { id: 'brown', name: '갈색이' }, { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' }, { id: 'cream', name: '크림' },
   { id: 'black', name: '턱시도' }, { id: 'white', name: '눈송이' }, { id: 'calico', name: '삼색이' },
 ];
 const SKILL_KINDS = ['fish', 'power', 'sled', 'boost'];
 const fishMul = (lv) => [1, tune.fishMul1, tune.fishMul2, tune.fishMul3][lv];
 const SKILL_NAME = { fish: (lv) => `생선 ×${fishMul(lv)}`, power: (lv) => `새총 힘 +${lv}`, sled: (lv) => `썰매 날 +${lv}`, boost: (lv) => `부스터 +${lv}` };
 const LV_COLOR = ['#5a7aa6', '#3f7fc4', '#2f9a55', '#e07a10'];
-let save = { best: 0, fish: 0, lv: { power: 0, sled: 0, boost: 0 }, won: false, cat: 'orange', cats: ['orange'], skills: {} };
+let save = { best: 0, fish: 0, lv: { power: 0, sled: 0, boost: 0 }, won: false, cat: 'orange', cats: ['orange'], skills: {},
+  lang: 'ko', vib: true, mute: false, coupons: [] };
+// Coupons: code → fish, and the last moment it works (local time).
+const COUPONS = { NNNNN: { fish: 10000, until: new Date(2026, 11, 31, 23, 59, 59) } };
 if (!FRESH) try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.lv) save = { ...save, ...d, lv: { ...save.lv, ...d.lv } }; } catch { /* no save */ }
+// (the saved mute is applied once the save is read, below)
 function writeSave() { if (!FRESH) try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* full or blocked */ } }
+muted = !!save.mute;
 const upCost = (id) => Math.round(tune.upCostBase * Math.pow(tune.upCostGrowth, save.lv[id]));
 /** The riding cat's skill, or null. */
 const skillNow = () => save.skills[save.cat] || null;
@@ -412,14 +454,14 @@ function launch() {
   const v = launchMax() * state.pull;
   state.v = v * Math.cos(state.aim); state.vx = v * Math.sin(state.aim); state.launched = true;
   events.push({ type: 'launch', pull: +state.pull.toFixed(2), v: +state.v.toFixed(1) });
-  SFX.launch(); state.shake = 0.25; scene = 'play';
+  SFX.launch(); buzz(40); state.shake = 0.25; scene = 'play';
 }
 function takeTap(test) { // a tap inside a rect this step, consumed
   for (let i = 0; i < ptr.taps.length; i++) { const [x, y] = ptr.taps[i]; if (test(x, y)) { ptr.taps.splice(i, 1); return true; } }
   return false;
 }
 function corner() { // mute, pause and start over, top right
-  if (takeTap((x, y) => x > W - 96 && y < 96)) setMuted(!muted);
+  if (takeTap((x, y) => x > W - 96 && y < 96)) { openOptions(); return; }
   if (scene === 'play' && takeTap((x, y) => x > W - 190 && x < W - 96 && y < 96)) scene = 'pause';
   if ((scene === 'play' || scene === 'aim') && (pressed('KeyR') || takeTap((x, y) => x > W - 276 && x < W - 190 && y < 96))) restart();
 }
@@ -445,7 +487,8 @@ const scenes = {
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(16,40,80,0.28)'; ctx.fillRect(0, 0, W, H);
       text(TITLE, W / 2, 250, 84, '#ffffff', 'center', '#2a5d9a');
-      drawFishIcon(W / 2 - 170, 345, 1.4); text('생선 시장까지 5,000 m', W / 2 + 20, 345, 34, '#fff6d6', 'center', '#2a5d9a');
+      { const s = '생선 시장까지 5,000 m', sw = (fitSize(s, 34, 9999), ctx.measureText(save.lang === 'en' ? en(s) : s).width);
+        drawFishIcon(W / 2 + 20 - sw / 2 - 40, 345, 1.4); text(s, W / 2 + 20, 345, 34, '#fff6d6', 'center', '#2a5d9a'); }
       CONTROLS.forEach((c, i) => text(c, W / 2, 470 + i * 52, 27, '#ffffff', 'center', 'rgba(20,50,90,0.8)'));
       text(`최고 ${fmt(save.best)} m · 생선 ${fmt(save.fish)}`, W / 2, 720, 32, '#fff6d6', 'center', '#2a5d9a');
       catButton(W / 2 - 150, 825, 300, 110);
@@ -545,17 +588,17 @@ const scenes = {
         if (!(prev < e.s + k.len / 2 && state.s >= e.s - k.len / 2)) continue;
         if (state.h > k.h) continue; // flew over it
         if (e.kind === 'boost' && !state.air) {
-          e.done = true; state.v = Math.min(tune.maxSpeed, state.v + boostNow()); state.boostT = 0.8; SFX.boost(); events.push({ type: 'boost', s: Math.floor(e.s) });
+          e.done = true; state.v = Math.min(tune.maxSpeed, state.v + boostNow()); state.boostT = 0.8; SFX.boost(); buzz(30); events.push({ type: 'boost', s: Math.floor(e.s) });
         } else if (e.kind === 'ramp' && !state.air) {
           e.done = true; state.air = true; state.vy = Math.min(state.v * tune.rampLift, tune.rampMaxVy); state.h = 0.05; SFX.jump(); events.push({ type: 'jump', s: Math.floor(e.s) });
         } else if (e.kind === 'fish' || e.kind === 'gold') {
           e.done = true; e.fly = { t: 0, vx: 0, vy: 6, vz: -state.v * tune.viewScale, spin: 8 }; state.fishF += (e.kind === 'gold' ? 5 : 1) * fishGain(); state.fish = Math.floor(state.fishF + 1e-9);
           (e.kind === 'gold' ? SFX.gold : SFX.fish)(); events.push({ type: e.kind, s: Math.floor(e.s) });
         } else if (e.kind === 'snowman') {
-          e.done = true; state.v *= tune.snowmanKeep; state.shake = 0.3; SFX.bump();
+          e.done = true; state.v *= tune.snowmanKeep; state.shake = 0.3; SFX.bump(); buzz(70);
           e.fly = { t: 0, vx: Math.sign(e.x - state.x || 1) * 6, vy: 7, vz: -state.v * tune.viewScale * 0.8 - 4, spin: 5 }; events.push({ type: 'hit', kind: 'snowman', s: Math.floor(e.s) });
         } else if (e.kind === 'rock' || e.kind === 'tree') {
-          e.done = true; state.v *= tune.crashKeep; state.vx = Math.sign(state.x - e.x || 1) * 5; state.tumble = 0.9; state.shake = 0.5; SFX.crash();
+          e.done = true; state.v *= tune.crashKeep; state.vx = Math.sign(state.x - e.x || 1) * 5; state.tumble = 0.9; state.shake = 0.5; SFX.crash(); buzz([120, 60, 120]);
           events.push({ type: 'hit', kind: e.kind, s: Math.floor(e.s) });
         }
       }
@@ -596,7 +639,7 @@ const scenes = {
   },
   pause: {
     update() {
-      if (takeTap((x, y) => x > W - 96 && y < 96)) setMuted(!muted);
+      if (takeTap((x, y) => x > W - 96 && y < 96)) { openOptions(); return; }
       if (pressed('KeyR') || takeTap((x, y) => x > W - 276 && x < W - 190 && y < 96)) { restart(); return; }
       if (pressed('KeyP') || pressed('Escape') || ptr.taps.length) { ptr.taps.length = 0; scene = 'play'; }
     },
@@ -662,6 +705,72 @@ const scenes = {
 };
 function again() { reset(); scene = 'aim'; hit.delete('Space'); hit.delete('Enter'); }
 
+// ---- Options: sound, vibration, coupon, language ------------------------------------------
+let optFrom = 'title', optMsg = null;
+const couponBox = document.getElementById('coupon');
+const OPT_Y = [420, 560, 700, 840]; // the four rows
+function openOptions() { optFrom = scene === 'play' ? 'pause' : scene; optMsg = null; couponBox.value = ''; ptr.taps.length = 0; scene = 'options'; }
+function closeOptions() { couponBox.blur(); couponBox.style.display = 'none'; ptr.taps.length = 0; scene = optFrom; }
+/** Take the code in the coupon box: fish once per code, while the code lasts. */
+function redeem() {
+  const code = couponBox.value.trim().toUpperCase(), c = COUPONS[code];
+  if (!code) return;
+  if (!c) optMsg = { t: '없는 쿠폰', c: '#d0442a' };
+  else if (save.coupons.includes(code)) optMsg = { t: '이미 받은 쿠폰', c: '#d0442a' };
+  else if (Date.now() > c.until.getTime()) optMsg = { t: '기간 끝', c: '#d0442a' };
+  else {
+    save.fish += c.fish; save.coupons.push(code); writeSave(); SFX.win(); buzz(80);
+    optMsg = { t: `생선 +${fmt(c.fish)}`, c: '#2f9a55' }; events.push({ type: 'coupon', code, fish: c.fish });
+  }
+  if (!c || optMsg.c !== '#2f9a55') tone(140, 0.12, 'square', 0.12);
+  couponBox.value = '';
+}
+/** Two buttons side by side; the chosen one is orange. */
+function choice(y, a, b, firstOn) {
+  slice9(firstOn ? 'btn-orange' : 'btn-off', 300, y - 40, 160, 80, 44); text(a, 380, y, 30, '#fff', 'center', firstOn ? '#b2470a' : null);
+  slice9(firstOn ? 'btn-off' : 'btn-orange', 470, y - 40, 160, 80, 44); text(b, 550, y, 30, '#fff', 'center', firstOn ? null : '#b2470a');
+}
+scenes.options = {
+  update() {
+    if (pressed('Escape')) { closeOptions(); return; }
+    if (pressed('KeyM')) hit.delete('KeyM');
+    for (const [x, y] of ptr.taps) {
+      const row = OPT_Y.findIndex(r => Math.abs(y - r) < 45), left = x > 300 && x < 460, right = x > 470 && x < 630;
+      if (row === 0 && (left || right)) { setMuted(right); if (!right) SFX.buy(); }
+      if (row === 1 && (left || right)) { save.vib = left; writeSave(); buzz(60); }
+      if (row === 2 && x > 475 && x < 630) redeem();
+      if (row === 3 && (left || right)) { save.lang = left ? 'ko' : 'en'; writeSave(); }
+      if (y > 940 && y < 1050 && x > 210 && x < 510) { closeOptions(); return; }
+    }
+    ptr.taps.length = 0; ptr.released = false;
+  },
+  draw() {
+    render3d();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(12,34,70,0.55)'; ctx.fillRect(0, 0, W, H);
+    slice9('panel', 50, 200, 620, 880, 110);
+    icon('gear', 250, 300, 72); text('옵션', 300, 300, 56, '#1d3d6b', 'left');
+    const labels = ['소리', '진동', '쿠폰', '언어'];
+    labels.forEach((l, i) => { // shrink a label that would run into its buttons
+      text(l, 80, OPT_Y[i], fitSize(l, 36, i === 2 ? 135 : 205), '#1d3d6b', 'left');
+    });
+    choice(OPT_Y[0], '켜기', '끄기', !muted);
+    choice(OPT_Y[1], '켜기', '끄기', save.vib);
+    ctx.fillStyle = '#ffffff'; rrect(225, OPT_Y[2] - 40, 240, 80, 22); ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = '#9fc6e8'; rrect(225, OPT_Y[2] - 40, 240, 80, 22); ctx.stroke();
+    slice9('btn-buy', 475, OPT_Y[2] - 40, 155, 80, 44); text('받기', 560, OPT_Y[2], 30, '#fff');
+    if (optMsg) text(optMsg.t, 345, OPT_Y[2] + 62, 26, optMsg.c);
+    ctx.save(); const was = save.lang; save.lang = 'ko'; // the language names stay in their own language
+    choice(OPT_Y[3], '한국어', 'English', was === 'ko'); save.lang = was; ctx.restore();
+    slice9('btn-blue', 210, 940, 300, 110, 60); text('닫기', 360, 995, 42, '#ffffff', 'center', '#1c5e9a');
+    // Lay the real text box over the drawn one.
+    const b = canvas.getBoundingClientRect(), k = b.width / W;
+    Object.assign(couponBox.style, { display: 'block', left: 235 * k + 'px', top: (OPT_Y[2] - 36) * k + 'px', width: 220 * k + 'px',
+      height: 72 * k + 'px', fontSize: 30 * k + 'px' });
+    couponBox.placeholder = save.lang === 'en' ? 'CODE' : '쿠폰 번호';
+  },
+};
+
 // ---- Cats: pick who rides, open new cats, draw a skill -------------------------------------
 let catsFrom = 'title', catFlash = null;
 function openCats(from) { catsFrom = from; catFlash = null; ptr.taps.length = 0; scene = 'cats'; }
@@ -687,7 +796,7 @@ function rollSkill() {
 scenes.cats = {
   update(dt) {
     if (catFlash) catFlash.t += dt;
-    if (takeTap((x, y) => x > W - 96 && y < 96)) setMuted(!muted);
+    if (takeTap((x, y) => x > W - 96 && y < 96)) { openOptions(); return; }
     CATS.forEach((c, i) => { if (pressed('Digit' + (i + 1))) pickCat(c.id); });
     if (pressed('KeyG')) rollSkill();
     if (pressed('Escape') || pressed('Backspace')) { scene = catsFrom; return; }
@@ -712,7 +821,7 @@ scenes.cats = {
       if (on) { ctx.lineWidth = 8; ctx.strokeStyle = '#ff8a1a'; rrect(r.x, r.y, r.w, r.h, 26); ctx.stroke(); }
       const im = CAT_IMG[c.id];
       if (im.complete && im.naturalWidth) { ctx.globalAlpha = own ? 1 : 0.35; ctx.drawImage(im, r.x + 16, r.y + 14, 172 * 217 / 336, 172); ctx.globalAlpha = 1; }
-      text(c.name, r.x + 140, r.y + 44, 32, '#1d3d6b', 'left');
+      text(c.name, r.x + 140, r.y + 44, fitSize(c.name, 32, 140), '#1d3d6b', 'left');
       text(`${i + 1}`, r.x + r.w - 26, r.y + 30, 20, '#9fb3cc');
       if (!own) {
         const cost = catCost(), can = save.fish >= cost;
@@ -722,7 +831,7 @@ scenes.cats = {
         ctx.fillStyle = LV_COLOR[sk.lv]; rrect(r.x + 140, r.y + 80, 76, 40, 20); ctx.fill();
         text(`Lv${sk.lv}`, r.x + 178, r.y + 100, 24, '#fff');
         icon({ fish: 'fish', power: 'slingshot', sled: 'sled', boost: 'boost' }[sk.k], r.x + 254, r.y + 100, 56);
-        text(SKILL_NAME[sk.k](sk.lv), r.x + 140, r.y + 152, 26, LV_COLOR[sk.lv], 'left');
+        const sn = SKILL_NAME[sk.k](sk.lv); text(sn, r.x + 140, r.y + 152, fitSize(sn, 26, 160), LV_COLOR[sk.lv], 'left');
       } else text('스킬 없음', r.x + 140, r.y + 120, 24, '#9fb3cc', 'left', null, 'normal');
       if (on) text('탑승', r.x + 140, r.y + 182, 20, '#e07a10', 'left');
     });
@@ -758,7 +867,7 @@ function catButton(x, y, w, h, small = false) {
   if (small) return;
   const c = CATS.find(c => c.id === save.cat), sk = save.skills[save.cat];
   text(c.name, x + 100, y + h / 2 - (sk ? 18 : 0), 36, '#ffffff', 'left', '#1c5e9a');
-  if (sk) text(`Lv${sk.lv} ${SKILL_NAME[sk.k](sk.lv)}`, x + 100, y + h / 2 + 24, 22, '#fff6d6', 'left', '#1c5e9a');
+  if (sk) { const s = `Lv${sk.lv} ${SKILL_NAME[sk.k](sk.lv)}`; text(s, x + 100, y + h / 2 + 24, fitSize(s, 22, w - 120), '#fff6d6', 'left', '#1c5e9a'); }
 }
 
 // ---- Drawing: the 3D view and the HUD -------------------------------------------------------
@@ -835,7 +944,7 @@ function render3d() { placeWorld(); renderer.render(scene3, camera); }
 
 // The user's menu pictures, drawn on the 2D layer.
 const UI = {};
-['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/ui-${n}.png`; });
+['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/ui-${n}.png`; });
 const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/cat7-${c.id}.png`; });
 ['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/${n}.png`; });
 function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) ctx.drawImage(im, x - size / 2, y - size / 2, size, size); }
@@ -885,7 +994,7 @@ function drawHud(playing) {
   }
 }
 function drawCorner() { // mute, and pause while sliding
-  icon(muted ? 'mute' : 'sound', W - 56, 52, 72);
+  icon('gear', W - 56, 52, 72);
   if (scene === 'play') icon('pause', W - 142, 52, 72);
   if (scene === 'play' || scene === 'aim' || scene === 'pause') icon('again', W - 228, 52, 72);
 }
