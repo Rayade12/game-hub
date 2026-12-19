@@ -211,8 +211,11 @@ const SKILL_NAME = { fish: (lv, b = 1) => `생선 ×${num(1 + (fishMul(lv) - 1) 
 const LV_COLOR = ['#5a7aa6', '#3f7fc4', '#2f9a55', '#e07a10'];
 let save = { best: 0, fish: 0, lv: { power: 0, sled: 0, boost: 0 }, won: false, cat: 'orange', cats: ['orange'], skills: {},
   lang: 'ko', vib: true, mute: false, coupons: [], catLv: { orange: 1 } };
-// Coupons: code → fish, and the last moment it works (local time).
-const COUPONS = { NNNNN: { fish: 10000, until: new Date(2026, 11, 31, 23, 59, 59) } };
+// Coupons: code → fish per use, how many uses per save (one device or browser), and the last moment it works (local time).
+const COUPONS = {
+  NNNNN: { fish: 10000, uses: 1, until: new Date(2026, 11, 31, 23, 59, 59) },
+  FFFFF: { fish: 10000, uses: 5, until: new Date(2026, 11, 31, 23, 59, 59) },
+};
 if (!FRESH) try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.lv) save = { ...save, ...d, lv: { ...save.lv, ...d.lv } }; } catch { /* no save */ }
 // (the saved mute is applied once the save is read, below)
 function writeSave() { if (!FRESH) try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* full or blocked */ } }
@@ -726,11 +729,12 @@ function redeem() {
   const code = couponBox.value.trim().toUpperCase(), c = COUPONS[code];
   if (!code) return;
   if (!c) optMsg = { t: '없는 쿠폰', c: '#d0442a' };
-  else if (save.coupons.includes(code)) optMsg = { t: '이미 받은 쿠폰', c: '#d0442a' };
+  else if (save.coupons.filter(k => k === code).length >= (c.uses || 1)) optMsg = { t: '이미 받은 쿠폰', c: '#d0442a' };
   else if (Date.now() > c.until.getTime()) optMsg = { t: '기간 끝', c: '#d0442a' };
   else {
     save.fish += c.fish; save.coupons.push(code); writeSave(); SFX.win(); buzz(80);
-    optMsg = { t: `생선 +${fmt(c.fish)}`, c: '#2f9a55' }; events.push({ type: 'coupon', code, fish: c.fish });
+    const used = save.coupons.filter(k => k === code).length;
+    optMsg = { t: `생선 +${fmt(c.fish)}${(c.uses || 1) > 1 ? ` · ${used}/${c.uses}` : ''}`, c: '#2f9a55' }; events.push({ type: 'coupon', code, fish: c.fish });
   }
   if (!c || optMsg.c !== '#2f9a55') tone(140, 0.12, 'square', 0.12);
   couponBox.value = '';
