@@ -1,0 +1,66 @@
+// PROTOTYPE - NOT FOR PRODUCTION
+// Question: 당겨 쏘는 손맛과 미끄러지며 피하는 조종이 다시 하고 싶게 만드는가?
+// Date: 2026-12-19
+// Every tuning value lives here, each with value, min, max and step. The game reads them live
+// through tune.<name> (index.html); the tweak panel, an add-on, writes them back here.
+window.CONFIG = {
+  seed: 1, // every gameplay random call reads rng(), seeded from this (or ?seed= in the address)
+  volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
+
+  // ---- 발사 (새총) ----
+  launchSpeed: { value: 30, min: 10, max: 80, step: 1 },     // m/s at a full pull, before upgrades
+  chargeRate: { value: 0.9, min: 0.2, max: 3, step: 0.05 },  // pull per second while Space is held (keyboard)
+  dragPull: { value: 360, min: 120, max: 700, step: 10 },    // screen px (logical) of downward drag for a full pull
+  dragAim: { value: 260, min: 80, max: 600, step: 10 },      // screen px of sideways drag for the widest aim
+  aimMax: { value: 0.32, min: 0, max: 0.8, step: 0.02 },     // widest aim, radians left or right
+  aimKeyRate: { value: 0.8, min: 0.1, max: 3, step: 0.05 },  // aim change per second with the arrow keys
+  minPull: { value: 0.12, min: 0, max: 0.5, step: 0.01 },    // a pull below this does not fire
+  pullBack: { value: 3.2, min: 0, max: 6, step: 0.1 },       // m the sled moves back at a full pull (look)
+
+  // ---- 미끄럼 ----
+  friction: { value: 0.7, min: 0.1, max: 3, step: 0.05 },    // m/s² of snow friction
+  drag: { value: 0.0012, min: 0, max: 0.01, step: 0.0001 },  // air drag: m/s² per (m/s)²
+  slowSpeed: { value: 6, min: 0, max: 15, step: 0.5 },       // below this speed (m/s) the snow grabs harder
+  slowFrictionMul: { value: 2.2, min: 1, max: 6, step: 0.1 },// friction multiplier below slowSpeed
+  maxSpeed: { value: 60, min: 20, max: 120, step: 1 },       // m/s cap
+  stopSpeed: { value: 0.25, min: 0.05, max: 2, step: 0.05 }, // m/s: slower than this on the ground is a stop
+  settleTime: { value: 0.9, min: 0, max: 3, step: 0.1 },     // s at rest before the results show
+
+  // ---- 조종 ----
+  trackHalf: { value: 7, min: 3, max: 14, step: 0.5 },       // m from the middle to the snowbank
+  steerSpeed: { value: 9, min: 2, max: 20, step: 0.5 },      // m/s sideways at full stick
+  steerResp: { value: 7, min: 1, max: 20, step: 0.5 },       // how fast the sled answers the stick, per second
+  joyRange: { value: 110, min: 30, max: 300, step: 5 },      // screen px of drag for a full stick
+  edgeDrag: { value: 4, min: 0, max: 20, step: 0.5 },        // m/s² lost scraping the snowbank
+
+  // ---- 코스 ----
+  goal: { value: 5000, min: 500, max: 20000, step: 100 },    // m to the fish market
+  chunkLen: { value: 24, min: 10, max: 60, step: 1 },        // m per course piece
+  firstChunk: { value: 60, min: 10, max: 200, step: 5 },     // m before the first piece
+  easyUntil: { value: 300, min: 0, max: 2000, step: 25 },    // m of gentle course
+  hardAt: { value: 3200, min: 500, max: 10000, step: 100 },  // m where the course is at its thickest
+  obsStart: { value: 0.18, min: 0, max: 1, step: 0.02 },     // chance a piece holds an obstacle, at the start
+  obsEnd: { value: 0.85, min: 0, max: 1, step: 0.02 },       // ... at hardAt
+  boostChance: { value: 0.16, min: 0, max: 1, step: 0.01 },  // chance a piece holds a boost pad
+  rampChance: { value: 0.08, min: 0, max: 1, step: 0.01 },   // chance a piece holds a jump ramp (after 150 m)
+  fishChance: { value: 0.45, min: 0, max: 1, step: 0.01 },   // chance a piece holds a row of fish
+  goldFishChance: { value: 0.06, min: 0, max: 1, step: 0.01 },// chance a fish row ends in a gold fish (5 fish)
+
+  // ---- 부딪힘 ----
+  snowmanKeep: { value: 0.62, min: 0, max: 1, step: 0.02 },  // speed kept after hitting a snowman
+  crashKeep: { value: 0.3, min: 0, max: 1, step: 0.02 },     // speed kept after hitting a rock or tree
+  iceSteer: { value: 0.3, min: 0, max: 1, step: 0.05 },      // stick strength on ice
+  iceFriction: { value: 0.25, min: 0, max: 1, step: 0.05 },  // friction multiplier on ice
+  boostAdd: { value: 6, min: 0, max: 30, step: 0.5 },        // m/s a boost pad adds, before upgrades
+  rampLift: { value: 0.32, min: 0, max: 1, step: 0.01 },     // upward speed = this × speed
+  rampMaxVy: { value: 13, min: 2, max: 30, step: 0.5 },      // m/s cap on the ramp's lift
+  gravity: { value: 22, min: 5, max: 60, step: 1 },          // m/s² in the air
+
+  // ---- 강화 (생선) ----
+  upgradeMax: { value: 10, min: 1, max: 30, step: 1 },       // levels per upgrade
+  upCostBase: { value: 10, min: 1, max: 200, step: 1 },      // fish for level 1
+  upCostGrowth: { value: 1.35, min: 1, max: 3, step: 0.05 }, // each level costs this much more
+  upPower: { value: 0.1, min: 0, max: 0.5, step: 0.01 },     // launch speed +this per 새총 level
+  upSled: { value: 0.06, min: 0, max: 0.09, step: 0.005 },   // friction −this per 썰매 level
+  upBoost: { value: 0.15, min: 0, max: 0.5, step: 0.01 },    // boost +this per 부스터 level
+};

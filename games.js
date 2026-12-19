@@ -55,6 +55,13 @@ window.GAMES = [
     color: "#e9a35f",
   },
   {
+    title: "냥썰매 대발사",
+    url: "./nyang-sled/",
+    icon: "🛷",
+    tags: ["발사", "썰매"],
+    color: "#5fb3f0",
+  },
+  {
     title: "영웅 아카데미",
     url: "",
     icon: "🎓",

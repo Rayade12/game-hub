@@ -1,0 +1,861 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: 당겨 쏘는 손맛과 미끄러지며 피하는 조종이 다시 하고 싶게 만드는가? -->
+<!-- Date: 2026-12-19 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>냥썰매 대발사</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #9fc6e8; overflow: hidden; touch-action: none; }
+  body { font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
+  #stage { position: relative; margin: 0 auto; }
+  #stage canvas { position: absolute; left: 0; top: 0; display: block; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view"></canvas><canvas id="game"></canvas></div>
+<script src="vendor/three.js"></script>
+<script src="config.js"></script>
+<script>
+'use strict';
+// 냥썰매 대발사: 새총으로 쏜 썰매 위 고양이가 눈 비탈을 미끄러져 생선 시장(5,000m)까지 가는 게임.
+// 3D 세계는 three.js(#view), 글자와 버튼은 그 위의 2D 캔버스(#game)에 그립니다.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const W = 720, H = 1280;        // logical size: a phone held upright
+const PIXEL = false;
+const FONT = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+const TITLE = '냥썰매 대발사';
+const CONTROLS = ['아래로 끌기: 당기기 · 좌우: 방향 · 놓기: 발사', '미끄러질 때 좌우로 끌기: 조종',
+  'PC: Space 길게 눌렀다 떼기 · ←→/A·D', 'P: 멈춤 · M: 소리'];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+const FRESH = params.get('fresh') === '1';      // start with no save, and keep none
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ---- Screen ---------------------------------------------------------------------------
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: !CHEAP });
+renderer.setPixelRatio(CHEAP ? 0.5 : Math.min(2, devicePixelRatio || 1));
+let shownScale = 1;
+function fit() { // fills the window at any size and pixel ratio
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const r = k * (devicePixelRatio || 1);
+  const sw = Math.round(W * k), sh = Math.round(H * k);
+  shownScale = k;
+  stage.style.width = sw + 'px'; stage.style.height = sh + 'px';
+  stage.style.marginTop = Math.max(0, Math.floor((innerHeight - sh) / 2)) + 'px';
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  canvas.style.width = sw + 'px'; canvas.style.height = sh + 'px';
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  renderer.setSize(sw, sh, true);
+  camera.aspect = W / H; camera.updateProjectionMatrix();
+}
+function text(s, x, y, size, c, align = 'center', stroke = null, weight = 'bold') {
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = size / 5; ctx.strokeStyle = stroke; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = c; ctx.fillText(s, x, y);
+}
+function rrect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+const fmt = (n) => Math.floor(n).toLocaleString('ko-KR');
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('blur', () => { down.clear(); ptr.down = false; });
+// Pointer: recorded here, acted on in the step. Coordinates are logical (720 × 1280).
+const ptr = { down: false, x: 0, y: 0, x0: 0, y0: 0, taps: [], released: false };
+function toLogical(e) { const b = canvas.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * W, (e.clientY - b.top) / b.height * H]; }
+canvas.addEventListener('pointerdown', e => {
+  startAudio(); canvas.setPointerCapture(e.pointerId);
+  const [x, y] = toLogical(e);
+  Object.assign(ptr, { down: true, x, y, x0: x, y0: y, fresh: true }); ptr.taps.push([x, y]);
+});
+canvas.addEventListener('pointermove', e => { if (ptr.down) [ptr.x, ptr.y] = toLogical(e); });
+const endPtr = () => { if (ptr.down) { ptr.down = false; ptr.released = true; } };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+
+// ---- Audio: started on first input, mute on M --------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.3, to = null) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+function noise(dur, vol = 0.25, freq = 1200) {
+  if (!audio || muted) return;
+  const ac = audio.ac, n = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (((i * 7919) % 1000) / 500 - 1) * (1 - i / n); // fixed pattern: no Math.random
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; g.gain.value = vol;
+  src.connect(f).connect(g).connect(audio.out); src.start();
+}
+const SFX = {
+  stretch: () => tone(180, 0.08, 'triangle', 0.08, 220),
+  launch: () => { tone(160, 0.35, 'sawtooth', 0.18, 700); noise(0.4, 0.3, 900); },
+  boost: () => { tone(300, 0.35, 'square', 0.12, 900); noise(0.3, 0.2, 2500); },
+  fish: () => tone(1320, 0.09, 'square', 0.12, 1760),
+  gold: () => { tone(988, 0.12, 'triangle', 0.2); setTimeout(() => tone(1480, 0.2, 'triangle', 0.2), 90); },
+  bump: () => { tone(110, 0.25, 'square', 0.25, 60); noise(0.2, 0.3, 400); },
+  crash: () => { tone(90, 0.45, 'sawtooth', 0.3, 40); noise(0.5, 0.4, 300); },
+  jump: () => tone(400, 0.25, 'triangle', 0.15, 800),
+  land: () => noise(0.15, 0.25, 600),
+  buy: () => { tone(660, 0.1, 'triangle', 0.2); setTimeout(() => tone(990, 0.15, 'triangle', 0.2), 80); },
+  ice: () => tone(1800, 0.2, 'sine', 0.06, 2400),
+  stop: () => tone(330, 0.3, 'triangle', 0.15, 220),
+  win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.22), i * 120)),
+};
+
+// ---- Save: best, fish and upgrades carry over between runs -------------------------------
+const SAVE_KEY = 'nyang-sled-v1';
+const UPS = [
+  { id: 'power', name: '새총 힘', note: (l) => `발사 +${Math.round(l * tune.upPower * 100)}%` },
+  { id: 'sled', name: '썰매 날', note: (l) => `마찰 −${Math.round(l * tune.upSled * 100)}%` },
+  { id: 'boost', name: '부스터', note: (l) => `가속 +${Math.round(l * tune.upBoost * 100)}%` },
+];
+let save = { best: 0, fish: 0, lv: { power: 0, sled: 0, boost: 0 }, won: false };
+if (!FRESH) try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.lv) save = { ...save, ...d, lv: { ...save.lv, ...d.lv } }; } catch { /* no save */ }
+function writeSave() { if (!FRESH) try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* full or blocked */ } }
+const upCost = (id) => Math.round(tune.upCostBase * Math.pow(tune.upCostGrowth, save.lv[id]));
+const launchMax = () => tune.launchSpeed * (1 + tune.upPower * save.lv.power);
+const frictionNow = () => tune.friction * (1 - tune.upSled * save.lv.sled);
+const boostNow = () => tune.boostAdd * (1 + tune.upBoost * save.lv.boost);
+
+// ---- 3D world ----------------------------------------------------------------------------
+const scene3 = new THREE.Scene();
+scene3.background = new THREE.Color(0xa9d4f5);
+scene3.fog = new THREE.Fog(0xdcecfb, 70, 240);
+const camera = new THREE.PerspectiveCamera(58, W / H, 0.1, 600);
+scene3.add(new THREE.HemisphereLight(0xeaf6ff, 0x9fb6d6, 1.15));
+const sun = new THREE.DirectionalLight(0xfff1dc, 0.9); sun.position.set(-20, 40, 15); scene3.add(sun);
+addEventListener('resize', fit); fit();
+
+const M = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, ...o });
+const MAT = {
+  snow: M(0xffffff), wood: M(0xa8692f), darkWood: M(0x6e4322), pine: M(0x2f6b4f), pine2: M(0x3d8160),
+  rock: M(0x8494a8), black: M(0x22252b), carrot: M(0xff8a2a), red: M(0xe0443b), gold: M(0xffc63d, { emissive: 0x7a4f00 }),
+  steel: M(0x77889a), band: M(0xe2b878), blue: M(0x3b6fb0), white: M(0xf6f8fb), banner: M(0xffe08a),
+};
+function canvasTex(w, h, draw, rep = [1, 1]) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]);
+  t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// Snow ground: speckles and soft ridges, repeating every 5 m so the slope visibly rushes by.
+let sr = 7; const srand = () => ((sr = (sr * 16807) % 2147483647) / 2147483647); // texture only, never gameplay
+const groundTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#f3f8ff'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i++) { g.fillStyle = srand() < 0.5 ? 'rgba(170,200,235,0.35)' : 'rgba(255,255,255,0.9)'; g.fillRect(srand() * w, srand() * h, 2, 2); }
+  g.strokeStyle = 'rgba(160,195,235,0.35)'; g.lineWidth = 6;
+  for (let i = 0; i < 3; i++) { const y = (i + 0.3) * h / 3; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y - 14, w * 0.7, y + 14, w, y); g.stroke(); }
+}, [40, 120]);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 600), new THREE.MeshLambertMaterial({ map: groundTex }));
+ground.rotation.x = -Math.PI / 2; scene3.add(ground);
+// The groomed track: a lighter band with blue edge lines.
+const trackTex = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(150,190,235,0.25)'; for (let x = 4; x < w; x += 10) g.fillRect(x, 0, 2, h);
+}, [6, 120]);
+const track = new THREE.Mesh(new THREE.PlaneGeometry(1, 600), new THREE.MeshLambertMaterial({ map: trackTex }));
+track.rotation.x = -Math.PI / 2; track.position.y = 0.02; scene3.add(track);
+const banks = [-1, 1].map(side => {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 600, 10, 1), MAT.snow);
+  m.rotation.x = Math.PI / 2; m.scale.set(1, 1, 0.55); scene3.add(m); m.userData.side = side; return m;
+});
+// Far mountains: they keep their distance, like a horizon.
+const mountains = new THREE.Group(); scene3.add(mountains);
+[[-160, 70, 90], [-60, 55, 110], [40, 80, 95], [140, 60, 120], [230, 50, 80], [-250, 60, 85]].forEach(([x, r, h]) => {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), M(0x8fb3d9)); body.position.y = h / 2 - 8; g.add(body);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.42, h * 0.42, 7), MAT.snow); cap.position.y = h - 8 - h * 0.21 + 0.5; g.add(cap);
+  g.position.set(x, 0, 0); mountains.add(g);
+});
+
+// Figures. Each kind has its own silhouette.
+function makePine(scale = 1, snowy = true) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.9, 6), MAT.darkWood); trunk.position.y = 0.45; g.add(trunk);
+  [[1.35, 1.7, 1.35, MAT.pine], [1.05, 1.5, 2.25, MAT.pine2], [0.72, 1.3, 3.05, MAT.pine]].forEach(([r, h, y, m]) => {
+    const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), m); c.position.y = y; g.add(c);
+    if (snowy) { const s = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, h * 0.4, 7), MAT.snow); s.position.y = y + h * 0.32; g.add(s); }
+  });
+  g.scale.setScalar(scale); return g;
+}
+function makeSnowman() {
+  const g = new THREE.Group(), sp = (r, y) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), MAT.snow); m.position.y = y; g.add(m); return m; };
+  sp(0.78, 0.7); sp(0.58, 1.75); sp(0.42, 2.5);
+  [-0.15, 0.15].forEach(x => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), MAT.black); e.position.set(x, 2.6, 0.38); g.add(e); });
+  [1.6, 1.85, 2.05].forEach(y => { const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), MAT.black); b.position.set(0, y, 0.56); g.add(b); });
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.45, 6), MAT.carrot); nose.rotation.x = Math.PI / 2; nose.position.set(0, 2.5, 0.6); g.add(nose);
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.1, 6, 14), MAT.red); scarf.rotation.x = Math.PI / 2; scarf.position.y = 2.16; g.add(scarf);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 12), MAT.black); brim.position.y = 2.83; g.add(brim);
+  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.45, 12), MAT.black); hat.position.y = 3.08; g.add(hat);
+  [-1, 1].forEach(s => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.9, 5), MAT.darkWood); a.position.set(s * 0.8, 1.95, 0); a.rotation.z = -s * 1.0; g.add(a); });
+  return g;
+}
+function makeRock() {
+  const g = new THREE.Group();
+  const a = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), MAT.rock); a.scale.set(1.35, 0.85, 1.1); a.position.y = 0.55; g.add(a);
+  const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), MAT.rock); b.position.set(1.05, 0.3, 0.3); g.add(b);
+  const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), MAT.snow); cap.scale.set(1.3, 0.35, 1.0); cap.position.y = 1.15; g.add(cap);
+  return g;
+}
+function makeIce() {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(new THREE.CircleGeometry(2.3, 22), new THREE.MeshPhongMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.85, shininess: 120, specular: 0xffffff }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.04; m.scale.set(1.3, 1, 1); g.add(m);
+  const shine = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 20, 1, 0.4, 1.6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+  shine.rotation.x = -Math.PI / 2; shine.position.set(-0.4, 0.06, -0.3); g.add(shine);
+  const crack = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.06), new THREE.MeshBasicMaterial({ color: 0xe8f8ff }));
+  crack.rotation.x = -Math.PI / 2; crack.rotation.z = 0.6; crack.position.set(0.7, 0.06, 0.5); g.add(crack);
+  return g;
+}
+const chevTex = canvasTex(64, 128, (g, w, h) => {
+  g.fillStyle = '#ff7a1a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fff3c4';
+  for (let i = 0; i < 2; i++) { const y = i * 64 + 14; g.beginPath(); g.moveTo(8, y + 34); g.lineTo(32, y + 8); g.lineTo(56, y + 34); g.lineTo(46, y + 40); g.lineTo(32, y + 24); g.lineTo(18, y + 40); g.closePath(); g.fill(); }
+}, [1, 2]);
+function makeBoost() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 3.4), M(0xd85a10)); base.position.y = 0.06; g.add(base);
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.1), new THREE.MeshBasicMaterial({ map: chevTex.clone() }));
+  top.material.map.needsUpdate = true; top.rotation.x = -Math.PI / 2; top.position.y = 0.13; g.add(top); g.userData.top = top;
+  return g;
+}
+function makeRamp() {
+  const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(3.6, 0); sh.lineTo(3.6, 1.15); sh.lineTo(3.3, 1.15); sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 3.2, bevelEnabled: false }); geo.rotateY(Math.PI / 2); geo.translate(-1.6, 0, 1.8);
+  const g = new THREE.Group(); g.add(new THREE.Mesh(geo, M(0xcfe9ff)));
+  [-1.62, 1.62].forEach(x => { const r = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 3.7), MAT.blue); r.position.set(x, 0.6, 0); r.rotation.x = Math.atan2(1.15, 3.6); g.add(r); });
+  const strip = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 3.7), new THREE.MeshBasicMaterial({ map: chevTex }));
+  strip.rotation.x = -Math.PI / 2 + Math.atan2(1.15, 3.6); strip.position.set(0, 0.6, 0); g.add(strip);
+  return g;
+}
+function fishShape() {
+  const s = new THREE.Shape();
+  s.moveTo(-0.6, 0); s.quadraticCurveTo(-0.1, 0.42, 0.42, 0.06); s.lineTo(0.75, 0.32); s.lineTo(0.68, 0); s.lineTo(0.75, -0.32);
+  s.lineTo(0.42, -0.06); s.quadraticCurveTo(-0.1, -0.42, -0.6, 0); return s;
+}
+function makeFish(goldBig = false) {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(new THREE.ExtrudeGeometry(fishShape(), { depth: 0.12, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 1 }),
+    goldBig ? M(0xffe36b, { emissive: 0xb07a00 }) : MAT.gold);
+  m.geometry.translate(0, 0, -0.06); g.add(m);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), MAT.black); eye.position.set(-0.32, 0.08, 0.12); g.add(eye);
+  const eye2 = eye.clone(); eye2.position.z = -0.12; g.add(eye2);
+  g.scale.setScalar(goldBig ? 1.25 : 0.85); g.position.y = 0.9; return g;
+}
+// The cat on the sled: 냥병대's back-view cat on a board that faces the camera.
+const catTex = new THREE.TextureLoader().load('assets/cat-back.png'); catTex.colorSpace = THREE.SRGBColorSpace;
+function makeSled() {
+  const g = new THREE.Group();
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.12, 2.0), MAT.wood); board.position.y = 0.46; g.add(board);
+  [-0.42, 0, 0.42].forEach(x => { const slat = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 2.0), MAT.darkWood); slat.position.set(x + 0.2, 0.53, 0); g.add(slat); });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.42, 0.1), MAT.wood); back.position.set(0, 0.68, 0.95); g.add(back);
+  [-0.55, 0.55].forEach(x => {
+    const run = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.1), MAT.steel); run.position.set(x, 0.12, 0); g.add(run);
+    const curl = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.04, 6, 12, Math.PI), MAT.steel); curl.rotation.y = Math.PI / 2; curl.position.set(x, 0.38, -1.05); g.add(curl);
+    [-0.6, 0.6].forEach(z => { const st = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.34, 0.07), MAT.steel); st.position.set(x, 0.28, z); g.add(st); });
+  });
+  const rope = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 6, 12), MAT.red); rope.rotation.x = Math.PI / 2; rope.position.set(0, 0.56, -0.85); g.add(rope);
+  const cat = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.54), new THREE.MeshBasicMaterial({ map: catTex, transparent: true, alphaTest: 0.1 }));
+  cat.position.set(0, 0.52 + 0.74, 0.15); g.add(cat); g.userData.cat = cat;
+  return g;
+}
+function makeSling() {
+  const g = new THREE.Group();
+  [-2.7, 2.7].forEach(x => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 2.6, 8), MAT.darkWood); post.position.set(x, 1.3, 0); g.add(post);
+    [0.7, 1.9].forEach(y => { const w = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 12), MAT.band); w.rotation.x = Math.PI / 2; w.position.set(x, y, 0); g.add(w); });
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), MAT.gold); cap.position.set(x, 2.72, 0); g.add(cap);
+  });
+  const bandGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 6); bandGeo.translate(0, 0.5, 0); bandGeo.rotateX(Math.PI / 2);
+  g.userData.bands = [-2.7, 2.7].map(x => { const b = new THREE.Mesh(bandGeo, MAT.band); b.userData.from = new THREE.Vector3(x, 2.3, 0); g.add(b); return b; });
+  return g;
+}
+const awnTex = canvasTex(64, 16, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#ffffff' : '#e0443b'; g.fillRect(i * 8, 0, 8, h); } });
+function makeMarket() {
+  const g = new THREE.Group();
+  [-7.8, 7.8].forEach(x => {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.6, 0.5), MAT.blue); p.position.set(x, 2.8, 0); g.add(p);
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.2, 3), MAT.red); f.rotation.z = -Math.PI / 2; f.position.set(x + 0.6, 6.0, 0); g.add(f);
+  });
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.2, 0.5), MAT.banner); beam.position.y = 5.4; g.add(beam);
+  const sign = new THREE.Mesh(new THREE.ExtrudeGeometry(fishShape(), { depth: 0.2, bevelEnabled: false }), MAT.gold); sign.scale.setScalar(2.2); sign.position.set(0, 7.0, 0); g.add(sign);
+  [-5.5, 0, 5.5].forEach((x, i) => {
+    const st = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.4, 1.6), MAT.wood); box.position.y = 0.7; st.add(box);
+    const aw = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.12, 2.0), new THREE.MeshLambertMaterial({ map: awnTex })); aw.position.y = 2.8; aw.rotation.x = 0.25; st.add(aw);
+    [-1.6, 1.6].forEach(px => { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.8, 5), MAT.darkWood); pole.position.set(px, 1.4, 0.8); st.add(pole); });
+    for (let k = 0; k < 3; k++) { const f = makeFish(); f.scale.setScalar(0.6); f.position.set(-1 + k, 1.55, 0.2); f.rotation.y = 0.3; st.add(f); }
+    st.position.set(x, 0, -10 - (i % 2) * 2); g.add(st);
+  });
+  return g;
+}
+function makePost() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.35, 6), i % 2 ? MAT.white : MAT.red); c.position.y = 0.18 + i * 0.35; g.add(c); }
+  return g;
+}
+
+// World objects that stay at a place on the slope.
+const sled = makeSled(); scene3.add(sled);
+const sling = makeSling(); scene3.add(sling);
+const market = makeMarket(); scene3.add(market);
+const sideTrees = []; const posts = [];
+for (let i = 0; i < 70; i++) { const t = makePine(0.9 + (i % 5) * 0.18); scene3.add(t); sideTrees.push(t); }
+for (let i = 0; i < 24; i++) { const p = makePost(); scene3.add(p); posts.push(p); }
+// Falling snow and the spray behind the sled.
+const SNOW_N = CHEAP ? 120 : 420;
+const snowGeo = new THREE.BufferGeometry(); const snowPos = new Float32Array(SNOW_N * 3);
+for (let i = 0; i < SNOW_N; i++) { snowPos[i * 3] = (srand() - 0.5) * 60; snowPos[i * 3 + 1] = srand() * 22; snowPos[i * 3 + 2] = -srand() * 80; }
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snowPts = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.18, transparent: true, opacity: 0.9 })); scene3.add(snowPts);
+const SPRAY_N = 90;
+const sprayGeo = new THREE.BufferGeometry(); const sprayPos = new Float32Array(SPRAY_N * 3).fill(-999);
+sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+const sprayPts = new THREE.Points(sprayGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.32, transparent: true, opacity: 0.85 })); scene3.add(sprayPts);
+const spray = Array.from({ length: SPRAY_N }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+let sprayNext = 0;
+
+// ---- The course: pieces made ahead of the sled from the seeded rng ----------------------
+const MAKERS = { snowman: makeSnowman, rock: makeRock, tree: () => makePine(0.95), ice: makeIce, boost: makeBoost, ramp: makeRamp, fish: () => makeFish(false), gold: () => makeFish(true) };
+const KIND = { // r: how wide it is (m), len: how long along the slope, h: how tall to clear it in the air
+  snowman: { r: 0.8, len: 1.4, h: 2.6 }, rock: { r: 1.4, len: 2.0, h: 1.4 }, tree: { r: 1.1, len: 1.8, h: 3.6 },
+  ice: { r: 2.6, len: 4.2, h: 0 }, boost: { r: 1.3, len: 3.4, h: 0 }, ramp: { r: 1.6, len: 3.6, h: 0 }, fish: { r: 0.7, len: 1.2, h: 1.8 }, gold: { r: 0.9, len: 1.4, h: 2.0 },
+};
+function addEnt(kind, s, x) {
+  const mesh = MAKERS[kind](); mesh.position.set(x, kind === 'fish' || kind === 'gold' ? 0.9 : 0, -s); scene3.add(mesh);
+  state.ents.push({ kind, s, x, mesh, done: false, fly: null });
+}
+function spawnChunk(cs) {
+  const t = clamp((cs - tune.easyUntil) / (tune.hardAt - tune.easyUntil), 0, 1);
+  const lanes = [-5, -2.5, 0, 2.5, 5].map(v => v * tune.trackHalf / 7);
+  const take = () => lanes.splice(Math.floor(rng() * lanes.length), 1)[0];
+  const offs = [-8, 0, 8];
+  const off = () => offs.splice(Math.floor(rng() * offs.length), 1)[0] ?? 0;
+  const pObs = cs < tune.easyUntil ? tune.obsStart : lerp(tune.obsStart, tune.obsEnd, t);
+  let n = rng() < pObs ? 1 : 0; if (n && rng() < pObs * 0.55) n = 2;
+  for (let i = 0; i < n; i++) {
+    const w = { snowman: 1, rock: 0.3 + 0.8 * t, tree: 0.2 + 0.9 * t, ice: cs > tune.easyUntil ? 0.25 + 0.5 * t : 0 };
+    let r = rng() * Object.values(w).reduce((a, b) => a + b, 0), kind = 'snowman';
+    for (const [k, v] of Object.entries(w)) { if ((r -= v) < 0) { kind = k; break; } }
+    addEnt(kind, cs + off(), take());
+  }
+  if (rng() < tune.boostChance && lanes.length) addEnt('boost', cs + off(), take());
+  else if (cs > 150 && rng() < tune.rampChance && lanes.length) addEnt('ramp', cs + off(), take());
+  if (rng() < tune.fishChance && lanes.length) {
+    const x0 = take(), x1 = clamp(x0 + (rng() - 0.5) * 6, -tune.trackHalf + 1, tune.trackHalf - 1), gold = rng() < tune.goldFishChance;
+    for (let k = 0; k < 5; k++) addEnt(gold && k === 4 ? 'gold' : 'fish', cs - 9 + k * 4.5, lerp(x0, x1, k / 4));
+  }
+}
+
+// ---- Scenes -------------------------------------------------------------------------------
+let scene, state, buttons = [];
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  if (state) for (const e of state.ents) scene3.remove(e.mesh);
+  // state.gained: what this run gained, the high the ending shows.
+  state = { t: 0, score: 0, gained: '', s: 0, x: 0, v: 0, vx: 0, h: 0, vy: 0, air: false, pull: 0, aim: 0, charging: false,
+    steer: 0, ents: [], spawnedTo: tune.firstChunk, fish: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
+    newBest: false, launched: false, maxV: 0 };
+}
+function runEnd(won) {
+  state.won = won; state.score = Math.floor(state.s);
+  save.fish += state.fish;
+  if (state.s > save.best) { state.newBest = save.best > 0; save.best = Math.floor(state.s); }
+  if (won) save.won = true;
+  writeSave();
+  state.gained = won ? '생선 시장 도착!' : `${fmt(state.s)} m`;
+  events.push({ type: won ? 'win' : 'stop', s: Math.floor(state.s), fish: state.fish });
+  if (won) SFX.win(); else SFX.stop();
+  scene = 'results';
+}
+function launch() {
+  const v = launchMax() * state.pull;
+  state.v = v * Math.cos(state.aim); state.vx = v * Math.sin(state.aim); state.launched = true;
+  events.push({ type: 'launch', pull: +state.pull.toFixed(2), v: +state.v.toFixed(1) });
+  SFX.launch(); state.shake = 0.25; scene = 'play';
+}
+function takeTap(test) { // a tap inside a rect this step, consumed
+  for (let i = 0; i < ptr.taps.length; i++) { const [x, y] = ptr.taps[i]; if (test(x, y)) { ptr.taps.splice(i, 1); return true; } }
+  return false;
+}
+function corner() { // mute and pause buttons, top right
+  if (takeTap((x, y) => x > W - 96 && y < 96)) setMuted(!muted);
+  if (scene === 'play' && takeTap((x, y) => x > W - 190 && x < W - 96 && y < 96)) scene = 'pause';
+}
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() { drawFigures(); },
+  },
+  title: {
+    update() {
+      corner();
+      if (pressed('Enter') || pressed('Space') || ptr.taps.length) { ptr.taps.length = 0; reset(); scene = 'aim'; hit.delete('Space'); }
+    },
+    draw() {
+      render3d();
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(16,40,80,0.28)'; ctx.fillRect(0, 0, W, H);
+      text(TITLE, W / 2, 250, 84, '#ffffff', 'center', '#2a5d9a');
+      drawFishIcon(W / 2 - 170, 345, 1.4); text('생선 시장까지 5,000 m', W / 2 + 20, 345, 34, '#fff6d6', 'center', '#2a5d9a');
+      CONTROLS.forEach((c, i) => text(c, W / 2, 470 + i * 52, 27, '#ffffff', 'center', 'rgba(20,50,90,0.8)'));
+      text(`최고 ${fmt(save.best)} m · 생선 ${fmt(save.fish)}`, W / 2, 720, 32, '#fff6d6', 'center', '#2a5d9a');
+      const pulse = 1 + 0.04 * Math.sin(clock.now() * 4);
+      ctx.save(); ctx.translate(W / 2, H - 230); ctx.scale(pulse, pulse);
+      ctx.fillStyle = '#ff8a2a'; rrect(-170, -50, 340, 100, 50); ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = '#fff'; ctx.stroke();
+      text('출발', 0, 2, 46, '#ffffff', 'center', '#b2470a'); ctx.restore();
+      text('Enter / 화면 누르기', W / 2, H - 140, 26, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
+      drawCorner();
+    },
+  },
+  aim: {
+    update(dt) {
+      corner();
+      if (pressed('KeyP') || pressed('Escape')) return;
+      // Keyboard: hold Space to pull, arrows to aim, let go to fire.
+      if (pressed('Space')) { state.charging = true; state.pull = 0; }
+      if (state.charging) {
+        if (down.has('Space')) { state.pull = clamp(state.pull + tune.chargeRate * dt, 0, 1); }
+        else { state.charging = false; if (state.pull >= tune.minPull) return launch(); state.pull = 0; }
+      }
+      const ax = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
+      if (ax) state.aim = clamp(state.aim + ax * tune.aimKeyRate * dt, -tune.aimMax, tune.aimMax);
+      // Touch: drag down to pull; drag sideways the other way to aim, like a slingshot.
+      if (ptr.down && ptr.y0 > 140) {
+        state.pull = clamp((ptr.y - ptr.y0) / tune.dragPull, 0, 1);
+        state.aim = clamp(-(ptr.x - ptr.x0) / tune.dragAim, -1, 1) * tune.aimMax;
+      }
+      if (ptr.released) {
+        ptr.released = false;
+        if (state.pull >= tune.minPull) return launch();
+        state.pull = 0;
+      }
+      ptr.taps.length = 0;
+      const step10 = Math.floor(state.pull * 10); if (step10 !== state.lastTick) { state.lastTick = step10; if (step10 > 0) SFX.stretch(); }
+      state.t += dt;
+    },
+    draw() {
+      render3d();
+      ctx.clearRect(0, 0, W, H);
+      drawHud(false);
+      // Power: a tall bar with the cat's paw marking the pull.
+      const bx = 52, by = 360, bh = 520;
+      ctx.fillStyle = 'rgba(20,50,90,0.55)'; rrect(bx - 8, by - 8, 52, bh + 16, 26); ctx.fill();
+      const ph = bh * state.pull, grad = ctx.createLinearGradient(0, by + bh, 0, by);
+      grad.addColorStop(0, '#5fd36b'); grad.addColorStop(0.6, '#ffd23f'); grad.addColorStop(1, '#ff5a3a');
+      ctx.fillStyle = grad; rrect(bx, by + bh - ph, 36, Math.max(ph, 1), 18); ctx.fill();
+      text(`${Math.round(state.pull * 100)}%`, bx + 18, by - 36, 30, '#ffffff', 'center', '#2a5d9a');
+      if (state.pull < 0.05) {
+        const k = (clock.now() * 0.8) % 1;
+        drawPaw(W / 2, 760 + k * 200, 1.3, `rgba(255,255,255,${0.9 - k * 0.7})`);
+        text('아래로 끌기 · 놓으면 발사', W / 2, 1060, 34, '#ffffff', 'center', '#2a5d9a');
+        text('PC: Space 길게', W / 2, 1110, 26, '#e9f4ff', 'center', '#2a5d9a');
+      }
+      drawCorner();
+    },
+  },
+  play: {
+    update(dt) {
+      corner();
+      if (scene !== 'play') return;
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      ptr.taps.length = 0;
+      state.t += dt;
+      // Stick: keys, or a drag from where the finger went down.
+      let st = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
+      if (ptr.down) st = clamp((ptr.x - ptr.x0) / tune.joyRange, -1, 1);
+      state.steer = st;
+      const ice = state.onIce && !state.air;
+      const target = st * tune.steerSpeed * (ice ? tune.iceSteer : 1) * (state.air ? 0.4 : 1);
+      if (state.tumble <= 0) state.vx += (target - state.vx) * Math.min(1, tune.steerResp * dt * (ice ? 0.35 : 1));
+      else state.vx *= 0.9;
+      state.x += state.vx * dt;
+      const edge = tune.trackHalf - 0.65;
+      if (Math.abs(state.x) > edge) { state.x = Math.sign(state.x) * edge; state.vx = 0; state.v = Math.max(0, state.v - tune.edgeDrag * dt); }
+      // Along the slope.
+      if (state.air) {
+        state.h += state.vy * dt; state.vy -= tune.gravity * dt;
+        state.v -= tune.drag * state.v * state.v * dt;
+        if (state.h <= 0) { state.h = 0; state.air = false; state.vy = 0; SFX.land(); state.shake = 0.12; events.push({ type: 'land', s: Math.floor(state.s) }); }
+      } else {
+        let f = frictionNow() * (ice ? tune.iceFriction : 1) * (state.v < tune.slowSpeed ? tune.slowFrictionMul : 1);
+        state.v = Math.max(0, state.v - (f + tune.drag * state.v * state.v) * dt);
+      }
+      const prev = state.s; state.s += state.v * dt;
+      state.maxV = Math.max(state.maxV, state.v);
+      state.tumble = Math.max(0, state.tumble - dt); state.shake = Math.max(0, state.shake - dt); state.boostT = Math.max(0, state.boostT - dt);
+      // The course ahead, and what the sled runs into.
+      while (state.spawnedTo < Math.min(state.s + 260, tune.goal - 30)) { spawnChunk(state.spawnedTo); state.spawnedTo += tune.chunkLen; }
+      state.onIce = false;
+      for (const e of state.ents) {
+        if (e.fly) continue;
+        const k = KIND[e.kind];
+        const near = Math.abs(state.x - e.x) < k.r + 0.55;
+        if (e.kind === 'ice') { if (near && Math.abs(state.s - e.s) < k.len / 2) { if (!e.done) { e.done = true; SFX.ice(); } state.onIce = true; } continue; }
+        if (e.done || !near) continue;
+        if (!(prev < e.s + k.len / 2 && state.s >= e.s - k.len / 2)) continue;
+        if (state.h > k.h) continue; // flew over it
+        if (e.kind === 'boost' && !state.air) {
+          e.done = true; state.v = Math.min(tune.maxSpeed, state.v + boostNow()); state.boostT = 0.8; SFX.boost(); events.push({ type: 'boost', s: Math.floor(e.s) });
+        } else if (e.kind === 'ramp' && !state.air) {
+          e.done = true; state.air = true; state.vy = Math.min(state.v * tune.rampLift, tune.rampMaxVy); state.h = 0.05; SFX.jump(); events.push({ type: 'jump', s: Math.floor(e.s) });
+        } else if (e.kind === 'fish' || e.kind === 'gold') {
+          e.done = true; e.fly = { t: 0, vx: 0, vy: 6, vz: -state.v, spin: 8 }; state.fish += e.kind === 'gold' ? 5 : 1;
+          (e.kind === 'gold' ? SFX.gold : SFX.fish)(); events.push({ type: e.kind, s: Math.floor(e.s) });
+        } else if (e.kind === 'snowman') {
+          e.done = true; state.v *= tune.snowmanKeep; state.shake = 0.3; SFX.bump();
+          e.fly = { t: 0, vx: Math.sign(e.x - state.x || 1) * 6, vy: 7, vz: -state.v * 0.8 - 4, spin: 5 }; events.push({ type: 'hit', kind: 'snowman', s: Math.floor(e.s) });
+        } else if (e.kind === 'rock' || e.kind === 'tree') {
+          e.done = true; state.v *= tune.crashKeep; state.vx = Math.sign(state.x - e.x || 1) * 5; state.tumble = 0.9; state.shake = 0.5; SFX.crash();
+          events.push({ type: 'hit', kind: e.kind, s: Math.floor(e.s) });
+        }
+      }
+      // Things knocked into the air fly off, then are gone.
+      for (const e of state.ents) if (e.fly) {
+        const f = e.fly; f.t += dt; f.vy -= tune.gravity * dt;
+        e.mesh.position.x += f.vx * dt; e.mesh.position.y = Math.max(-3, e.mesh.position.y + f.vy * dt); e.mesh.position.z += f.vz * dt;
+        e.mesh.rotation.y += f.spin * dt; e.mesh.rotation.z += f.spin * 0.3 * dt;
+      }
+      for (let i = state.ents.length - 1; i >= 0; i--) {
+        const e = state.ents[i];
+        if (e.s < state.s - 25 || (e.fly && e.fly.t > 1.2)) { scene3.remove(e.mesh); state.ents.splice(i, 1); }
+      }
+      // Spray behind the runners.
+      if (!state.air && state.v > 6) for (let n = 0; n < (state.v > 25 ? 3 : 1); n++) {
+        const p = spray[sprayNext]; sprayNext = (sprayNext + 1) % SPRAY_N;
+        const side = (n % 2 ? 1 : -1) * 0.55;
+        Object.assign(p, { life: 0.5, x: state.x + side, y: 0.2, z: -state.s + 1.1, vx: side * 3 + (rng() - 0.5) * 2, vy: 2 + rng() * 3, vz: 2 + rng() * 3 });
+      }
+      for (const p of spray) if (p.life > 0) { p.life -= dt; p.vy -= 9 * dt; p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt; }
+      // The end of the run.
+      if (state.s >= tune.goal) { state.s = tune.goal; return runEnd(true); }
+      if (!state.air && state.v <= tune.stopSpeed) { state.v = 0; state.endT += dt; if (state.endT >= tune.settleTime) return runEnd(false); }
+      else state.endT = 0;
+    },
+    draw() {
+      render3d();
+      ctx.clearRect(0, 0, W, H);
+      drawHud(true);
+      if (ptr.down) { // the stick where the finger is
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(ptr.x0, ptr.y0, 70, 0, Math.PI * 2); ctx.stroke();
+        const kx = ptr.x0 + clamp(ptr.x - ptr.x0, -70, 70);
+        ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(kx, ptr.y0, 34, 0, Math.PI * 2); ctx.fill();
+        drawPaw(kx, ptr.y0, 0.7, '#7aa7d8');
+      }
+      drawCorner();
+    },
+  },
+  pause: {
+    update() {
+      if (takeTap((x, y) => x > W - 96 && y < 96)) setMuted(!muted);
+      if (pressed('KeyP') || pressed('Escape') || ptr.taps.length) { ptr.taps.length = 0; scene = 'play'; }
+    },
+    draw() {
+      scenes.play.draw();
+      ctx.fillStyle = 'rgba(10,30,60,0.55)'; ctx.fillRect(0, 0, W, H);
+      text('멈춤', W / 2, H / 2 - 30, 72, '#ffffff', 'center', '#2a5d9a');
+      text('P / 화면 누르기: 계속', W / 2, H / 2 + 50, 30, '#e9f4ff', 'center', '#2a5d9a');
+    },
+  },
+  results: {
+    update() {
+      corner();
+      const buy = (id) => {
+        if (save.lv[id] >= tune.upgradeMax) return;
+        const c = upCost(id); if (save.fish < c) { tone(140, 0.12, 'square', 0.12); return; }
+        save.fish -= c; save.lv[id]++; writeSave(); SFX.buy(); events.push({ type: 'buy', id, lv: save.lv[id] });
+      };
+      UPS.forEach((u, i) => { if (pressed('Digit' + (i + 1))) buy(u.id); });
+      for (const b of buttons) if (takeTap((x, y) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h)) { if (b.act === 'again') { again(); return; } buy(b.act); }
+      ptr.taps.length = 0; ptr.released = false;
+      if (pressed('Enter') || pressed('Space')) again();
+    },
+    draw() {
+      render3d();
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(12,34,70,0.45)'; ctx.fillRect(0, 0, W, H);
+      const px = 50, py = 170, pw = W - 100;
+      ctx.fillStyle = 'rgba(255,255,255,0.94)'; rrect(px, py, pw, 900, 36); ctx.fill();
+      text(state.won ? '생선 시장 도착!' : '멈췄다!', W / 2, py + 70, 54, state.won ? '#e07a10' : '#2a5d9a');
+      text(`${fmt(state.s)} m`, W / 2, py + 165, 92, '#1d3d6b');
+      if (state.newBest) { ctx.fillStyle = '#ff5a3a'; rrect(W / 2 + 150, py + 115, 120, 46, 23); ctx.fill(); text('최고!', W / 2 + 210, py + 139, 28, '#fff'); }
+      text(`최고 ${fmt(save.best)} m`, W / 2, py + 245, 30, '#5a7aa6');
+      drawFishIcon(W / 2 - 150, py + 305, 1.1); text(`+${state.fish}  ·  보유 ${fmt(save.fish)}`, W / 2 + 20, py + 305, 34, '#1d3d6b');
+      buttons = [];
+      UPS.forEach((u, i) => {
+        const y = py + 370 + i * 130, lv = save.lv[u.id], max = lv >= tune.upgradeMax, cost = upCost(u.id), can = !max && save.fish >= cost;
+        ctx.fillStyle = '#eef5ff'; rrect(px + 24, y, pw - 48, 112, 24); ctx.fill();
+        drawUpIcon(u.id, px + 80, y + 56);
+        text(`${u.name}`, px + 140, y + 36, 32, '#1d3d6b', 'left');
+        text(`Lv ${lv}${max ? ' (최대)' : ''} · ${u.note(lv)}`, px + 140, y + 78, 24, '#5a7aa6', 'left', null, 'normal');
+        const bx = px + pw - 210, bw = 170;
+        ctx.fillStyle = max ? '#b9c6d8' : can ? '#ff8a2a' : '#c9d3e0'; rrect(bx, y + 20, bw, 72, 36); ctx.fill();
+        if (max) text('최대', bx + bw / 2, y + 56, 30, '#fff');
+        else { drawFishIcon(bx + 44, y + 56, 0.8); text(`${cost}`, bx + bw / 2 + 22, y + 56, 32, '#fff'); }
+        buttons.push({ x: bx, y: y + 20, w: bw, h: 72, act: u.id });
+        text(`${i + 1}`, px + 44, y + 22, 20, '#9fb3cc');
+      });
+      const ay = py + 780;
+      ctx.fillStyle = '#2f8be0'; rrect(W / 2 - 200, ay, 400, 96, 48); ctx.fill();
+      text('다시 쏘기', W / 2, ay + 50, 42, '#ffffff');
+      buttons.push({ x: W / 2 - 200, y: ay, w: 400, h: 96, act: 'again' });
+      text('1·2·3: 강화 · Enter: 다시', W / 2, py + 935, 24, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
+      drawCorner();
+    },
+  },
+};
+function again() { reset(); scene = 'aim'; hit.delete('Space'); hit.delete('Enter'); }
+
+// ---- Drawing: the 3D view and the HUD -------------------------------------------------------
+function placeWorld() {
+  const s = state.s, z = -s;
+  // Ground, track and banks ride with the sled; their pattern stays on the slope.
+  ground.position.set(0, 0, z - 200); groundTex.offset.y = (s + 200) / 5;
+  track.scale.x = tune.trackHalf * 2; track.position.set(0, 0.02, z - 200); trackTex.offset.y = (s + 200) / 5;
+  for (const b of banks) b.position.set(b.userData.side * (tune.trackHalf + 0.9), 0, z - 200);
+  mountains.position.set(state.x * 0.2, 0, z - 330);
+  // Trees and posts at fixed spots on the slope, reused as the sled passes.
+  const base = Math.floor((s - 20) / 9);
+  sideTrees.forEach((t, i) => {
+    const k = base + i, side = k % 2 ? 1 : -1, j = ((k * 2654435761) >>> 0) % 1000 / 1000;
+    t.position.set(side * (tune.trackHalf + 3.5 + j * 30), 0, -(k * 9 + j * 6));
+  });
+  const pb = Math.floor((s - 10) / 15);
+  posts.forEach((p, i) => { const k = pb + (i >> 1); p.position.set((i % 2 ? 1 : -1) * (tune.trackHalf + 0.35), 0, -k * 15); });
+  market.position.set(0, 0, -tune.goal);
+  // The sled, the cat, and the slingshot.
+  let back = 0;
+  if (scene === 'aim' || scene === 'title') back = state.pull * tune.pullBack;
+  sled.position.set(state.x, state.h, z + back);
+  sled.rotation.y = scene === 'aim' ? state.aim : -state.vx * 0.03;
+  sled.rotation.x = state.air ? clamp(state.vy * 0.03, -0.35, 0.35) : 0;
+  const cat = sled.userData.cat;
+  cat.rotation.z = state.tumble > 0 ? Math.sin(state.tumble * 14) * 0.8 : -state.vx * 0.025;
+  cat.position.y = 1.26 + (state.air ? 0.25 : 0) + (scene === 'play' ? Math.abs(Math.sin(state.t * 9)) * Math.min(state.v, 20) * 0.004 : 0);
+  sling.visible = state.s < 60;
+  for (const b of sling.userData.bands) {
+    const to = new THREE.Vector3(state.x + (b.userData.from.x > 0 ? 0.55 : -0.55), 0.7, (scene === 'aim' || scene === 'title') ? back + 1.0 : 1.0);
+    const from = b.userData.from; b.position.copy(from);
+    if (scene === 'aim' || scene === 'title') { b.lookAt(to); b.scale.set(1, 1, from.distanceTo(to)); b.visible = true; }
+    else { b.lookAt(new THREE.Vector3(0, 2.3, 0)); b.scale.set(1, 1, Math.abs(from.x)); }
+  }
+  // Boost pads glow; fish turn.
+  for (const e of state.ents) {
+    if ((e.kind === 'fish' || e.kind === 'gold') && !e.fly) { e.mesh.rotation.y = state.t * 3 + e.s; e.mesh.position.y = 0.9 + Math.sin(state.t * 4 + e.s) * 0.15; }
+    if (e.kind === 'boost') e.mesh.userData.top.material.map.offset.y = -state.t * 1.5;
+  }
+  // Camera: behind and above, leaning into turns; it shakes on a hit.
+  const sh = state.shake > 0 ? state.shake * 0.6 : 0, wob = (n) => Math.sin(state.t * 60 + n) * sh;
+  const fast = clamp(state.v / 40, 0, 1);
+  camera.fov = 58 + fast * 10 + (state.boostT > 0 ? 6 : 0); camera.updateProjectionMatrix();
+  camera.position.set(state.x * 0.75 + wob(1), 4.3 + state.h * 0.6 + wob(2), z + back + 7.5 - fast * 1.2);
+  camera.lookAt(state.x * 0.9, 1.0 + state.h * 0.5, z - 14);
+  camera.rotation.z += -state.vx * 0.006;
+  // Snow falls around the camera.
+  for (let i = 0; i < SNOW_N; i++) {
+    let py = snowPos[i * 3 + 1] - 0.05, pz = snowPos[i * 3 + 2];
+    if (py < 0) py += 22;
+    if (pz > camera.position.z + 4) pz -= 80; if (pz < camera.position.z - 76) pz += 80;
+    snowPos[i * 3 + 1] = py; snowPos[i * 3 + 2] = pz;
+  }
+  snowPts.position.x = camera.position.x; snowGeo.attributes.position.needsUpdate = true;
+  spray.forEach((p, i) => { sprayPos[i * 3] = p.life > 0 ? p.x : -999; sprayPos[i * 3 + 1] = p.y; sprayPos[i * 3 + 2] = p.z; });
+  sprayGeo.attributes.position.needsUpdate = true;
+}
+function render3d() { placeWorld(); renderer.render(scene3, camera); }
+
+function drawFishIcon(x, y, k = 1, c = '#ffc63d') {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k * 26, k * 26);
+  ctx.beginPath(); ctx.moveTo(-0.6, 0); ctx.quadraticCurveTo(-0.1, 0.42, 0.42, 0.06); ctx.lineTo(0.75, 0.32); ctx.lineTo(0.68, 0); ctx.lineTo(0.75, -0.32);
+  ctx.lineTo(0.42, -0.06); ctx.quadraticCurveTo(-0.1, -0.42, -0.6, 0); ctx.closePath();
+  ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 0.08; ctx.strokeStyle = '#9a5f00'; ctx.stroke();
+  ctx.fillStyle = '#3a2a10'; ctx.beginPath(); ctx.arc(-0.32, -0.06, 0.06, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawPaw(x, y, k = 1, c = '#ffffff') {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.fillStyle = c;
+  ctx.beginPath(); ctx.ellipse(0, 8, 16, 13, 0, 0, Math.PI * 2); ctx.fill();
+  [[-16, -8], [-6, -16], [6, -16], [16, -8]].forEach(([px, py]) => { ctx.beginPath(); ctx.ellipse(px, py, 6, 7.5, 0, 0, Math.PI * 2); ctx.fill(); });
+  ctx.restore();
+}
+function drawCatHead(x, y, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.fillStyle = '#f39a3a'; ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(-15, -4); ctx.lineTo(-13, -19); ctx.lineTo(-4, -11); ctx.lineTo(4, -11); ctx.lineTo(13, -19); ctx.lineTo(15, -4);
+  ctx.quadraticCurveTo(16, 13, 0, 14); ctx.quadraticCurveTo(-16, 13, -15, -4); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#c96a1a'; [-6, 0, 6].forEach(sx => ctx.fillRect(sx - 1.5, -10, 3, 7));
+  ctx.restore();
+}
+function drawFlag(x, y, c = '#ff5a3a') {
+  ctx.strokeStyle = '#1d3d6b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y + 18); ctx.lineTo(x, y - 22); ctx.stroke();
+  ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x, y - 22); ctx.lineTo(x + 22, y - 14); ctx.lineTo(x, y - 6); ctx.closePath(); ctx.fill();
+}
+function drawStall(x, y) {
+  ctx.fillStyle = '#a8692f'; ctx.fillRect(x - 16, y - 2, 32, 16);
+  for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? '#ffffff' : '#e0443b'; ctx.fillRect(x - 20 + i * 10, y - 16, 10, 12); }
+}
+function drawUpIcon(id, x, y) {
+  ctx.save(); ctx.translate(x, y);
+  if (id === 'power') { // a slingshot fork
+    ctx.strokeStyle = '#8a5a33'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 30); ctx.lineTo(0, 4); ctx.lineTo(-18, -24); ctx.moveTo(0, 4); ctx.lineTo(18, -24); ctx.stroke();
+    ctx.strokeStyle = '#e2b878'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-18, -24); ctx.quadraticCurveTo(0, 6, 18, -24); ctx.stroke();
+  } else if (id === 'sled') { // a sled from the side
+    ctx.fillStyle = '#a8692f'; ctx.fillRect(-28, -8, 50, 10);
+    ctx.strokeStyle = '#77889a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-28, 14); ctx.lineTo(24, 14); ctx.quadraticCurveTo(36, 14, 32, 0); ctx.moveTo(-18, 2); ctx.lineTo(-18, 14); ctx.moveTo(12, 2); ctx.lineTo(12, 14); ctx.stroke();
+  } else { // boost chevrons
+    ctx.fillStyle = '#ff7a1a';
+    [-10, 8].forEach(oy => { ctx.beginPath(); ctx.moveTo(-22, oy + 12); ctx.lineTo(0, oy - 12); ctx.lineTo(22, oy + 12); ctx.lineTo(12, oy + 16); ctx.lineTo(0, oy + 2); ctx.lineTo(-12, oy + 16); ctx.closePath(); ctx.fill(); });
+  }
+  ctx.restore();
+}
+function drawHud(playing) {
+  // The course bar: start to the fish market, with the best run's flag and the cat on it.
+  const bx = 70, bw = W - 140, by = 64;
+  ctx.fillStyle = 'rgba(20,50,90,0.55)'; rrect(bx - 10, by - 16, bw + 20, 32, 16); ctx.fill();
+  const prog = clamp(state.s / tune.goal, 0, 1);
+  ctx.fillStyle = '#7fd0ff'; rrect(bx, by - 8, Math.max(16, bw * prog), 16, 8); ctx.fill();
+  if (save.best > 0) drawFlag(bx + bw * clamp(save.best / tune.goal, 0, 1), by - 4);
+  drawStall(bx + bw + 6, by - 30);
+  drawCatHead(bx + bw * prog, by, 1.15);
+  // Distance.
+  text(`${fmt(state.s)} m`, W / 2, 150, 72, '#ffffff', 'center', '#2a5d9a');
+  // Fish this run.
+  drawFishIcon(70, 228, 1.2); text(`${state.fish}`, 110, 228, 40, '#fff6d6', 'left', '#2a5d9a');
+  if (!playing) return;
+  // Speed: paw and km/h, bottom right.
+  const kmh = Math.round(state.v * 3.6);
+  drawPaw(W - 210, H - 80, 1.1, '#ffffff');
+  text(`${kmh}`, W - 60, H - 92, 64, state.boostT > 0 ? '#ffb347' : '#ffffff', 'right', '#2a5d9a');
+  text('km/h', W - 60, H - 44, 26, '#e9f4ff', 'right', '#2a5d9a');
+  if (state.onIce) text('얼음!', W / 2, 300, 44, '#c9f0ff', 'center', '#2a6d9a');
+  if (state.boostT > 0) { // speed lines on the sides
+    ctx.strokeStyle = `rgba(255,170,60,${state.boostT})`; ctx.lineWidth = 6;
+    for (let i = 0; i < 8; i++) { const y = 380 + i * 90, l = 60 + (i * 37) % 70; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(l, y + 30); ctx.moveTo(W, y); ctx.lineTo(W - l, y + 30); ctx.stroke(); }
+  }
+}
+function drawCorner() { // mute, and pause while sliding
+  const x = W - 56, y = 52;
+  ctx.fillStyle = 'rgba(20,50,90,0.5)'; ctx.beginPath(); ctx.arc(x, y, 34, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 18, y - 7); ctx.lineTo(x - 9, y - 7); ctx.lineTo(x + 2, y - 17); ctx.lineTo(x + 2, y + 17); ctx.lineTo(x - 9, y + 7); ctx.lineTo(x - 18, y + 7); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5;
+  if (muted) { ctx.beginPath(); ctx.moveTo(x + 8, y - 9); ctx.lineTo(x + 20, y + 9); ctx.moveTo(x + 20, y - 9); ctx.lineTo(x + 8, y + 9); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(x + 4, y, 10, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(x + 4, y, 17, -0.9, 0.9); ctx.stroke(); }
+  if (scene === 'play') {
+    const px = W - 142;
+    ctx.fillStyle = 'rgba(20,50,90,0.5)'; ctx.beginPath(); ctx.arc(px, y, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(px - 11, y - 14, 8, 28); ctx.fillRect(px + 3, y - 14, 8, 28);
+  }
+}
+// Figures: every kind side by side, its name under it.
+let figGroup = null;
+function drawFigures() {
+  if (!figGroup) {
+    figGroup = new THREE.Group();
+    const list = [['썰매 고양이', makeSled()], ['새총', makeSling()], ['눈사람', makeSnowman()], ['바위', makeRock()], ['나무', makePine(0.95)],
+      ['얼음', makeIce()], ['부스터', makeBoost()], ['점프대', makeRamp()], ['생선', makeFish()], ['금 생선', makeFish(true)], ['생선 시장', makeMarket()]];
+    list.forEach(([name, m], i) => {
+      const col = i % 2, row = Math.floor(i / 2);
+      const big = name === '새총' || name === '생선 시장';
+      m.scale.multiplyScalar(big ? 0.4 : 1);
+      m.position.set((col - 0.5) * 7 + (i === 10 ? 3.5 : 0), (name.includes('생선') && !big ? 0.9 : 0) + 0, -row * 6.5);
+      m.userData.label = name; figGroup.add(m);
+    });
+    scene3.add(figGroup);
+    for (const o of [sled, sling, market, ground, track, mountains, ...banks, ...sideTrees, ...posts, snowPts, sprayPts]) o.visible = false;
+  }
+  figGroup.children.forEach(m => { if (m.userData.label.includes('생선') && !m.userData.label.includes('시장')) m.rotation.y = state.t * 1.5; });
+  camera.fov = 50; camera.position.set(0, 26, 16); camera.lookAt(0, 0, -15); camera.updateProjectionMatrix();
+  scene3.background = new THREE.Color(0x9fc6e8);
+  renderer.render(scene3, camera);
+  ctx.clearRect(0, 0, W, H);
+  text('냥썰매 대발사 · 등장하는 것들', W / 2, 60, 36, '#ffffff', 'center', '#2a5d9a');
+  figGroup.children.forEach(m => {
+    const p = m.position.clone(); p.y -= 0.6; p.project(camera);
+    text(m.userData.label, (p.x + 1) / 2 * W, (1 - p.y) / 2 * H + 30, 26, '#ffffff', 'center', '#1d3d6b');
+  });
+}
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear();
+  if (ptr.released && scene !== 'aim') ptr.released = false;
+}
+let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP;
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  get save() { return save; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
