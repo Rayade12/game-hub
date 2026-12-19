@@ -81,9 +81,9 @@ window.CONFIG = {
   upBoost: { value: 0.15, min: 0, max: 0.5, step: 0.01 },    // boost +this per 부스터 level
 
   // ---- 고양이·스킬 (생선) ----
-  catCostBase: { value: 50, min: 1, max: 500, step: 1 },     // fish to open the second cat
-  catCostGrowth: { value: 1.4, min: 1, max: 3, step: 0.05 },  // each further cat costs this much more
-  skillCost: { value: 30, min: 1, max: 300, step: 1 },       // fish per skill draw
+  catCostBase: { value: 1000, min: 1, max: 5000, step: 10 }, // fish to open a cat
+  catCostGrowth: { value: 1, min: 1, max: 3, step: 0.05 },    // each further cat costs this much more (1: every cat the same)
+  skillCost: { value: 100, min: 1, max: 1000, step: 5 },     // fish per skill draw
   skillLv2: { value: 0.25, min: 0, max: 1, step: 0.01 },     // chance a draw is Lv2
   skillLv3: { value: 0.05, min: 0, max: 1, step: 0.01 },     // chance a draw is Lv3 (the rest is Lv1)
   fishMul1: { value: 1.3, min: 1, max: 5, step: 0.1 },       // fish counted per fish, 생선 skill Lv1
