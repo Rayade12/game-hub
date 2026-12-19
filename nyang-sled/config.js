@@ -90,7 +90,8 @@ window.CONFIG = {
 
   // ---- 특수 썰매 (생선 시장 도착) ----
   specialTiers: { value: 5, min: 1, max: 10, step: 1 },     // tiers per special sled kind (새총·썰매날·부스터)
-  specialStep: { value: 0.2, min: 0, max: 1, step: 0.05 },  // per tier of the riding special sled: launch ×(1+this·t), friction ÷(1+this·t), boost ×(1+this·t)
+  specialStep: { value: 0.2, min: 0, max: 1, step: 0.05 },  // per tier of the riding special sled, its main power: launch ×(1+this·t), friction ÷(1+this·t), boost ×(1+this·t)
+  specialSubShare: { value: 0.5, min: 0, max: 1, step: 0.05 }, // the other two powers rise this share of the main one (0.5: half)
 
   // ---- 고양이·스킬 (생선) ----
   catDupWeight: { value: 0.667, min: 0, max: 1, step: 0.01 }, // an owned cat's chance in the cat draw, against a new cat's

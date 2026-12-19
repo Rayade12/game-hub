@@ -195,17 +195,24 @@ const UPS = [
   { id: 'boost', name: '부스터', note: (l) => `가속 +${Math.round(l * tune.upBoost * 100)}%` },
 ];
 // Special sleds, only from the fish market: three kinds of specialTiers tiers each. Each arrival raises one
-// kind a tier, free; each kind climbs on its own from tier 1. Only the riding sled's kind counts.
+// kind a tier, free; each kind climbs on its own from tier 1. The riding sled raises its own kind's power
+// by specialStep a tier (main) and the other two by specialSubShare of that (sub).
+const STAT_NAME = { power: '발사', sled: '미끄럼', boost: '가속' };
+const pct = (x) => Math.round(x * 100);
 const SLED_KINDS = [
-  { id: 'power', name: '새총 썰매', color: '#e8553a', note: (t) => `발사 +${Math.round(t * tune.specialStep * 100)}%` },
-  { id: 'sled', name: '썰매날 썰매', color: '#3a8fe8', note: (t) => `미끄럼 +${Math.round(t * tune.specialStep * 100)}%` },
-  { id: 'boost', name: '부스터 썰매', color: '#2fb35a', note: (t) => `가속 +${Math.round(t * tune.specialStep * 100)}%` },
+  { id: 'power', name: '새총 썰매', color: '#e8553a' },
+  { id: 'sled', name: '썰매날 썰매', color: '#3a8fe8' },
+  { id: 'boost', name: '부스터 썰매', color: '#2fb35a' },
 ];
+SLED_KINDS.forEach(k => {
+  const subs = SLED_KINDS.map(o => o.id).filter(id => id !== k.id);
+  k.note = (t) => `${STAT_NAME[k.id]} +${pct(t * tune.specialStep)}% · ${subs.map(id => STAT_NAME[id]).join('·')} +${pct(t * tune.specialStep * tune.specialSubShare)}%`;
+});
 const SLED_BY = Object.fromEntries(SLED_KINDS.map(k => [k.id, k]));
 /** The riding sled: null for the basic one, else { k, t } (kind and tier). */
 const rideNow = () => { if (!save.ride) return null; const [k, t] = save.ride.split(':'); return SLED_BY[k] && +t <= (save.sledTier[k] || 0) ? { k, t: +t } : null; };
 /** How much the riding special sled multiplies `id` (power, sled or boost). */
-const rideMul = (id) => { const r = rideNow(); return r && r.k === id ? 1 + tune.specialStep * r.t : 1; };
+const rideMul = (id) => { const r = rideNow(); return r ? 1 + tune.specialStep * r.t * (r.k === id ? 1 : tune.specialSubShare) : 1; };
 const sledName = (r) => r ? `${SLED_BY[r.k].name} ${r.t}단계` : '기본 썰매';
 // Seven cats; 치즈 rides from the start, the rest open with fish. Each owned cat may hold one skill.
 const CATS = [
