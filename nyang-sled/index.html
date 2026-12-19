@@ -251,14 +251,15 @@ function standOut(g, w, d, color, signFile, signH, signAspect) {
   glow.rotation.x = -Math.PI / 2; glow.position.y = 0.03; g.add(glow);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(signH * signAspect, signH), new THREE.MeshBasicMaterial({ map: art(signFile), transparent: true, alphaTest: 0.08, fog: false }));
   // A column of light, seen from far down the slope.
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.55, 9), new THREE.MeshBasicMaterial({ map: beamTex, color, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w * 0.55, 2.2), 9), new THREE.MeshBasicMaterial({ map: beamTex, color, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
   beam.position.y = 4.5; g.add(beam);
   g.add(sign); g.userData.glow = glow; g.userData.sign = sign; g.userData.beam = beam; g.userData.signY = tune.signHeight;
   return g;
 }
-const makeBoost = () => standOut(mat('pad-boost.png', 3.6, 4.8, 0.06), 3.6, 4.8, 0xff8a1a, 'ui-boost.png', 2.4, 1);
-const makeRamp = () => { const g = mat('pad-ramp.png', 4.0, 5.0, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
-  return standOut(g, 4.0, 5.0, 0x5fc8ff, 'pad-ramp.png', 2.2, 317 / 211); };
+const PAD_W = { boost: 3.6, ramp: 4.0 }; // m wide before padWide
+const makeBoost = () => standOut(mat('pad-boost.png', PAD_W.boost * tune.padWide, 4.8, 0.06), PAD_W.boost * tune.padWide, 4.8, 0xff8a1a, 'ui-boost.png', 2.4, 1);
+const makeRamp = () => { const g = mat('pad-ramp.png', PAD_W.ramp * tune.padWide, 5.0, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
+  return standOut(g, PAD_W.ramp * tune.padWide, 5.0, 0x5fc8ff, 'pad-ramp.png', 2.2, 317 / 211); };
 const makeFish = (gold = false) => { const g = figBoard(gold ? 'gold' : 'fish'); g.userData.face.position.y = 0; return g; };
 // The cat on the sled, seen from behind, on a board that faces the camera: the user's poses
 // (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title. [picture, width / height, height m]
@@ -327,7 +328,7 @@ let sprayNext = 0;
 const MAKERS = { snowman: makeSnowman, rock: makeRock, tree: () => makePine(0.95), ice: makeIce, boost: makeBoost, ramp: makeRamp, fish: () => makeFish(false), gold: () => makeFish(true) };
 const KIND = { // r: how wide it is (m), len: how long along the slope, h: how tall to clear it in the air
   snowman: { r: 0.8, len: 1.4, h: 2.6 }, rock: { r: 1.4, len: 2.0, h: 1.4 }, tree: { r: 1.1, len: 1.8, h: 3.6 },
-  ice: { r: 2.6, len: 1.6, h: 0 }, boost: { r: 1.7, len: 1.6, h: 0 }, ramp: { r: 1.9, len: 1.7, h: 0 }, fish: { r: 0.7, len: 1.2, h: 1.8 }, gold: { r: 0.9, len: 1.4, h: 2.0 },
+  ice: { r: 2.6, len: 1.6, h: 0 }, boost: { r: 0.9, len: 1.6, h: 0 }, ramp: { r: 1.0, len: 1.7, h: 0 }, fish: { r: 0.7, len: 1.2, h: 1.8 }, gold: { r: 0.9, len: 1.4, h: 2.0 },
 };
 /** Drawn metres per game metre: viewScale, and up to slowViewBoost times more below slowViewKmh. */
 function viewK() {
@@ -352,8 +353,9 @@ function spawnChunk(cs) {
     for (const [k, v] of Object.entries(w)) { if ((r -= v) < 0) { kind = k; break; } }
     addEnt(kind, cs + off(), take());
   }
-  if (rng() < tune.boostChance && lanes.length) addEnt('boost', cs + off(), take());
-  else if (cs > 150 && rng() < tune.rampChance && lanes.length) addEnt('ramp', cs + off(), take());
+  const padX = (kind) => { const lim = Math.max(0, tune.trackHalf - PAD_W[kind] * tune.padWide / 2 - 0.3); return clamp(take(), -lim, lim); }; // wide pads stay inside the banks
+  if (rng() < tune.boostChance && lanes.length) addEnt('boost', cs + off(), padX('boost'));
+  else if (cs > 150 && rng() < tune.rampChance && lanes.length) addEnt('ramp', cs + off(), padX('ramp'));
   if (rng() < tune.fishChance && lanes.length) {
     const x0 = take(), x1 = clamp(x0 + (rng() - 0.5) * 6, -tune.trackHalf + 1, tune.trackHalf - 1), gold = rng() < tune.goldFishChance;
     for (let k = 0; k < 5; k++) addEnt(gold && k === 4 ? 'gold' : 'fish', cs - 9 + k * 4.5, lerp(x0, x1, k / 4));
@@ -503,7 +505,7 @@ const scenes = {
       for (const e of state.ents) {
         if (e.fly) continue;
         const k = KIND[e.kind];
-        const near = Math.abs(state.x - e.x) < k.r + 0.55;
+        const near = Math.abs(state.x - e.x) < (PAD_W[e.kind] ? PAD_W[e.kind] * tune.padWide / 2 * 0.95 : k.r) + 0.55;
         if (e.kind === 'ice') { if (near && Math.abs(state.s - e.s) < k.len / 2) { if (!e.done) { e.done = true; SFX.ice(); } state.onIce = true; } continue; }
         if (e.done || !near) continue;
         if (!(prev < e.s + k.len / 2 && state.s >= e.s - k.len / 2)) continue;
