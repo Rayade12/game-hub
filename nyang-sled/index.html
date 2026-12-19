@@ -100,7 +100,7 @@ const EN = {
   '다시 쏘기': 'Again', '스킬 뽑기': 'Draw skill', '스킬 없음': 'No skill', '탑승': 'Riding', '새총 힘': 'Sling power', '썰매 날': 'Sled blades',
   '부스터': 'Booster', '발사': 'Launch', '마찰': 'Friction', '가속': 'Boost', '점프대': 'Ramp', '눈사람': 'Snowman', '바위': 'Rock', '나무': 'Tree',
   '얼음!': 'Ice!', '얼음': 'Ice', '새총': 'Slingshot', '생선': 'Fish', '고양이': 'Cats', '출발': 'Go', '뒤로': 'Back', '멈춤': 'Paused',
-  '갈색이': 'Brownie', '치즈': 'Cheese', '회색이': 'Smoky', '크림': 'Cream', '턱시도': 'Tuxedo', '눈송이': 'Snowflake', '삼색이': 'Calico',
+  '갈색이': 'Brownie', '고양이 뽑기': 'Draw cat', '스킬': 'Skill', '뽑기': 'Draw', '완료': 'All here', '샴': 'Siamese', '블루': 'Bluey', '젖소': 'Moo', '초코': 'Choco', '벵갈': 'Bengal', '치즈': 'Cheese', '회색이': 'Smoky', '크림': 'Cream', '턱시도': 'Tuxedo', '눈송이': 'Snowflake', '삼색이': 'Calico',
   '옵션': 'Options', '소리': 'Sound', '진동': 'Vibration', '쿠폰': 'Coupon', '언어': 'Language', '켜기': 'On', '끄기': 'Off', '받기': 'Redeem', '닫기': 'Close',
   '없는 쿠폰': 'Unknown code', '이미 받은 쿠폰': 'Already used', '기간 끝': 'Expired',
 };
@@ -193,7 +193,13 @@ const UPS = [
 const CATS = [
   { id: 'brown', name: '갈색이' }, { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' }, { id: 'cream', name: '크림' },
   { id: 'black', name: '턱시도' }, { id: 'white', name: '눈송이' }, { id: 'calico', name: '삼색이' },
+  // Five more that come only from the cat draw (rare). Until their back views come, they ride in their front picture.
+  { id: 'siamese', name: '샴', rare: true }, { id: 'blue', name: '블루', rare: true }, { id: 'cow', name: '젖소', rare: true },
+  { id: 'choco', name: '초코', rare: true }, { id: 'bengal', name: '벵갈', rare: true },
 ];
+const CAT_BY = Object.fromEntries(CATS.map(c => [c.id, c]));
+/** The picture of a cat on the sled: from behind, or its front picture while it has no back view. */
+const sledPic = (id) => CAT_BY[id].rare ? `cat7f-${id}.png` : `cat7-${id}.png`;
 const SKILL_KINDS = ['fish', 'power', 'sled', 'boost'];
 const fishMul = (lv) => [1, tune.fishMul1, tune.fishMul2, tune.fishMul3][lv];
 const SKILL_NAME = { fish: (lv) => `생선 ×${fishMul(lv)}`, power: (lv) => `새총 힘 +${lv}`, sled: (lv) => `썰매 날 +${lv}`, boost: (lv) => `부스터 +${lv}` };
@@ -218,7 +224,7 @@ const launchMax = () => tune.launchSpeed * (1 + tune.upPower * lvNow('power'));
 const frictionNow = () => tune.friction * (1 - tune.upSled * lvNow('sled'));
 const boostNow = () => tune.boostAdd * (1 + tune.upBoost * lvNow('boost'));
 /** Fish to open the next cat: grows with each cat already open. */
-const catCost = () => Math.round(tune.catCostBase * Math.pow(tune.catCostGrowth, save.cats.length - 1));
+const catCost = () => Math.round(tune.catCostBase * Math.pow(tune.catCostGrowth, save.cats.filter(id => !CAT_BY[id].rare).length - 1));
 
 // ---- 3D world ----------------------------------------------------------------------------
 const scene3 = new THREE.Scene();
@@ -328,7 +334,7 @@ const CAT_POSE = { stand: ['cat-back.png', 151 / 232, 1.5], hold: ['cat-hold.png
   left: ['cat-left.png', 565 / 565, 1.35], straight: ['cat-straight.png', 511 / 560, 1.35], right: ['cat-right.png', 573 / 572, 1.35] };
 const catTex = art('cat-back.png'); art('sled-far.png'); art('sled-near.png');
 // Load every picture now, so nothing pops in blank the first time it appears.
-[...Object.values(FIG).map(f => f[0]), ...Object.values(CAT_POSE).map(p => p[0]), 'ob-ice.png', 'pad-boost.png', 'pad-ramp.png', 'market.png', ...CATS.map(c => `cat7-${c.id}.png`)].forEach(art);
+[...Object.values(FIG).map(f => f[0]), ...Object.values(CAT_POSE).map(p => p[0]), 'ob-ice.png', 'pad-boost.png', 'pad-ramp.png', 'market.png', ...CATS.map(c => sledPic(c.id))].forEach(art);
 // The sled: the user's picture of it from behind, on a board facing the camera. The cat sits just
 // behind it, so the near backrest covers the cat's bottom as if it sat on the seat.
 function makeSled() {
@@ -771,13 +777,17 @@ scenes.options = {
   },
 };
 
-// ---- Cats: pick who rides, open new cats, draw a skill -------------------------------------
+// ---- Cats: pick who rides, open new cats, draw a skill or a rare cat ------------------------
 let catsFrom = 'title', catFlash = null;
 function openCats(from) { catsFrom = from; catFlash = null; ptr.taps.length = 0; scene = 'cats'; }
-const CAT_CARD = (i) => ({ x: 40 + (i % 2) * 330, y: 215 + Math.floor(i / 2) * 215, w: 310, h: 200 });
-/** Tap a cat: ride it if open, open it if there are fish enough. */
+// Three columns of five: the twelve cats, then the skill draw and the cat draw.
+const CAT_CARD = (i) => ({ x: 30 + (i % 3) * 225, y: 195 + Math.floor(i / 3) * 178, w: 210, h: 168 });
+const inCard = (i, x, y) => { const r = CAT_CARD(i); return x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h; };
+const rareLeft = () => CATS.filter(c => c.rare && !save.cats.includes(c.id));
+/** Tap a cat: ride it if open, open it if there are fish enough (rare cats come only from the cat draw). */
 function pickCat(id) {
   if (save.cats.includes(id)) { save.cat = id; writeSave(); tone(520, 0.08, 'triangle', 0.1); return; }
+  if (CAT_BY[id].rare) { tone(140, 0.12, 'square', 0.12); return; }
   const c = catCost(); if (save.fish < c) { tone(140, 0.12, 'square', 0.12); return; }
   save.fish -= c; save.cats.push(id); save.cat = id; writeSave(); SFX.buy();
   events.push({ type: 'cat', id, cost: c });
@@ -793,17 +803,29 @@ function rollSkill() {
   if (lv === 3) SFX.win(); else SFX.buy();
   events.push({ type: 'skill', cat: save.cat, k, lv });
 }
+/** Spend catDrawCost fish on one of the rare cats not yet owned; it rides at once. */
+function rollCat() {
+  const left = rareLeft();
+  if (!left.length || save.fish < tune.catDrawCost) { tone(140, 0.12, 'square', 0.12); return; }
+  save.fish -= tune.catDrawCost;
+  const c = left[Math.floor(rng() * left.length)];
+  save.cats.push(c.id); save.cat = c.id; writeSave();
+  catFlash = { cat: c.id, t: 0 }; SFX.win();
+  events.push({ type: 'catdraw', id: c.id });
+}
 scenes.cats = {
   update(dt) {
     if (catFlash) catFlash.t += dt;
     if (takeTap((x, y) => x > W - 96 && y < 96)) { openOptions(); return; }
-    CATS.forEach((c, i) => { if (pressed('Digit' + (i + 1))) pickCat(c.id); });
+    CATS.slice(0, 9).forEach((c, i) => { if (pressed('Digit' + (i + 1))) pickCat(c.id); });
     if (pressed('KeyG')) rollSkill();
+    if (pressed('KeyK')) rollCat();
     if (pressed('Escape') || pressed('Backspace')) { scene = catsFrom; return; }
     if (pressed('Enter') || pressed('Space')) { again(); return; }
     for (const [x, y] of ptr.taps) {
-      CATS.forEach((c, i) => { const r = CAT_CARD(i); if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) pickCat(c.id); });
-      const r = CAT_CARD(7); if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) rollSkill();
+      CATS.forEach((c, i) => { if (inCard(i, x, y)) pickCat(c.id); });
+      if (inCard(12, x, y)) rollSkill();
+      if (inCard(13, x, y)) rollCat();
       if (y > 1100 && y < 1220 && x > 40 && x < 260) { ptr.taps.length = 0; scene = catsFrom; return; }
       if (y > 1100 && y < 1220 && x > 290 && x < 680) { ptr.taps.length = 0; again(); return; }
     }
@@ -817,43 +839,57 @@ scenes.cats = {
     drawFishIcon(W - 250, 110, 1.1); text(`${fmt(save.fish)}`, W - 210, 110, 40, '#fff6d6', 'left', '#2a5d9a');
     CATS.forEach((c, i) => {
       const r = CAT_CARD(i), own = save.cats.includes(c.id), on = save.cat === c.id, sk = save.skills[c.id];
-      ctx.fillStyle = on ? '#fff3dc' : own ? '#eef5ff' : '#c9d6e6'; rrect(r.x, r.y, r.w, r.h, 26); ctx.fill();
-      if (on) { ctx.lineWidth = 8; ctx.strokeStyle = '#ff8a1a'; rrect(r.x, r.y, r.w, r.h, 26); ctx.stroke(); }
+      ctx.fillStyle = on ? '#fff3dc' : own ? '#eef5ff' : c.rare ? '#d9cdea' : '#c9d6e6'; rrect(r.x, r.y, r.w, r.h, 22); ctx.fill();
+      if (on) { ctx.lineWidth = 7; ctx.strokeStyle = '#ff8a1a'; rrect(r.x, r.y, r.w, r.h, 22); ctx.stroke(); }
       const im = CAT_IMG[c.id];
-      if (im.complete && im.naturalWidth) { ctx.globalAlpha = own ? 1 : 0.35; ctx.drawImage(im, r.x + 16, r.y + 14, 172 * 217 / 336, 172); ctx.globalAlpha = 1; }
-      text(c.name, r.x + 140, r.y + 44, fitSize(c.name, 32, 140), '#1d3d6b', 'left');
-      text(`${i + 1}`, r.x + r.w - 26, r.y + 30, 20, '#9fb3cc');
-      if (!own) {
+      if (im.complete && im.naturalWidth) { ctx.globalAlpha = own ? 1 : 0.35; ctx.drawImage(im, r.x + 8, r.y + 12, 144 * im.naturalWidth / im.naturalHeight, 144); ctx.globalAlpha = 1; }
+      const tx = r.x + 108, room = r.w - 114;
+      text(c.name, tx, r.y + 30, fitSize(c.name, 26, room), '#1d3d6b', 'left');
+      if (!own && c.rare) { icon('cat', tx + 22, r.y + 96, 40); text('뽑기', tx + 48, r.y + 96, fitSize('뽑기', 22, room - 50), '#7a5aa6', 'left'); }
+      else if (!own) {
         const cost = catCost(), can = save.fish >= cost;
-        slice9(can ? 'btn-buy' : 'btn-off', r.x + 132, r.y + 112, 160, 70, 44);
-        drawFishIcon(r.x + 172, r.y + 147, 0.75); text(`${cost}`, r.x + 240, r.y + 147, 30, '#fff');
+        slice9(can ? 'btn-buy' : 'btn-off', tx - 4, r.y + 102, room + 4, 54, 30);
+        drawFishIcon(tx + 16, r.y + 129, 0.55); text(`${cost}`, tx + 30, r.y + 129, fitSize(`${cost}`, 22, room - 40), '#fff', 'left');
       } else if (sk) {
-        ctx.fillStyle = LV_COLOR[sk.lv]; rrect(r.x + 140, r.y + 80, 76, 40, 20); ctx.fill();
-        text(`Lv${sk.lv}`, r.x + 178, r.y + 100, 24, '#fff');
-        icon({ fish: 'fish', power: 'slingshot', sled: 'sled', boost: 'boost' }[sk.k], r.x + 254, r.y + 100, 56);
-        const sn = SKILL_NAME[sk.k](sk.lv); text(sn, r.x + 140, r.y + 152, fitSize(sn, 26, 160), LV_COLOR[sk.lv], 'left');
-      } else text('스킬 없음', r.x + 140, r.y + 120, 24, '#9fb3cc', 'left', null, 'normal');
-      if (on) text('탑승', r.x + 140, r.y + 182, 20, '#e07a10', 'left');
+        ctx.fillStyle = LV_COLOR[sk.lv]; rrect(tx, r.y + 52, 52, 30, 15); ctx.fill(); text(`Lv${sk.lv}`, tx + 26, r.y + 67, 18, '#fff');
+        icon({ fish: 'fish', power: 'slingshot', sled: 'sled', boost: 'boost' }[sk.k], tx + 76, r.y + 67, 38);
+        const sn = SKILL_NAME[sk.k](sk.lv); text(sn, tx, r.y + 110, fitSize(sn, 20, room), LV_COLOR[sk.lv], 'left');
+      } else text('스킬 없음', tx, r.y + 92, fitSize('스킬 없음', 18, room), '#9fb3cc', 'left', null, 'normal');
+      if (on) text('탑승', tx, r.y + 146, 18, '#e07a10', 'left');
     });
-    // The eighth slot: draw a skill for the riding cat.
-    const r = CAT_CARD(7), can = save.fish >= tune.skillCost;
-    slice9(can ? 'btn-orange' : 'btn-off', r.x, r.y, r.w, r.h, 60);
-    text('스킬 뽑기', r.x + r.w / 2, r.y + 52, 36, '#ffffff', 'center', can ? '#b2470a' : null);
-    drawFishIcon(r.x + r.w / 2 - 40, r.y + 112, 0.95); text(`${tune.skillCost}`, r.x + r.w / 2 + 20, r.y + 112, 36, '#fff');
-    text(`Lv1 ${Math.round((1 - tune.skillLv2 - tune.skillLv3) * 100)}% · Lv2 ${Math.round(tune.skillLv2 * 100)}% · Lv3 ${Math.round(tune.skillLv3 * 100)}%`,
-      r.x + r.w / 2, r.y + 165, 20, '#fff6d6', 'center', null, 'normal');
+    // Slot 13: draw a skill for the riding cat.
+    let r = CAT_CARD(12), can = save.fish >= tune.skillCost;
+    slice9(can ? 'btn-orange' : 'btn-off', r.x, r.y, r.w, r.h, 50);
+    text('스킬 뽑기', r.x + r.w / 2, r.y + 40, fitSize('스킬 뽑기', 30, r.w - 30), '#ffffff', 'center', can ? '#b2470a' : null);
+    drawFishIcon(r.x + r.w / 2 - 36, r.y + 88, 0.8); text(`${tune.skillCost}`, r.x + r.w / 2 + 16, r.y + 88, 30, '#fff');
+    text(`${Math.round((1 - tune.skillLv2 - tune.skillLv3) * 100)}·${Math.round(tune.skillLv2 * 100)}·${Math.round(tune.skillLv3 * 100)}%`,
+      r.x + r.w / 2, r.y + 132, 18, '#fff6d6', 'center', null, 'normal');
+    // Slot 14: draw a rare cat.
+    r = CAT_CARD(13); const left = rareLeft().length; can = left > 0 && save.fish >= tune.catDrawCost;
+    slice9(can ? 'btn-blue' : 'btn-off', r.x, r.y, r.w, r.h, 50);
+    text('고양이 뽑기', r.x + r.w / 2, r.y + 40, fitSize('고양이 뽑기', 28, r.w - 30), '#ffffff', 'center', can ? '#1c5e9a' : null);
+    if (left) { drawFishIcon(r.x + r.w / 2 - 46, r.y + 88, 0.8); text(`${fmt(tune.catDrawCost)}`, r.x + r.w / 2 + 12, r.y + 88, 30, '#fff'); }
+    else text('완료', r.x + r.w / 2, r.y + 88, 30, '#fff');
+    text(`${5 - left} / 5`, r.x + r.w / 2, r.y + 132, 20, '#e9f4ff', 'center', null, 'normal');
     // Back and go.
     slice9('btn-blue', 40, 1100, 220, 116, 60); text('뒤로', 150, 1160, 40, '#ffffff', 'center', '#1c5e9a');
     slice9('btn-orange', 290, 1100, 390, 116, 60); text('출발', 485, 1160, 46, '#ffffff', 'center', '#b2470a');
-    text('1~7: 고양이 · G: 뽑기 · Enter: 출발 · Esc: 뒤로', W / 2, 1250, 22, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
+    text('1~9: 고양이 · G: 스킬 뽑기 · K: 고양이 뽑기 · Enter: 출발', W / 2, 1250, 22, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
     // What the draw gave.
     if (catFlash && catFlash.t < 1.8) {
       const s = 1 + 0.25 * Math.max(0, 1 - catFlash.t * 5), a = Math.min(1, (1.8 - catFlash.t) * 3);
       ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, 640); ctx.scale(s, s);
-      slice9('panel', -280, -120, 560, 240, 80);
-      ctx.fillStyle = LV_COLOR[catFlash.lv]; rrect(-70, -95, 140, 54, 27); ctx.fill(); text(`Lv${catFlash.lv}`, 0, -68, 34, '#fff');
-      text(SKILL_NAME[catFlash.k](catFlash.lv), 0, 20, 52, LV_COLOR[catFlash.lv]);
-      text(CATS.find(c => c.id === save.cat).name, 0, 82, 28, '#5a7aa6');
+      if (catFlash.cat) {
+        slice9('panel', -230, -200, 460, 400, 80);
+        const im = CAT_IMG[catFlash.cat]; if (im.complete && im.naturalWidth) ctx.drawImage(im, -170 * im.naturalWidth / im.naturalHeight / 2, -165, 170 * im.naturalWidth / im.naturalHeight, 170);
+        text(CAT_BY[catFlash.cat].name, 0, 60, 52, '#7a5aa6');
+        text('고양이 뽑기', 0, 125, 26, '#5a7aa6');
+      } else {
+        slice9('panel', -280, -120, 560, 240, 80);
+        ctx.fillStyle = LV_COLOR[catFlash.lv]; rrect(-70, -95, 140, 54, 27); ctx.fill(); text(`Lv${catFlash.lv}`, 0, -68, 34, '#fff');
+        text(SKILL_NAME[catFlash.k](catFlash.lv), 0, 20, 52, LV_COLOR[catFlash.lv]);
+        text(CAT_BY[save.cat].name, 0, 82, 28, '#5a7aa6');
+      }
       ctx.restore();
     }
     drawCorner();
@@ -862,10 +898,10 @@ scenes.cats = {
 /** A button showing the riding cat, its name and skill: opens the cats screen. */
 function catButton(x, y, w, h, small = false) {
   slice9('btn-blue', x, y, w, h, 60);
-  const im = CAT_IMG[save.cat], ih = h - 24, iw = ih * 217 / 336;
+  const im = CAT_IMG[save.cat], ih = h - 24, iw = ih * (im.naturalWidth / im.naturalHeight || 2 / 3);
   if (im.complete && im.naturalWidth) ctx.drawImage(im, small ? x + (w - iw) / 2 : x + 18, y + 10, iw, ih);
   if (small) return;
-  const c = CATS.find(c => c.id === save.cat), sk = save.skills[save.cat];
+  const c = CAT_BY[save.cat], sk = save.skills[save.cat];
   text(c.name, x + 100, y + h / 2 - (sk ? 18 : 0), 36, '#ffffff', 'left', '#1c5e9a');
   if (sk) { const s = `Lv${sk.lv} ${SKILL_NAME[sk.k](sk.lv)}`; text(s, x + 100, y + h / 2 + 24, fitSize(s, 22, w - 120), '#fff6d6', 'left', '#1c5e9a'); }
 }
@@ -900,7 +936,7 @@ function placeWorld() {
     : scene === 'results' ? (state.won || state.newBest ? 'cheer' : 'straight') : state.boostT > 0 ? 'cheer'
     : state.vx < -tune.leanPose * tune.steerSpeed ? 'left' : state.vx > tune.leanPose * tune.steerSpeed ? 'right' : 'straight';
   // 치즈 has its own poses; the other cats stand in their one picture and tilt instead.
-  const [pf, pa, ph] = save.cat === 'orange' ? CAT_POSE[pose] : [`cat7-${save.cat}.png`, 217 / 336, 1.45];
+  const [pf, pa, ph] = save.cat === 'orange' ? CAT_POSE[pose] : [sledPic(save.cat), CAT_BY[save.cat].rare ? 175 / 266 : 217 / 336, 1.45];
   cat.material.map = art(pf); cat.scale.set(ph * pa, ph, 1);
   cat.rotation.z = state.tumble > 0 ? Math.sin(state.tumble * 14) * 0.5 : -state.vx * (save.cat === 'orange' ? 0.025 : 0.04);
   cat.position.y = tune.catSeat + ph / 2 + (state.air ? 0.25 : 0) + (scene === 'play' ? Math.abs(Math.sin(state.t * 9)) * Math.min(state.v, 20) * 0.004 : 0);
@@ -945,7 +981,7 @@ function render3d() { placeWorld(); renderer.render(scene3, camera); }
 // The user's menu pictures, drawn on the 2D layer.
 const UI = {};
 ['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/ui-${n}.png`; });
-const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/cat7-${c.id}.png`; });
+const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/cat7f-${c.id}.png`; }); // cats facing us: the cats screen and buttons
 ['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/${n}.png`; });
 function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) ctx.drawImage(im, x - size / 2, y - size / 2, size, size); }
 function slice9(name, x, y, w, h, edge) { // stretch a button or panel picture without stretching its corners
