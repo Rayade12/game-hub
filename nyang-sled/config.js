@@ -11,7 +11,8 @@ window.CONFIG = {
   viewScale: { value: 3, min: 1, max: 6, step: 0.25 },     // drawn metres per game metre along the slope: how fast the snow rushes by
   slowViewBoost: { value: 2, min: 1, max: 4, step: 0.25 },  // at low speed the snow rushes by this many times faster still
   slowViewKmh: { value: 40, min: 0, max: 120, step: 5 },     // km/h at and below which the full slowViewBoost applies
-  slowViewBlend: { value: 20, min: 1, max: 60, step: 1 },    // km/h above slowViewKmh over which it fades back to 1
+  slowViewBlend: { value: 80, min: 1, max: 200, step: 1 },   // km/h above slowViewKmh over which it fades back to 1 (never so short that the scroll slows while speeding up)
+  fovEase: { value: 3, min: 0.5, max: 20, step: 0.5 },       // how quickly the view widens and narrows with the boost (higher: snappier)
   padWide: { value: 1.33, min: 0.5, max: 3, step: 0.1 },       // how many times wider boost pads and ramps are drawn and hit
   padLong: { value: 0.67, min: 0.3, max: 2, step: 0.05 },   // how many times longer boost pads and ramps are drawn
   signOpacity: { value: 0.55, min: 0.1, max: 1, step: 0.05 }, // how solid the sign over boost pads and ramps is (obstacles show through)

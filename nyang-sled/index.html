@@ -263,6 +263,7 @@ const scene3 = new THREE.Scene();
 scene3.background = new THREE.Color(0xa9d4f5);
 scene3.fog = new THREE.Fog(0xdcecfb, 90, 330);
 const camera = new THREE.PerspectiveCamera(58, W / H, 0.1, 600);
+let camFov = 58; // the view angle of the moment, easing toward its aim
 scene3.add(new THREE.HemisphereLight(0xeaf6ff, 0x9fb6d6, 1.15));
 const sun = new THREE.DirectionalLight(0xfff1dc, 0.9); sun.position.set(-20, 40, 15); scene3.add(sun);
 addEventListener('resize', fit); fit();
@@ -438,10 +439,16 @@ const KIND = { // r: how wide it is (m), len: how long along the slope, h: how t
   snowman: { r: 0.8, len: 1.4, h: 2.6 }, rock: { r: 1.4, len: 2.0, h: 1.4 }, tree: { r: 1.1, len: 1.8, h: 3.6 },
   ice: { r: 2.6, len: 1.6, h: 0 }, boost: { r: 0.9, len: 1.6, h: 0 }, ramp: { r: 1.0, len: 1.7, h: 0 }, fish: { r: 0.7, len: 1.2, h: 1.8 }, gold: { r: 0.9, len: 1.4, h: 2.0 },
 };
-/** Drawn metres per game metre: viewScale, and up to slowViewBoost times more below slowViewKmh. */
+/** Drawn metres per game metre: viewScale, and up to slowViewBoost times more at low speed. The snow's drawn
+ * speed only ever rises with the sled's speed: the extra (slowViewBoost-1)·v added up to slowViewKmh then
+ * eases away over slowViewBlend km/h, never faster than the speed itself grows (no slowing scroll while
+ * speeding up). */
 function viewK() {
-  const kmh = state.v * 3.6, slow = clamp((tune.slowViewKmh + tune.slowViewBlend - kmh) / tune.slowViewBlend, 0, 1);
-  return tune.viewScale * (1 + (tune.slowViewBoost - 1) * slow);
+  const v = Math.max(state.v, 0.01), v0 = Math.max(tune.slowViewKmh / 3.6, 0.01), b = tune.slowViewBoost - 1;
+  const fade = Math.max(tune.slowViewBlend / 3.6, b * v0 * 2); // the eased fade drops at most 1.5·b·v0/fade a m/s: under half the speed's rise
+  const u = v <= v0 ? v / v0 : clamp(1 - (v - v0) / fade, 0, 1);
+  const extra = b * v0 * (v <= v0 ? u : u * u * (3 - 2 * u)); // eased out, so the join stays smooth
+  return tune.viewScale * (v + extra) / v;
 }
 function addEnt(kind, s, x) {
   const mesh = MAKERS[kind](); mesh.position.set(x, kind === 'fish' || kind === 'gold' ? 0.9 : 0, -state.vd - (s - state.s) * viewK()); scene3.add(mesh);
@@ -1218,7 +1225,9 @@ function placeWorld() {
   // Camera: behind and above, leaning into turns; it shakes on a hit.
   const sh = state.shake > 0 ? state.shake * 0.6 : 0, wob = (n) => Math.sin(state.t * 60 + n) * sh;
   const fast = clamp(state.v / 40, 0, 1);
-  camera.fov = 58 + fast * 10 + (state.boostT > 0 ? 6 : 0); camera.updateProjectionMatrix();
+  // The boost widens the view, easing in and out (no jump when the boost ends).
+  const fovAim = 58 + fast * 10 + (state.boostT > 0 ? 6 : 0);
+  camFov += (fovAim - camFov) * Math.min(1, tune.fovEase * (1 / 60)); camera.fov = camFov; camera.updateProjectionMatrix();
   camera.position.set(state.x * 0.75 + wob(1), 4.3 + state.h * 0.6 + wob(2), z + back + 7.5 - fast * 1.2);
   camera.lookAt(state.x * 0.9, 1.0 + state.h * 0.5, z - 14);
   camera.rotation.z += -state.vx * 0.006;
