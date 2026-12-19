@@ -634,6 +634,7 @@ const scenes = {
         if (e.done || !near) continue;
         if (!(prev < e.s + k.len / 2 && state.s >= e.s - k.len / 2)) continue;
         if (state.h > k.h) continue; // flew over it
+        if (state.air && (e.kind === 'snowman' || e.kind === 'rock' || e.kind === 'tree')) continue; // off a ramp, obstacles never catch the sled
         if (e.kind === 'boost' && !state.air) {
           e.done = true; state.v = Math.min(tune.maxSpeed, state.v + boostNow()); state.boostT = 0.8; SFX.boost(); buzz(30); events.push({ type: 'boost', s: Math.floor(e.s) });
         } else if (e.kind === 'ramp' && !state.air) {
