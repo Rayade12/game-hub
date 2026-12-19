@@ -103,6 +103,11 @@ const EN = {
   '갈색이': 'Brownie', '새 고양이 1마리': 'Each new cat', '가진 고양이 1마리': 'Each owned cat', '새 고양이': 'New cat!', '탑승 고양이 스킬 교체': 'Replaces the riding cat\'s skill', '뽑기 제외': 'out of the draw', '고양이 레벨': 'Cat level', '최대': 'Max', '마다': ' each', '예:': 'e.g.', '스킬 효과': 'skill', '화면 누르기: 닫기': 'Tap: close', 'H: 확률': 'H: odds', '고양이 뽑기': 'Draw cat', '스킬': 'Skill', '뽑기': 'Draw', '완료': 'All here', '샴': 'Siamese', '블루': 'Bluey', '젖소': 'Moo', '초코': 'Choco', '벵갈': 'Bengal', '치즈': 'Cheese', '회색이': 'Smoky', '크림': 'Cream', '턱시도': 'Tuxedo', '눈송이': 'Snowflake', '삼색이': 'Calico',
   '옵션': 'Options', '소리': 'Sound', '진동': 'Vibration', '쿠폰': 'Coupon', '언어': 'Language', '켜기': 'On', '끄기': 'Off', '받기': 'Redeem', '닫기': 'Close',
   '없는 쿠폰': 'Unknown code', '이미 받은 쿠폰': 'Already used', '기간 끝': 'Expired',
+  '특수 상점': 'Special Shop', '하나 골라 1단계 UP · 무료': 'Pick one: +1 tier · free', '1·2·3: 고르기': '1·2·3: pick',
+  '새총 썰매': 'Sling sled', '썰매날 썰매': 'Blade sled', '부스터 썰매': 'Booster sled', '기본 썰매': 'Basic sled', '효과 없음': 'No bonus',
+  '생선 시장 도착: 1단계 UP · Enter: 출발 · Esc: 뒤로': 'Fish Market: +1 tier · Enter: go · Esc: back',
+  '1·2·3: 강화 · C: 고양이 · S: 썰매 · Enter: 다시': '1·2·3: upgrade · C: cats · S: sleds · Enter: again',
+  '단계': ' tier', '미끄럼': 'Glide', '썰매': 'Sleds',
 };
 const EN_KEYS = Object.keys(EN).sort((a, b) => b.length - a.length), enCache = new Map();
 /** The English for a line of Korean screen text; text with no Korean comes back as it is. */
@@ -189,6 +194,19 @@ const UPS = [
   { id: 'sled', name: '썰매 날', note: (l) => `마찰 −${Math.round(l * tune.upSled * 100)}%` },
   { id: 'boost', name: '부스터', note: (l) => `가속 +${Math.round(l * tune.upBoost * 100)}%` },
 ];
+// Special sleds, only from the fish market: three kinds of specialTiers tiers each. Each arrival raises one
+// kind a tier, free; each kind climbs on its own from tier 1. Only the riding sled's kind counts.
+const SLED_KINDS = [
+  { id: 'power', name: '새총 썰매', color: '#e8553a', note: (t) => `발사 +${Math.round(t * tune.specialStep * 100)}%` },
+  { id: 'sled', name: '썰매날 썰매', color: '#3a8fe8', note: (t) => `미끄럼 +${Math.round(t * tune.specialStep * 100)}%` },
+  { id: 'boost', name: '부스터 썰매', color: '#2fb35a', note: (t) => `가속 +${Math.round(t * tune.specialStep * 100)}%` },
+];
+const SLED_BY = Object.fromEntries(SLED_KINDS.map(k => [k.id, k]));
+/** The riding sled: null for the basic one, else { k, t } (kind and tier). */
+const rideNow = () => { if (!save.ride) return null; const [k, t] = save.ride.split(':'); return SLED_BY[k] && +t <= (save.sledTier[k] || 0) ? { k, t: +t } : null; };
+/** How much the riding special sled multiplies `id` (power, sled or boost). */
+const rideMul = (id) => { const r = rideNow(); return r && r.k === id ? 1 + tune.specialStep * r.t : 1; };
+const sledName = (r) => r ? `${SLED_BY[r.k].name} ${r.t}단계` : '기본 썰매';
 // Seven cats; 치즈 rides from the start, the rest open with fish. Each owned cat may hold one skill.
 const CATS = [
   { id: 'brown', name: '갈색이' }, { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' }, { id: 'cream', name: '크림' },
@@ -210,13 +228,13 @@ const SKILL_NAME = { fish: (lv, b = 1) => `생선 ×${num(1 + (fishMul(lv) - 1) 
   sled: (lv, b = 1) => `썰매 날 +${num(lv * b)}`, boost: (lv, b = 1) => `부스터 +${num(lv * b)}` };
 const LV_COLOR = ['#5a7aa6', '#3f7fc4', '#2f9a55', '#e07a10'];
 let save = { best: 0, fish: 0, lv: { power: 0, sled: 0, boost: 0 }, won: false, cat: 'orange', cats: ['orange'], skills: {},
-  lang: 'ko', vib: true, mute: false, coupons: [], catLv: { orange: 1 } };
+  lang: 'ko', vib: true, mute: false, coupons: [], catLv: { orange: 1 }, sledTier: { power: 0, sled: 0, boost: 0 }, ride: '' };
 // Coupons: code → fish per use, how many uses per save (one device or browser), and the last moment it works (local time).
 const COUPONS = {
   NNNNN: { fish: 10000, uses: 1, until: new Date(2026, 11, 31, 23, 59, 59) },
   FFFFF: { fish: 10000, uses: 5, until: new Date(2026, 11, 31, 23, 59, 59) },
 };
-if (!FRESH) try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.lv) save = { ...save, ...d, lv: { ...save.lv, ...d.lv } }; } catch { /* no save */ }
+if (!FRESH) try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.lv) save = { ...save, ...d, lv: { ...save.lv, ...d.lv }, sledTier: { ...save.sledTier, ...(d.sledTier || {}) } }; } catch { /* no save */ }
 // (the saved mute is applied once the save is read, below)
 function writeSave() { if (!FRESH) try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* full or blocked */ } }
 muted = !!save.mute;
@@ -228,9 +246,9 @@ const skillLv = (id) => { const k = skillNow(); return k && k.k === id ? k.lv * 
 /** Fish counted per fish picked up, from the riding cat's skill. */
 const fishGain = () => { const k = skillNow(); return k && k.k === 'fish' ? 1 + (fishMul(k.lv) - 1) * catBoost(save.cat) : 1; };
 const lvNow = (id) => save.lv[id] + skillLv(id);
-const launchMax = () => tune.launchSpeed * (1 + tune.upPower * lvNow('power'));
-const frictionNow = () => tune.friction * (1 - tune.upSled * lvNow('sled'));
-const boostNow = () => tune.boostAdd * (1 + tune.upBoost * lvNow('boost'));
+const launchMax = () => tune.launchSpeed * (1 + tune.upPower * lvNow('power')) * rideMul('power');
+const frictionNow = () => tune.friction * (1 - tune.upSled * lvNow('sled')) / rideMul('sled');
+const boostNow = () => tune.boostAdd * (1 + tune.upBoost * lvNow('boost')) * rideMul('boost');
 
 
 // ---- 3D world ----------------------------------------------------------------------------
@@ -349,9 +367,11 @@ const catTex = art('cat-back.png'); art('sled-far.png'); art('sled-near.png');
 function makeSled() {
   const g = new THREE.Group(), w = tune.sledWidth, h = w * 800 / 681;
   // Two layers of the one picture: far (rope, wheels, seat) and near (backrest, legs); the cat goes between.
+  g.userData.layers = [];
   ['sled-far.png', 'sled-near.png'].forEach((f, i) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: art(f), transparent: true, alphaTest: 0.08 }));
     m.position.set(0, h / 2 - 0.05, i ? 0.32 : 0.2); m.renderOrder = i ? 3 : 1; g.add(m);
+    m.userData.file = f; g.userData.layers.push(m);
   });
   const cat = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: catTex, transparent: true, alphaTest: 0.1 }));
   cat.position.set(0, 1.3, 0.26); cat.renderOrder = 2; g.add(cat); g.userData.cat = cat;
@@ -463,7 +483,17 @@ function runEnd(won) {
   state.gained = won ? '생선 시장 도착!' : `${fmt(state.s)} m`;
   events.push({ type: won ? 'win' : 'stop', s: Math.floor(state.s), fish: state.fish });
   if (won) SFX.win(); else SFX.stop();
-  scene = 'results';
+  // At the fish market: the special shop first, while any kind has a tier left to open.
+  scene = won && SLED_KINDS.some(k => save.sledTier[k.id] < tune.specialTiers) ? 'market' : 'results';
+  marketPick = null; ptr.taps.length = 0;
+}
+let marketPick = null; // the kind just raised in the special shop, and how long ago
+/** Raise kind `id` one tier, free, and ride the new sled. */
+function raiseSled(id) {
+  if (marketPick || save.sledTier[id] >= tune.specialTiers) { tone(140, 0.12, 'square', 0.12); return; }
+  save.sledTier[id]++; save.ride = `${id}:${save.sledTier[id]}`; writeSave();
+  marketPick = { k: id, t: 0 }; SFX.win(); buzz(80);
+  events.push({ type: 'sled', k: id, tier: save.sledTier[id] });
 }
 function launch() {
   const v = launchMax() * state.pull;
@@ -494,7 +524,8 @@ const scenes = {
   title: {
     update() {
       corner();
-      if (pressed('KeyC') || takeTap((x, y) => Math.abs(x - W / 2) < 150 && Math.abs(y - 880) < 55)) { openCats('title'); return; }
+      if (pressed('KeyC') || takeTap((x, y) => x > W / 2 - 310 && x < W / 2 - 10 && Math.abs(y - 880) < 55)) { openCats('title'); return; }
+      if (pressed('KeyS') || takeTap((x, y) => x > W / 2 + 10 && x < W / 2 + 310 && Math.abs(y - 880) < 55)) { openSleds('title'); return; }
       if (pressed('Enter') || pressed('Space') || ptr.taps.length) { ptr.taps.length = 0; reset(); scene = 'aim'; hit.delete('Space'); }
     },
     draw() {
@@ -506,7 +537,8 @@ const scenes = {
         drawFishIcon(W / 2 + 20 - sw / 2 - 40, 345, 1.4); text(s, W / 2 + 20, 345, 34, '#fff6d6', 'center', '#2a5d9a'); }
       CONTROLS.forEach((c, i) => text(c, W / 2, 470 + i * 52, 27, '#ffffff', 'center', 'rgba(20,50,90,0.8)'));
       text(`최고 ${fmt(save.best)} m · 생선 ${fmt(save.fish)}`, W / 2, 720, 32, '#fff6d6', 'center', '#2a5d9a');
-      catButton(W / 2 - 150, 825, 300, 110);
+      catButton(W / 2 - 310, 825, 300, 110);
+      sledButton(W / 2 + 10, 825, 300, 110);
       const pulse = 1 + 0.04 * Math.sin(clock.now() * 4);
       ctx.save(); ctx.translate(W / 2, H - 230); ctx.scale(pulse, pulse);
       slice9('btn-orange', -175, -58, 350, 116, 60);
@@ -675,8 +707,10 @@ const scenes = {
       };
       UPS.forEach((u, i) => { if (pressed('Digit' + (i + 1))) buy(u.id); });
       if (pressed('KeyC')) { openCats('results'); return; }
+      if (pressed('KeyS')) { openSleds('results'); return; }
       for (const b of buttons) if (takeTap((x, y) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h)) {
-        if (b.act === 'again') { again(); return; } if (b.act === 'cats') { openCats('results'); return; } buy(b.act); }
+        if (b.act === 'again') { again(); return; } if (b.act === 'cats') { openCats('results'); return; }
+        if (b.act === 'sleds') { openSleds('results'); return; } buy(b.act); }
       ptr.taps.length = 0; ptr.released = false;
       if (pressed('Enter') || pressed('Space')) again();
     },
@@ -707,13 +741,15 @@ const scenes = {
         text(`${i + 1}`, px + 44, y + 22, 20, '#9fb3cc');
       });
       const ay = py + 780;
-      slice9('btn-blue', px + 24, ay - 6, 400, 108, 60);
-      icon('again', px + 94, ay + 48, 64);
-      text('다시 쏘기', px + 254, ay + 50, 42, '#ffffff', 'center', '#1c5e9a');
-      buttons.push({ x: px + 24, y: ay, w: 400, h: 96, act: 'again' });
-      catButton(px + 444, ay - 6, pw - 468, 108, true);
-      buttons.push({ x: px + 444, y: ay, w: pw - 468, h: 96, act: 'cats' });
-      text('1·2·3: 강화 · C: 고양이 · Enter: 다시', W / 2, py + 935, 24, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
+      slice9('btn-blue', px + 24, ay - 6, 320, 108, 60);
+      icon('again', px + 80, ay + 48, 60);
+      text('다시 쏘기', px + 220, ay + 50, fitSize('다시 쏘기', 40, 190), '#ffffff', 'center', '#1c5e9a');
+      buttons.push({ x: px + 24, y: ay, w: 320, h: 96, act: 'again' });
+      catButton(px + 354, ay - 6, 116, 108, true);
+      buttons.push({ x: px + 354, y: ay, w: 116, h: 96, act: 'cats' });
+      sledButton(px + 480, ay - 6, 116, 108, true);
+      buttons.push({ x: px + 480, y: ay, w: 116, h: 96, act: 'sleds' });
+      text('1·2·3: 강화 · C: 고양이 · S: 썰매 · Enter: 다시', W / 2, py + 935, 24, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
       drawCorner();
     },
   },
@@ -965,6 +1001,155 @@ function catButton(x, y, w, h, small = false) {
   if (sk) { const s = `Lv${sk.lv} ${SKILL_NAME[sk.k](sk.lv, catBoost(save.cat))}`; text(s, x + 100, y + h / 2 + 24, fitSize(s, 22, w - 120), '#fff6d6', 'left', '#1c5e9a'); }
 }
 
+// ---- Special sleds: the fish market's shop, and the sleds screen ------------------------------
+const TINT = {};
+/** A copy of picture `im` recoloured toward `color` by `k` (hue and saturation; light and shade and
+ * transparency kept); null until it loads. */
+function tinted(key, im, color, k = 0.8) {
+  if (TINT[key]) return TINT[key];
+  if (!im || !(im.naturalWidth || im.width)) return null;
+  const c = document.createElement('canvas'); c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height;
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  g.globalCompositeOperation = 'color'; g.globalAlpha = k; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1; g.drawImage(im, 0, 0);
+  return (TINT[key] = c);
+}
+/** The sled from behind, centred at (x, y), `h` tall: kind `k`'s colour, the plain one for null, grey and faint when locked. */
+function drawSledImg(k, x, y, h, locked = false) {
+  const base = UI['sled-back'];
+  const im = locked ? tinted('lock', base, '#8a98aa', 0.85) : k ? tinted(k, base, SLED_BY[k].color) : (base.complete && base.naturalWidth ? base : null);
+  if (!im) return;
+  const w = h * (im.naturalWidth || im.width) / (im.naturalHeight || im.height);
+  ctx.save(); if (locked) ctx.globalAlpha = 0.5; ctx.drawImage(im, x - w / 2, y - h / 2, w, h); ctx.restore();
+}
+/** A button showing the riding sled: opens the sleds screen. */
+function sledButton(x, y, w, h, small = false) {
+  slice9('btn-blue', x, y, w, h, 60);
+  const r = rideNow();
+  drawSledImg(r && r.k, small ? x + w / 2 : x + 66, y + h / 2, h - 30);
+  if (small) return;
+  const n = r ? SLED_BY[r.k].name : '기본 썰매', room = w - 136;
+  text(n, x + 126, y + h / 2 - (r ? 18 : 0), fitSize(n, 30, room), '#ffffff', 'left', '#1c5e9a');
+  if (r) { const s = `${r.t}단계 · ${SLED_BY[r.k].note(r.t)}`; text(s, x + 126, y + h / 2 + 24, fitSize(s, 22, room), '#fff6d6', 'left', '#1c5e9a'); }
+}
+const SLED_TEX = {};
+/** The 3D sled layer `file` in kind `k`'s colour (the plain picture until it has loaded). */
+function sledTex(file, k) {
+  const key = file + k; if (SLED_TEX[key]) return SLED_TEX[key];
+  const c = tinted(key, art(file).image, SLED_BY[k].color); if (!c) return art(file);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return (SLED_TEX[key] = t);
+}
+const inR = (r, x, y) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h;
+// The shop at the fish market: three kinds, one card each; the chosen kind goes up a tier, free.
+const MK_CARD = (i) => ({ x: 70, y: 380 + i * 215, w: 580, h: 195 });
+scenes.market = {
+  update(dt) {
+    corner(); if (scene !== 'market') return;
+    if (marketPick) {
+      marketPick.t += dt;
+      if (marketPick.t > 1.8 || (marketPick.t > 0.4 && (ptr.taps.length || pressed('Enter') || pressed('Space')))) { ptr.taps.length = 0; scene = 'results'; return; }
+      ptr.taps.length = 0; return;
+    }
+    SLED_KINDS.forEach((k, i) => { if (pressed('Digit' + (i + 1))) raiseSled(k.id); });
+    for (const [x, y] of ptr.taps) SLED_KINDS.forEach((k, i) => { if (inR(MK_CARD(i), x, y)) raiseSled(k.id); });
+    ptr.taps.length = 0; ptr.released = false;
+  },
+  draw() {
+    render3d();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(12,34,70,0.45)'; ctx.fillRect(0, 0, W, H);
+    slice9('panel', 36, 170, W - 72, 1010, 110);
+    icon('market', 140, 270, 96);
+    text('특수 상점', 205, 245, 52, '#e07a10', 'left');
+    text('하나 골라 1단계 UP · 무료', 205, 305, fitSize('하나 골라 1단계 UP · 무료', 28, 430), '#2f9a55', 'left');
+    SLED_KINDS.forEach((k, i) => {
+      const r = MK_CARD(i), t = save.sledTier[k.id], max = t >= tune.specialTiers, picked = marketPick && marketPick.k === k.id;
+      ctx.fillStyle = max ? '#c9d6e6' : picked ? '#fff3dc' : '#eef5ff'; rrect(r.x, r.y, r.w, r.h, 26); ctx.fill();
+      if (picked) { ctx.lineWidth = 8; ctx.strokeStyle = '#ff8a1a'; rrect(r.x, r.y, r.w, r.h, 26); ctx.stroke(); }
+      drawSledImg(k.id, r.x + 100, r.y + r.h / 2, 160, max);
+      text(k.name, r.x + 200, r.y + 46, fitSize(k.name, 34, 360), '#1d3d6b', 'left');
+      const st = '★'.repeat(t) + '☆'.repeat(tune.specialTiers - t);
+      text(st, r.x + 200, r.y + 96, fitSize(st, 30, 360), k.color, 'left');
+      if (max) text('최대', r.x + 200, r.y + 148, 30, '#7f8fa8', 'left');
+      else { const s = `${t + 1}단계 · ${k.note(t + 1)}`; text(s, r.x + 200, r.y + 148, fitSize(s, 28, 360), '#2f9a55', 'left'); }
+      text(`${i + 1}`, r.x + 22, r.y + 26, 20, '#9fb3cc');
+    });
+    text('1·2·3: 고르기', W / 2, 1110, 24, '#5a7aa6', 'center', null, 'normal');
+    if (marketPick && marketPick.t < 1.8) {
+      const k = SLED_BY[marketPick.k], s = 1 + 0.25 * Math.max(0, 1 - marketPick.t * 5), a = Math.min(1, (1.8 - marketPick.t) * 3);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, 660); ctx.scale(s, s);
+      slice9('panel', -240, -190, 480, 380, 80);
+      ctx.restore(); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, 660); ctx.scale(s, s);
+      drawSledImg(k.id, 0, -60, 190);
+      text(k.name, 0, 70, 42, '#1d3d6b');
+      text(`${save.sledTier[k.id]}단계 · 탑승`, 0, 128, 32, '#e07a10');
+      ctx.restore();
+    }
+    drawCorner();
+  },
+};
+// The sleds screen: the basic sled, then a row per kind with a card per tier. Opened tiers can be ridden.
+let sledsFrom = 'title';
+function openSleds(from) { sledsFrom = from; ptr.taps.length = 0; scene = 'sleds'; }
+const SL_BASE = { x: 30, y: 175, w: 660, h: 135 };
+const SL_CARD = (i, j) => { const n = tune.specialTiers, w = (660 - (n - 1) * 10) / n; return { x: 30 + j * (w + 10), y: 375 + i * 240, w, h: 180 }; };
+/** Ride kind `k` at tier `t` if it is open; null is the basic sled. */
+function pickSled(k, t) {
+  if (k && t > save.sledTier[k]) { tone(140, 0.12, 'square', 0.12); return; }
+  save.ride = k ? `${k}:${t}` : ''; writeSave(); tone(520, 0.08, 'triangle', 0.1);
+}
+scenes.sleds = {
+  update() {
+    if (takeTap((x, y) => x > W - 96 && y < 96)) { openOptions(); return; }
+    if (pressed('Digit0')) pickSled(null);
+    if (pressed('Escape') || pressed('Backspace')) { scene = sledsFrom; return; }
+    if (pressed('Enter') || pressed('Space')) { again(); return; }
+    for (const [x, y] of ptr.taps) {
+      if (inR(SL_BASE, x, y)) pickSled(null);
+      SLED_KINDS.forEach((k, i) => { for (let j = 0; j < tune.specialTiers; j++) if (inR(SL_CARD(i, j), x, y)) pickSled(k.id, j + 1); });
+      if (y > 1100 && y < 1220 && x > 40 && x < 260) { ptr.taps.length = 0; scene = sledsFrom; return; }
+      if (y > 1100 && y < 1220 && x > 290 && x < 680) { ptr.taps.length = 0; again(); return; }
+    }
+    ptr.taps.length = 0; ptr.released = false;
+  },
+  draw() {
+    render3d();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(12,34,70,0.6)'; ctx.fillRect(0, 0, W, H);
+    icon('sled', 70, 110, 76); text('썰매', 120, 110, 56, '#ffffff', 'left', '#2a5d9a');
+    const r0 = rideNow();
+    // The basic sled.
+    let r = SL_BASE, on = !r0;
+    ctx.fillStyle = on ? '#fff3dc' : '#eef5ff'; rrect(r.x, r.y, r.w, r.h, 22); ctx.fill();
+    if (on) { ctx.lineWidth = 7; ctx.strokeStyle = '#ff8a1a'; rrect(r.x, r.y, r.w, r.h, 22); ctx.stroke(); }
+    drawSledImg(null, r.x + 90, r.y + r.h / 2, 115);
+    text('기본 썰매', r.x + 180, r.y + 50, 34, '#1d3d6b', 'left');
+    text(on ? '탑승' : '효과 없음', r.x + 180, r.y + 95, 24, on ? '#e07a10' : '#9fb3cc', 'left');
+    // A row per kind.
+    SLED_KINDS.forEach((k, i) => {
+      const t = save.sledTier[k.id], head = SL_CARD(i, 0).y - 28;
+      text(k.name, 40, head, 30, '#ffffff', 'left', k.color);
+      const s = t ? `${t}단계 · ${k.note(t)}` : '';
+      if (s) text(s, W - 40, head, fitSize(s, 24, 360), '#fff6d6', 'right', '#2a5d9a');
+      for (let j = 0; j < tune.specialTiers; j++) {
+        const c = SL_CARD(i, j), open = j < t, ride = r0 && r0.k === k.id && r0.t === j + 1, cx = c.x + c.w / 2;
+        ctx.fillStyle = ride ? '#fff3dc' : open ? '#eef5ff' : '#9fb0c4'; rrect(c.x, c.y, c.w, c.h, 18); ctx.fill();
+        if (ride) { ctx.lineWidth = 6; ctx.strokeStyle = '#ff8a1a'; rrect(c.x, c.y, c.w, c.h, 18); ctx.stroke(); }
+        drawSledImg(k.id, cx, c.y + 70, Math.min(110, c.w * 0.95), !open);
+        if (!open) icon('market', cx, c.y + 70, 44);
+        const lab = `${j + 1}단계`;
+        text(lab, cx, c.y + 142, fitSize(lab, 24, c.w - 12), open ? '#1d3d6b' : '#e9eef5');
+        if (ride) text('탑승', cx, c.y + 166, 18, '#e07a10');
+      }
+    });
+    slice9('btn-blue', 40, 1100, 220, 116, 60); text('뒤로', 150, 1160, 40, '#ffffff', 'center', '#1c5e9a');
+    slice9('btn-orange', 290, 1100, 390, 116, 60); text('출발', 485, 1160, 46, '#ffffff', 'center', '#b2470a');
+    text('생선 시장 도착: 1단계 UP · Enter: 출발 · Esc: 뒤로', W / 2, 1250, 22, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
+    drawCorner();
+  },
+};
+
 // ---- Drawing: the 3D view and the HUD -------------------------------------------------------
 function placeWorld() {
   // The world is drawn stretched along the slope so speed looks faster; state.vd is the drawn distance,
@@ -988,6 +1173,9 @@ function placeWorld() {
   let back = 0;
   if (scene === 'aim' || scene === 'title') back = state.pull * tune.pullBack;
   sled.position.set(state.x, state.h, z + back);
+  // A special sled wears its kind's colour.
+  const rk = (rideNow() || {}).k;
+  for (const m of sled.userData.layers) m.material.map = rk ? sledTex(m.userData.file, rk) : art(m.userData.file);
   sled.rotation.y = scene === 'aim' ? state.aim : -state.vx * 0.03;
   sled.rotation.x = state.air ? clamp(state.vy * 0.03, -0.35, 0.35) : 0;
   const cat = sled.userData.cat;
@@ -1044,7 +1232,7 @@ function render3d() { placeWorld(); renderer.render(scene3, camera); }
 const UI = {};
 ['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/ui-${n}.png`; });
 const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/cat7f-${c.id}.png`; }); // cats facing us: the cats screen and buttons
-['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/${n}.png`; });
+['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel', 'sled-back'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/${n}.png`; });
 function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) ctx.drawImage(im, x - size / 2, y - size / 2, size, size); }
 function slice9(name, x, y, w, h, edge) { // stretch a button or panel picture without stretching its corners
   const im = UI[name]; if (!(im.complete && im.naturalWidth)) return;

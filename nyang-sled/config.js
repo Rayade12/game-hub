@@ -80,6 +80,10 @@ window.CONFIG = {
   upSled: { value: 0.06, min: 0, max: 0.09, step: 0.005 },   // friction −this per 썰매 level
   upBoost: { value: 0.15, min: 0, max: 0.5, step: 0.01 },    // boost +this per 부스터 level
 
+  // ---- 특수 썰매 (생선 시장 도착) ----
+  specialTiers: { value: 5, min: 1, max: 10, step: 1 },     // tiers per special sled kind (새총·썰매날·부스터)
+  specialStep: { value: 0.2, min: 0, max: 1, step: 0.05 },  // per tier of the riding special sled: launch ×(1+this·t), friction ÷(1+this·t), boost ×(1+this·t)
+
   // ---- 고양이·스킬 (생선) ----
   catDupWeight: { value: 0.667, min: 0, max: 1, step: 0.01 }, // an owned cat's chance in the cat draw, against a new cat's
   catLvMax: { value: 5, min: 1, max: 20, step: 1 },          // highest ★ a cat reaches; a cat at it leaves the draw
