@@ -7,6 +7,10 @@ window.CONFIG = {
   seed: 1, // every gameplay random call reads rng(), seeded from this (or ?seed= in the address)
   volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
 
+  // ---- 보기 ----
+  viewScale: { value: 3, min: 1, max: 6, step: 0.25 },     // drawn metres per game metre along the slope: how fast the snow rushes by
+  backdropY: { value: 120, min: -100, max: 300, step: 5 },   // m: height of the far view's middle
+
   // ---- 발사 (새총) ----
   launchSpeed: { value: 30, min: 10, max: 80, step: 1 },     // m/s at a full pull, before upgrades
   chargeRate: { value: 0.9, min: 0.2, max: 3, step: 0.05 },  // pull per second while Space is held (keyboard)
