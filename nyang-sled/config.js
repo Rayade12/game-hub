@@ -14,6 +14,7 @@ window.CONFIG = {
   slowViewBlend: { value: 20, min: 1, max: 60, step: 1 },    // km/h above slowViewKmh over which it fades back to 1
   padWide: { value: 1.33, min: 0.5, max: 3, step: 0.1 },       // how many times wider boost pads and ramps are drawn and hit
   padLong: { value: 0.67, min: 0.3, max: 2, step: 0.05 },   // how many times longer boost pads and ramps are drawn
+  signOpacity: { value: 0.55, min: 0.1, max: 1, step: 0.05 }, // how solid the sign over boost pads and ramps is (obstacles show through)
   signHeight: { value: 3.2, min: 0.5, max: 5, step: 0.1 },   // m: the sign floating over boost pads and ramps
   leanPose: { value: 0.25, min: 0, max: 1, step: 0.05 },    // share of full steering speed at which the cat turns its head left or right
   sledWidth: { value: 1.7, min: 0.8, max: 3, step: 0.05 },   // m: the sled picture's width
@@ -64,6 +65,9 @@ window.CONFIG = {
 
   // ---- 부딪힘 ----
   snowmanKeep: { value: 0.62, min: 0, max: 1, step: 0.02 },  // speed kept after hitting a snowman
+  glanceSave: { value: 0.5, min: 0, max: 1, step: 0.05 },   // at the very edge of an obstacle, this share of the speed loss is spared (head-on: none)
+  glanceBounce: { value: 6, min: 0, max: 20, step: 0.5 },   // m/s sideways push away from the obstacle, strongest when just grazing it
+  glanceTime: { value: 0.3, min: 0, max: 1.5, step: 0.05 }, // s the push holds before steering takes over again
   crashKeep: { value: 0.3, min: 0, max: 1, step: 0.02 },     // speed kept after hitting a rock or tree
   iceSteer: { value: 0.3, min: 0, max: 1, step: 0.05 },      // stick strength on ice
   iceLong: { value: 25, min: 2, max: 60, step: 1 },          // m of slope one ice road covers

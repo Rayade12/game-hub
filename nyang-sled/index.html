@@ -321,14 +321,10 @@ const figBoard = (k, s = 1) => board(FIG[k][0], FIG[k][1] * s, FIG[k][1] * s * F
 const makeSnowman = () => figBoard('snowman');
 const makeRock = () => figBoard('rock');
 const makePine = (s = 1) => figBoard('tree', s);
-// An ice road: the ice picture laid end to end, iceWide times wider. It is drawn iceLong game metres long
-// (stretched each frame by the view scale, like the gaps between things), so the long ice is felt.
-const ICE_TILE = 4.8, ICE_STEP = 1.9, ICE_N = 26, ICE_BASE = ICE_STEP * (ICE_N - 1) + ICE_TILE;
-const makeIce = () => {
-  const g = new THREE.Group();
-  for (let i = 0; i < ICE_N; i++) { const t = mat('ob-ice.png', 5.4 * tune.iceWide, ICE_TILE, 0.04 + i * 0.001); t.position.z = (i - (ICE_N - 1) / 2) * ICE_STEP; g.add(t); }
-  g.userData.ice = true; g.scale.z = ICE_TILE / ICE_BASE; return g; // (the figures page shows it one tile long)
-};
+// One big sheet of ice: the ice picture iceWide times wider, drawn iceLong game metres long (stretched each
+// frame by the view scale, like the gaps between things), so the long ice is felt.
+const ICE_BASE = 4.8;
+const makeIce = () => { const g = mat('ob-ice.png', 5.4 * tune.iceWide, ICE_BASE); g.userData.ice = true; return g; };
 // Boost pads and ramps stand out: bigger, never faded by the fog, a pulsing glow under them, and a sign
 // floating above (the boost icon over a pad, the ramp's own picture over a ramp).
 const glowTex = canvasTex(128, 128, (g, w, h) => {
@@ -347,7 +343,8 @@ function standOut(g, w, d, color, signFile, signH, signAspect) {
   g.userData.face.material.fog = false;
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.9, d * 1.7), new THREE.MeshBasicMaterial({ map: glowTex, color, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
   glow.rotation.x = -Math.PI / 2; glow.position.y = 0.03; g.add(glow);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(signH * signAspect, signH), new THREE.MeshBasicMaterial({ map: art(signFile), transparent: true, alphaTest: 0.08, fog: false }));
+  // The sign is see-through and never hides what stands behind it (an obstacle further down the slope).
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(signH * signAspect, signH), new THREE.MeshBasicMaterial({ map: art(signFile), transparent: true, opacity: tune.signOpacity, depthWrite: false, alphaTest: 0.02, fog: false }));
   // A column of light, seen from far down the slope.
   const beam = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w * 0.55, 2.2), 9), new THREE.MeshBasicMaterial({ map: beamTex, color, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
   beam.position.y = 4.5; g.add(beam);
@@ -480,7 +477,7 @@ function reset() {
   // state.gained: what this run gained, the high the ending shows.
   state = { t: 0, score: 0, gained: '', s: 0, x: 0, v: 0, vx: 0, h: 0, vy: 0, air: false, pull: 0, aim: 0, charging: false,
     steer: 0, vd: 0, nextPad: tune.firstPad, ents: [], spawnedTo: tune.firstChunk, fish: 0, fishF: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
-    newBest: false, launched: false, maxV: 0, jumpKmh: 0 };
+    newBest: false, launched: false, maxV: 0, jumpKmh: 0, knock: 0 };
 }
 function runEnd(won) {
   state.won = won; state.score = Math.floor(state.s);
@@ -614,8 +611,9 @@ const scenes = {
       state.steer = st;
       const ice = state.onIce && !state.air;
       const target = st * tune.steerSpeed * (ice ? tune.iceSteer : 1) * (state.air ? 0.4 : 1);
-      if (state.tumble <= 0) state.vx += (target - state.vx) * Math.min(1, tune.steerResp * dt * (ice ? 0.35 : 1));
-      else state.vx *= 0.9;
+      if (state.tumble <= 0 && state.knock <= 0) state.vx += (target - state.vx) * Math.min(1, tune.steerResp * dt * (ice ? 0.35 : 1));
+      else state.vx *= state.tumble > 0 ? 0.9 : 0.96; // tumbling, or pushed off an obstacle it grazed
+      state.knock = Math.max(0, state.knock - dt);
       state.x += state.vx * dt;
       const edge = tune.trackHalf - 0.65;
       if (Math.abs(state.x) > edge) { state.x = Math.sign(state.x) * edge; state.vx = 0; state.v = Math.max(0, state.v - tune.edgeDrag * dt); }
@@ -653,12 +651,18 @@ const scenes = {
         } else if (e.kind === 'fish' || e.kind === 'gold') {
           e.done = true; e.fly = { t: 0, vx: 0, vy: 6, vz: -state.v * tune.viewScale, spin: 8 }; state.fishF += (e.kind === 'gold' ? 5 : 1) * fishGain(); state.fish = Math.floor(state.fishF + 1e-9);
           (e.kind === 'gold' ? SFX.gold : SFX.fish)(); events.push({ type: e.kind, s: Math.floor(e.s) });
-        } else if (e.kind === 'snowman') {
-          e.done = true; state.v *= tune.snowmanKeep; state.shake = 0.3; SFX.bump(); buzz(70);
-          e.fly = { t: 0, vx: Math.sign(e.x - state.x || 1) * 6, vy: 7, vz: -state.v * tune.viewScale * 0.8 - 4, spin: 5 }; events.push({ type: 'hit', kind: 'snowman', s: Math.floor(e.s) });
-        } else if (e.kind === 'rock' || e.kind === 'tree') {
-          e.done = true; state.v *= tune.crashKeep; state.vx = Math.sign(state.x - e.x || 1) * 5; state.tumble = 0.9; state.shake = 0.5; SFX.crash(); buzz([120, 60, 120]);
-          events.push({ type: 'hit', kind: e.kind, s: Math.floor(e.s) });
+        } else if (e.kind === 'snowman' || e.kind === 'rock' || e.kind === 'tree') {
+          // q: 0 head-on, 1 just grazing the edge. A graze loses less speed and pushes the sled off to the other side.
+          const q = clamp(Math.abs(state.x - e.x) / (k.r + 0.55), 0, 1), side = Math.sign(state.x - e.x) || 1;
+          const keep = (base) => base + (1 - base) * tune.glanceSave * q;
+          state.knock = tune.glanceTime * q;
+          if (e.kind === 'snowman') {
+          e.done = true; state.v *= keep(tune.snowmanKeep); state.vx = side * tune.glanceBounce * q; state.shake = 0.3; SFX.bump(); buzz(70);
+          e.fly = { t: 0, vx: Math.sign(e.x - state.x || 1) * 6, vy: 7, vz: -state.v * tune.viewScale * 0.8 - 4, spin: 5 }; events.push({ type: 'hit', kind: 'snowman', s: Math.floor(e.s), q: +q.toFixed(2) });
+          } else {
+          e.done = true; state.v *= keep(tune.crashKeep); state.vx = side * (5 + tune.glanceBounce * q); state.tumble = 0.9 * (1 - 0.5 * q); state.shake = 0.5; SFX.crash(); buzz([120, 60, 120]);
+          events.push({ type: 'hit', kind: e.kind, s: Math.floor(e.s), q: +q.toFixed(2) });
+          }
         }
       }
       // Things knocked into the air fly off, then are gone.
