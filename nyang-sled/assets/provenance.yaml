@@ -31,7 +31,7 @@
   tool: "made by the user in a web image tool on a green screen (art-src/launcher-sled.webp); keyed and cropped by tools/cut-art.py"
   date: 2026-12-19
   ships: true
-- path: "assets/cat-left.png, cat-straight.png, cat-right.png (art-src/cat-steer.webp, checkerboard cleared), ob-*.png, pad-*.png, fish*.png, market.png, backdrop.jpg, ui-*.png, btn-*.png, panel.png, cat-hold.png, cat-cheer.png, cat-tumble.png, cat-jump.png"
+- path: "assets/cat7-*.png (art-src/cats7.webp, white cleared), cat-left.png, cat-straight.png, cat-right.png (art-src/cat-steer.webp, checkerboard cleared), ob-*.png, pad-*.png, fish*.png, market.png, backdrop.jpg, ui-*.png, btn-*.png, panel.png, cat-hold.png, cat-cheer.png, cat-tumble.png, cat-jump.png"
   origin: you
   tool: "made by the user in a web image tool from Claude's prompts, green screen (art-src/obstacles.webp, pads-fish.webp, market.webp, background.webp, icons.webp, buttons.webp, cat-poses.webp); keyed and cropped by tools/cut-art.py"
   date: 2026-12-19
