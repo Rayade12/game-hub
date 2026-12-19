@@ -9,6 +9,10 @@ window.CONFIG = {
 
   // ---- 보기 ----
   viewScale: { value: 3, min: 1, max: 6, step: 0.25 },     // drawn metres per game metre along the slope: how fast the snow rushes by
+  slowViewBoost: { value: 2, min: 1, max: 4, step: 0.25 },  // at low speed the snow rushes by this many times faster still
+  slowViewKmh: { value: 40, min: 0, max: 120, step: 5 },     // km/h at and below which the full slowViewBoost applies
+  slowViewBlend: { value: 20, min: 1, max: 60, step: 1 },    // km/h above slowViewKmh over which it fades back to 1
+  signHeight: { value: 3.2, min: 0.5, max: 5, step: 0.1 },   // m: the sign floating over boost pads and ramps
   backdropY: { value: 120, min: -100, max: 300, step: 5 },   // m: height of the far view's middle
 
   // ---- 발사 (새총) ----

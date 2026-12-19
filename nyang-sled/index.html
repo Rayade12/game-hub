@@ -231,8 +231,34 @@ const makeSnowman = () => figBoard('snowman');
 const makeRock = () => figBoard('rock');
 const makePine = (s = 1) => figBoard('tree', s);
 const makeIce = () => mat('ob-ice.png', 5.4, 4.8);
-const makeBoost = () => mat('pad-boost.png', 2.8, 3.8, 0.06);
-const makeRamp = () => { const g = mat('pad-ramp.png', 3.4, 4.2, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16; return g; };
+// Boost pads and ramps stand out: bigger, never faded by the fog, a pulsing glow under them, and a sign
+// floating above (the boost icon over a pad, the ramp's own picture over a ramp).
+const glowTex = canvasTex(128, 128, (g, w, h) => {
+  const r = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.45, 'rgba(255,255,255,0.55)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, w, h);
+});
+const beamTex = canvasTex(32, 128, (g, w, h) => {
+  const lr = g.createLinearGradient(0, 0, w, 0); lr.addColorStop(0, 'rgba(255,255,255,0)'); lr.addColorStop(0.5, 'rgba(255,255,255,1)'); lr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = lr; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-in';
+  const tb = g.createLinearGradient(0, 0, 0, h); tb.addColorStop(0, 'rgba(0,0,0,0)'); tb.addColorStop(1, 'rgba(0,0,0,0.85)');
+  g.fillStyle = tb; g.fillRect(0, 0, w, h);
+});
+function standOut(g, w, d, color, signFile, signH, signAspect) {
+  g.userData.face.material.fog = false;
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.9, d * 1.7), new THREE.MeshBasicMaterial({ map: glowTex, color, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+  glow.rotation.x = -Math.PI / 2; glow.position.y = 0.03; g.add(glow);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(signH * signAspect, signH), new THREE.MeshBasicMaterial({ map: art(signFile), transparent: true, alphaTest: 0.08, fog: false }));
+  // A column of light, seen from far down the slope.
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.55, 9), new THREE.MeshBasicMaterial({ map: beamTex, color, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+  beam.position.y = 4.5; g.add(beam);
+  g.add(sign); g.userData.glow = glow; g.userData.sign = sign; g.userData.beam = beam; g.userData.signY = tune.signHeight;
+  return g;
+}
+const makeBoost = () => standOut(mat('pad-boost.png', 3.6, 4.8, 0.06), 3.6, 4.8, 0xff8a1a, 'ui-boost.png', 2.4, 1);
+const makeRamp = () => { const g = mat('pad-ramp.png', 4.0, 5.0, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
+  return standOut(g, 4.0, 5.0, 0x5fc8ff, 'pad-ramp.png', 2.2, 317 / 211); };
 const makeFish = (gold = false) => { const g = figBoard(gold ? 'gold' : 'fish'); g.userData.face.position.y = 0; return g; };
 // The cat on the sled, seen from behind, on a board that faces the camera: the user's poses
 // (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title. [picture, width / height, height m]
@@ -303,10 +329,15 @@ let sprayNext = 0;
 const MAKERS = { snowman: makeSnowman, rock: makeRock, tree: () => makePine(0.95), ice: makeIce, boost: makeBoost, ramp: makeRamp, fish: () => makeFish(false), gold: () => makeFish(true) };
 const KIND = { // r: how wide it is (m), len: how long along the slope, h: how tall to clear it in the air
   snowman: { r: 0.8, len: 1.4, h: 2.6 }, rock: { r: 1.4, len: 2.0, h: 1.4 }, tree: { r: 1.1, len: 1.8, h: 3.6 },
-  ice: { r: 2.6, len: 1.6, h: 0 }, boost: { r: 1.3, len: 1.3, h: 0 }, ramp: { r: 1.6, len: 1.4, h: 0 }, fish: { r: 0.7, len: 1.2, h: 1.8 }, gold: { r: 0.9, len: 1.4, h: 2.0 },
+  ice: { r: 2.6, len: 1.6, h: 0 }, boost: { r: 1.7, len: 1.6, h: 0 }, ramp: { r: 1.9, len: 1.7, h: 0 }, fish: { r: 0.7, len: 1.2, h: 1.8 }, gold: { r: 0.9, len: 1.4, h: 2.0 },
 };
+/** Drawn metres per game metre: viewScale, and up to slowViewBoost times more below slowViewKmh. */
+function viewK() {
+  const kmh = state.v * 3.6, slow = clamp((tune.slowViewKmh + tune.slowViewBlend - kmh) / tune.slowViewBlend, 0, 1);
+  return tune.viewScale * (1 + (tune.slowViewBoost - 1) * slow);
+}
 function addEnt(kind, s, x) {
-  const mesh = MAKERS[kind](); mesh.position.set(x, kind === 'fish' || kind === 'gold' ? 0.9 : 0, -s * tune.viewScale); scene3.add(mesh);
+  const mesh = MAKERS[kind](); mesh.position.set(x, kind === 'fish' || kind === 'gold' ? 0.9 : 0, -state.vd - (s - state.s) * viewK()); scene3.add(mesh);
   state.ents.push({ kind, s, x, mesh, done: false, fly: null });
 }
 function spawnChunk(cs) {
@@ -338,7 +369,7 @@ function reset() {
   if (state) for (const e of state.ents) scene3.remove(e.mesh);
   // state.gained: what this run gained, the high the ending shows.
   state = { t: 0, score: 0, gained: '', s: 0, x: 0, v: 0, vx: 0, h: 0, vy: 0, air: false, pull: 0, aim: 0, charging: false,
-    steer: 0, ents: [], spawnedTo: tune.firstChunk, fish: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
+    steer: 0, vd: 0, ents: [], spawnedTo: tune.firstChunk, fish: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
     newBest: false, launched: false, maxV: 0 };
 }
 function runEnd(won) {
@@ -465,7 +496,7 @@ const scenes = {
         let f = frictionNow() * (ice ? tune.iceFriction : 1) * (state.v < tune.slowSpeed ? tune.slowFrictionMul : 1);
         state.v = Math.max(0, state.v - (f + tune.drag * state.v * state.v) * dt);
       }
-      const prev = state.s; state.s += state.v * dt;
+      const prev = state.s; state.s += state.v * dt; state.vd += state.v * viewK() * dt;
       state.maxV = Math.max(state.maxV, state.v);
       state.tumble = Math.max(0, state.tumble - dt); state.shake = Math.max(0, state.shake - dt); state.boostT = Math.max(0, state.boostT - dt);
       // The course ahead, and what the sled runs into.
@@ -508,7 +539,7 @@ const scenes = {
       if (!state.air && state.v > 6) for (let n = 0; n < (state.v > 25 ? 3 : 1); n++) {
         const p = spray[sprayNext]; sprayNext = (sprayNext + 1) % SPRAY_N;
         const side = (n % 2 ? 1 : -1) * 0.55;
-        Object.assign(p, { life: 0.5, x: state.x + side, y: 0.2, z: -state.s * tune.viewScale + 1.1, vx: side * 3 + (rng() - 0.5) * 2, vy: 2 + rng() * 3, vz: 2 + rng() * 3 });
+        Object.assign(p, { life: 0.5, x: state.x + side, y: 0.2, z: -state.vd + 1.1, vx: side * 3 + (rng() - 0.5) * 2, vy: 2 + rng() * 3, vz: 2 + rng() * 3 });
       }
       for (const p of spray) if (p.life > 0) { p.life -= dt; p.vy -= 9 * dt; p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt; }
       // The end of the run.
@@ -593,7 +624,9 @@ function again() { reset(); scene = 'aim'; hit.delete('Space'); hit.delete('Ente
 
 // ---- Drawing: the 3D view and the HUD -------------------------------------------------------
 function placeWorld() {
-  const s = state.s * tune.viewScale, z = -s; // the world is drawn stretched along the slope, so speed looks faster
+  // The world is drawn stretched along the slope so speed looks faster; state.vd is the drawn distance,
+  // and things ahead sit (game distance × the scale of the moment) in front of the sled.
+  const k = viewK(), s = state.vd, z = -s;
   // Ground, track and banks ride with the sled; their pattern stays on the slope.
   ground.position.set(0, 0, z - 200); groundTex.offset.y = (s + 200) / 5;
   track.scale.x = tune.trackHalf * 2; track.position.set(0, 0.02, z - 200); trackTex.offset.y = (s + 200) / 5;
@@ -607,7 +640,7 @@ function placeWorld() {
   });
   const pb = Math.floor((s - 10) / 15);
   posts.forEach((p, i) => { const k = pb + (i >> 1); p.position.set((i % 2 ? 1 : -1) * (tune.trackHalf + 0.35), 0, -k * 15); });
-  market.position.set(0, 0, -tune.goal * tune.viewScale);
+  market.position.set(0, 0, z - (tune.goal - state.s) * k);
   // The sled, the cat, and the slingshot.
   let back = 0;
   if (scene === 'aim' || scene === 'title') back = state.pull * tune.pullBack;
@@ -630,7 +663,14 @@ function placeWorld() {
   }
   // Boost pads glow; fish turn.
   for (const e of state.ents) {
+    if (!e.fly) e.mesh.position.z = z - (e.s - state.s) * k; // ahead of the sled by the drawn scale of the moment
     if ((e.kind === 'fish' || e.kind === 'gold') && !e.fly) { e.mesh.scale.x = Math.cos(state.t * 3 + e.s); e.mesh.position.y = 0.9 + Math.sin(state.t * 4 + e.s) * 0.15; }
+    const u = e.mesh.userData;
+    if (u.sign) { // pads: the glow pulses, the sign bobs; both go once the pad is used
+      const pulse = 0.5 + 0.5 * Math.sin(state.t * 8 + e.s);
+      u.glow.material.opacity = e.done ? 0 : 0.55 + 0.45 * pulse; u.glow.scale.setScalar(0.9 + 0.15 * pulse);
+      u.sign.visible = u.beam.visible = !e.done; u.beam.material.opacity = 0.5 + 0.4 * pulse; u.sign.position.y = u.signY + Math.sin(state.t * 4 + e.s) * 0.3;
+    }
   }
   // Camera: behind and above, leaning into turns; it shakes on a hit.
   const sh = state.shake > 0 ? state.shake * 0.6 : 0, wob = (n) => Math.sin(state.t * 60 + n) * sh;
