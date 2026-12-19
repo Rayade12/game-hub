@@ -111,9 +111,11 @@ const DOLL_CELL = [200, 240];
 const DOLL_ART = { rabbit: [0, 62], bear: [1, 92], sheep: [2, 60], sock: [3, 62], mini: [3, 40], frog: [4, 52], duck: [5, 64], spider: [6, 50], boss: [7, 160] };
 const GEAR = new Image(); GEAR.src = 'assets/gear.webp';
 const gearReady = () => GEAR.complete && GEAR.naturalWidth > 0;
+let gearFailed = false; GEAR.onerror = () => { gearFailed = true; }; // only then do the older cat pictures stand in
 const GEAR_CELL = [180, 276], GEAR_FEET = [90, 274], GEAR_PIVOT = [100, 184];
 const GEAR_ROW = { helmet: 1, vest: 2, belt: 3, pants: 4, boots: 5, cape: 9 }, GUN_ROW = { mg: 6, water: 7, shot: 8 };
 const CAPE_FRONT_ROW = 10, BELT_BACK_ROW = 11; // gear.webp rows from nyang-squad-build-gear.py
+const CAT_BACK_ROW = 12, CAPE_BACK_ROW = 13;   // the cats and capes from behind (the cat in play, walking up the bridge)
 const CAPE_ICON = [16, 137, 164, 138]; // where the cape sits in its cell, for the item icon
 const GEAR_ORDER = ['pants', 'boots', 'vest', 'belt', 'helmet']; // back to front
 
@@ -958,25 +960,32 @@ function drawCat(x, y, o = {}) {
   }
   ctx.save(); ctx.scale(face, 1); ctx.translate(0, -bob);
   if (o.flash > 0) ctx.globalAlpha = 0.55;
+  if (!gearReady() && !gearFailed) { ctx.restore(); ctx.restore(); return; } // nothing until the picture is in: no older cat flashing first
   if (gearReady()) { // the base cat, then each worn piece, then the gun in its paws
     const [cw, ch] = GEAR_CELL, k = tune.catSize, ox = -GEAR_FEET[0] * k, oy = -GEAR_FEET[1] * k + 2;
     const cell = (col, row) => ctx.drawImage(GEAR, col * cw, row * ch, cw, ch, ox, oy, cw * k, ch * k);
+    const gunCell = (dx = 0, dy = 0) => { // the gun turned to the aim, around the chest point (moved by dx, dy)
+      const it = eq.weapon, col = it && it.gun === o.gun ? (it.set ? 4 : it.rarity) : 0;
+      let a = o.ang ?? -Math.PI / 2; a = face < 0 ? Math.PI - a : a; a = Math.atan2(Math.sin(a), Math.cos(a));
+      a = clamp(a, -tune.gunTilt, tune.gunTilt * 0.5);
+      const px = ox + GEAR_PIVOT[0] * k + dx * k, py = oy + GEAR_PIVOT[1] * k + dy * k;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.translate(-(o.recoil || 0), 0);
+      ctx.drawImage(GEAR, col * cw, GUN_ROW[o.gun] * ch, cw, ch, -GEAR_PIVOT[0] * k, -GEAR_PIVOT[1] * k, cw * k, ch * k);
+      if (o.muzzle > 0) { const mx = 66 * k, my = -22 * k; ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + 12, my - 6); ctx.lineTo(mx + 8, my); ctx.lineTo(mx + 12, my + 6); ctx.closePath(); ctx.fill(); }
+      ctx.restore();
+    };
+    if (o.back) { // seen from behind: the gun in front of the cat (only its muzzle shows), the cape over its back
+      if (o.gun && GUN_ROW[o.gun]) gunCell(tune.backGunX, tune.backGunY); // held off to the side so the barrel shows past the body
+      cell(F.spr, CAT_BACK_ROW);
+      if (eq.cape) cell(eq.cape.rarity, CAPE_BACK_ROW);
+      ctx.restore(); ctx.restore(); return;
+    }
     if (eq.cape) cell(eq.cape.rarity, GEAR_ROW.cape);
     if (eq.belt) cell(eq.belt.set ? 4 : eq.belt.rarity, BELT_BACK_ROW); // the belt ring's far side, behind the body
     cell(F.spr, 0);
     for (const s of GEAR_ORDER) if (eq[s]) cell(eq[s].set ? 4 : eq[s].rarity, GEAR_ROW[s]);
     if (eq.cape) cell(eq.cape.rarity, CAPE_FRONT_ROW); // collar and clasp over the body, under the gun
-    if (o.gun && GUN_ROW[o.gun]) {
-      const it = eq.weapon, col = it && it.gun === o.gun ? (it.set ? 4 : it.rarity) : 0;
-      // aim in the cat's own facing; the gun only tilts a little so the paws stay on it
-      let a = o.ang ?? -Math.PI / 2; a = face < 0 ? Math.PI - a : a; a = Math.atan2(Math.sin(a), Math.cos(a));
-      a = clamp(a, -tune.gunTilt, tune.gunTilt * 0.5);
-      const px = ox + GEAR_PIVOT[0] * k, py = oy + GEAR_PIVOT[1] * k;
-      ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.translate(-(o.recoil || 0), 0);
-      ctx.drawImage(GEAR, col * cw, GUN_ROW[o.gun] * ch, cw, ch, -GEAR_PIVOT[0] * k, -GEAR_PIVOT[1] * k, cw * k, ch * k);
-      if (o.muzzle > 0) { const mx = 66 * k, my = -22 * k; ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + 12, my - 6); ctx.lineTo(mx + 8, my); ctx.lineTo(mx + 12, my + 6); ctx.closePath(); ctx.fill(); }
-      ctx.restore();
-    }
+    if (o.gun && GUN_ROW[o.gun]) gunCell();
     ctx.restore(); ctx.restore(); return;
   }
   if (sprReady()) {
@@ -1490,7 +1499,9 @@ function drawPlay() {
   const list = [];
   for (const c of state.chests) if (c.y - camY > -60 && c.y - camY < H + 60) list.push({ y: c.y, f: () => drawChest(c, c.x, c.y - camY) });
   for (const e of state.enemies) if (e.y - camY > -160 && e.y - camY < H + 80) list.push({ y: e.y, f: () => drawDoll(e, e.x, e.y - camY) });
-  list.push({ y: P.y, f: () => drawCat(P.x, P.y - camY, { ...catLook(), equip: save.equip, face: P.face, bob: P.bob, gun: GUNS[P.gun], ang: P.ang, recoil: P.recoil, muzzle: P.muzzle, flash: P.inv > 0 && Math.sin(t * 40) > 0 ? 1 : 0 }) });
+  list.push({ y: P.y, f: () => drawCat(P.x, P.y - camY, { ...catLook(), equip: save.equip, face: P.face, bob: P.bob, gun: GUNS[P.gun], ang: P.ang,
+    back: Math.sin(P.ang) < tune.backViewAim, // from behind unless aiming down toward the screen
+    recoil: P.recoil, muzzle: P.muzzle, flash: P.inv > 0 && Math.sin(t * 40) > 0 ? 1 : 0 }) });
   list.sort((a, b) => a.y - b.y);
   // coins under figures
   for (const c of state.coins) { const y = c.y - camY; ctx.fillStyle = '#c9a959'; ctx.beginPath(); ctx.ellipse(c.x, y, 6, 6, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#e2c983'; ctx.beginPath(); ctx.arc(c.x - 1, y - 1, 2.6, 0, TAU); ctx.fill(); }

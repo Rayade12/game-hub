@@ -9,7 +9,10 @@ window.CONFIG = {
 
   // ---- 고양이 ----
   playerHp: { value: 100, min: 20, max: 400, step: 5 },          // 기본 최대 체력
-  playerSpeed: { value: 250, min: 100, max: 500, step: 10 },     // px/s
+  playerSpeed: { value: 225, min: 100, max: 500, step: 5 },      // px/s (250 → 225: 10% 느리게)
+  backViewAim: { value: 0.35, min: -1, max: 1.01, step: 0.05 },  // 출격 중 뒷모습: 조준 방향의 아래쪽 성분이 이 값보다 작으면 (1.01 = 항상 뒷모습)
+  backGunX: { value: 34, min: -80, max: 80, step: 1 },          // 뒷모습일 때 총을 옆으로 (장비 그림 칸 px)
+  backGunY: { value: -30, min: -80, max: 80, step: 1 },         // 뒷모습일 때 총을 위로 (−가 위)
   playerRadius: { value: 16, min: 8, max: 30, step: 1 },         // 피격 반경 px
   catSize: { value: 0.36, min: 0.2, max: 0.6, step: 0.01 },      // 장비 입은 고양이 그림 배율 (시트 px → 화면 px)
   gunTilt: { value: 0.5, min: 0, max: 1.2, step: 0.05 },         // 든 총이 겨누는 쪽으로 기우는 최대 각도 rad (아래로는 절반)
