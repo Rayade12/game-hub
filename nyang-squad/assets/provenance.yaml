@@ -17,7 +17,7 @@
   ships: true
 - path: assets/gear.webp
   origin: ai
-  tool: "made by the user in ChatGPT and other web image tools, transparent (references/nyang-squad-gear/*.webp, back view: 0-cats-back, 6-cape-back); fitted to one pose and packed by references/nyang-squad-build-gear.py"
+  tool: "made by the user in ChatGPT and other web image tools, transparent (references/nyang-squad-gear/*.webp, back view: 0-cats-back, 6-cape-back, 1-helmet-back, 4-pants-back, 5-boots-back); fitted to one pose and packed by references/nyang-squad-build-gear.py"
   model: "ChatGPT image generation (model not stated)"
   date: 2026-12-16
   ships: true

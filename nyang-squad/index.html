@@ -116,6 +116,7 @@ const GEAR_CELL = [180, 276], GEAR_FEET = [90, 274], GEAR_PIVOT = [100, 184];
 const GEAR_ROW = { helmet: 1, vest: 2, belt: 3, pants: 4, boots: 5, cape: 9 }, GUN_ROW = { mg: 6, water: 7, shot: 8 };
 const CAPE_FRONT_ROW = 10, BELT_BACK_ROW = 11; // gear.webp rows from nyang-squad-build-gear.py
 const CAT_BACK_ROW = 12, CAPE_BACK_ROW = 13;   // the cats and capes from behind (the cat in play, walking up the bridge)
+const BACK_ROW = { pants: 15, boots: 16, helmet: 14 }; // the other pieces from behind; the vest and belt sit under the cape there
 const CAPE_ICON = [16, 137, 164, 138]; // where the cape sits in its cell, for the item icon
 const GEAR_ORDER = ['pants', 'boots', 'vest', 'belt', 'helmet']; // back to front
 
@@ -977,7 +978,11 @@ function drawCat(x, y, o = {}) {
     if (o.back) { // seen from behind: the gun in front of the cat (only its muzzle shows), the cape over its back
       if (o.gun && GUN_ROW[o.gun]) gunCell(tune.backGunX, tune.backGunY); // held off to the side so the barrel shows past the body
       cell(F.spr, CAT_BACK_ROW);
+      const col = it => it.set ? 4 : it.rarity;
+      if (eq.pants) cell(col(eq.pants), BACK_ROW.pants);
+      if (eq.boots) cell(col(eq.boots), BACK_ROW.boots);
       if (eq.cape) cell(eq.cape.rarity, CAPE_BACK_ROW);
+      if (eq.helmet) cell(col(eq.helmet), BACK_ROW.helmet);
       ctx.restore(); ctx.restore(); return;
     }
     if (eq.cape) cell(eq.cape.rarity, GEAR_ROW.cape);
