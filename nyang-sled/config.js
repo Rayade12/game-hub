@@ -15,6 +15,7 @@ window.CONFIG = {
   padWide: { value: 1.33, min: 0.5, max: 3, step: 0.1 },       // how many times wider boost pads and ramps are drawn and hit
   padLong: { value: 0.67, min: 0.3, max: 2, step: 0.05 },   // how many times longer boost pads and ramps are drawn
   signHeight: { value: 3.2, min: 0.5, max: 5, step: 0.1 },   // m: the sign floating over boost pads and ramps
+  leanPose: { value: 0.25, min: 0, max: 1, step: 0.05 },    // share of full steering speed at which the cat leans left or right
   sledWidth: { value: 1.7, min: 0.8, max: 3, step: 0.05 },   // m: the sled picture's width
   catSeat: { value: 0.75, min: 0, max: 2, step: 0.05 },      // m: where the cat's bottom sits, behind the sled's backrest
   backdropY: { value: 120, min: -100, max: 300, step: 5 },   // m: height of the far view's middle
