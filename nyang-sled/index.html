@@ -321,7 +321,14 @@ const figBoard = (k, s = 1) => board(FIG[k][0], FIG[k][1] * s, FIG[k][1] * s * F
 const makeSnowman = () => figBoard('snowman');
 const makeRock = () => figBoard('rock');
 const makePine = (s = 1) => figBoard('tree', s);
-const makeIce = () => mat('ob-ice.png', 5.4, 4.8);
+// An ice road: the ice picture laid end to end, iceWide times wider. It is drawn iceLong game metres long
+// (stretched each frame by the view scale, like the gaps between things), so the long ice is felt.
+const ICE_TILE = 4.8, ICE_STEP = 1.9, ICE_N = 26, ICE_BASE = ICE_STEP * (ICE_N - 1) + ICE_TILE;
+const makeIce = () => {
+  const g = new THREE.Group();
+  for (let i = 0; i < ICE_N; i++) { const t = mat('ob-ice.png', 5.4 * tune.iceWide, ICE_TILE, 0.04 + i * 0.001); t.position.z = (i - (ICE_N - 1) / 2) * ICE_STEP; g.add(t); }
+  g.userData.ice = true; g.scale.z = ICE_TILE / ICE_BASE; return g; // (the figures page shows it one tile long)
+};
 // Boost pads and ramps stand out: bigger, never faded by the fog, a pulsing glow under them, and a sign
 // floating above (the boost icon over a pad, the ramp's own picture over a ramp).
 const glowTex = canvasTex(128, 128, (g, w, h) => {
@@ -360,6 +367,7 @@ const CAT_POSE = { stand: ['cat-back.png', 151 / 232, 1.5], hold: ['cat-hold.png
 // cat7r-, steering right shows cat7l- (the user asked for the head the other way round).
 const TURN = { left: 'r', right: 'l' };
 const catTex = art('cat-back.png'); art('sled-far.png'); art('sled-near.png');
+['power', 'sled', 'boost'].forEach(k => { art(`sled-far-${k}.png`); art(`sled-near-${k}.png`); }); // the special sleds' colours
 // Load every picture now, so nothing pops in blank the first time it appears.
 [...Object.values(FIG).map(f => f[0]), ...Object.values(CAT_POSE).map(p => p[0]), 'ob-ice.png', 'pad-boost.png', 'pad-ramp.png', 'market.png', ...CATS.flatMap(c => ['', 'l', 'r'].map(d => sledPic(c.id, d)))].forEach(art);
 // The sled: the user's picture of it from behind, on a board facing the camera. The cat sits just
@@ -629,8 +637,8 @@ const scenes = {
       for (const e of state.ents) {
         if (e.fly) continue;
         const k = KIND[e.kind];
-        const near = Math.abs(state.x - e.x) < (PAD_W[e.kind] ? PAD_W[e.kind] * tune.padWide / 2 * 0.95 : k.r) + 0.55;
-        if (e.kind === 'ice') { if (near && Math.abs(state.s - e.s) < k.len / 2) { if (!e.done) { e.done = true; SFX.ice(); } state.onIce = true; } continue; }
+        const near = Math.abs(state.x - e.x) < (PAD_W[e.kind] ? PAD_W[e.kind] * tune.padWide / 2 * 0.95 : e.kind === 'ice' ? k.r * tune.iceWide : k.r) + 0.55;
+        if (e.kind === 'ice') { if (near && Math.abs(state.s - e.s) < tune.iceLong / 2) { if (!e.done) { e.done = true; SFX.ice(); } state.onIce = true; } continue; }
         if (e.done || !near) continue;
         if (!(prev < e.s + k.len / 2 && state.s >= e.s - k.len / 2)) continue;
         if (state.h > k.h) continue; // flew over it
@@ -1006,24 +1014,13 @@ function catButton(x, y, w, h, small = false) {
 }
 
 // ---- Special sleds: the fish market's shop, and the sleds screen ------------------------------
-const TINT = {};
-/** A copy of picture `im` recoloured toward `color` by `k` (hue and saturation; light and shade and
- * transparency kept); null until it loads. */
-function tinted(key, im, color, k = 0.8) {
-  if (TINT[key]) return TINT[key];
-  if (!im || !(im.naturalWidth || im.width)) return null;
-  const c = document.createElement('canvas'); c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height;
-  const g = c.getContext('2d'); g.drawImage(im, 0, 0);
-  g.globalCompositeOperation = 'color'; g.globalAlpha = k; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
-  g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1; g.drawImage(im, 0, 0);
-  return (TINT[key] = c);
-}
+// The coloured sleds are pictures made ahead of time by tools/tint-sleds.py (sled-back-<kind>.png,
+// sled-far-<kind>.png, sled-near-<kind>.png): a phone browser drew an in-game canvas tint as an orange square.
 /** The sled from behind, centred at (x, y), `h` tall: kind `k`'s colour, the plain one for null, grey and faint when locked. */
 function drawSledImg(k, x, y, h, locked = false) {
-  const base = UI['sled-back'];
-  const im = locked ? tinted('lock', base, '#8a98aa', 0.85) : k ? tinted(k, base, SLED_BY[k].color) : (base.complete && base.naturalWidth ? base : null);
-  if (!im) return;
-  const w = h * (im.naturalWidth || im.width) / (im.naturalHeight || im.height);
+  const im = UI[locked ? 'sled-back-lock' : k ? `sled-back-${k}` : 'sled-back'];
+  if (!(im && im.complete && im.naturalWidth)) return;
+  const w = h * im.naturalWidth / im.naturalHeight;
   ctx.save(); if (locked) ctx.globalAlpha = 0.5; ctx.drawImage(im, x - w / 2, y - h / 2, w, h); ctx.restore();
 }
 /** A button showing the riding sled: opens the sleds screen. */
@@ -1036,14 +1033,8 @@ function sledButton(x, y, w, h, small = false) {
   text(n, x + 126, y + h / 2 - (r ? 18 : 0), fitSize(n, 30, room), '#ffffff', 'left', '#1c5e9a');
   if (r) { const s = `${r.t}단계 · ${SLED_BY[r.k].note(r.t)}`; text(s, x + 126, y + h / 2 + 24, fitSize(s, 22, room), '#fff6d6', 'left', '#1c5e9a'); }
 }
-const SLED_TEX = {};
-/** The 3D sled layer `file` in kind `k`'s colour (the plain picture until it has loaded). */
-function sledTex(file, k) {
-  const key = file + k; if (SLED_TEX[key]) return SLED_TEX[key];
-  const c = tinted(key, art(file).image, SLED_BY[k].color); if (!c) return art(file);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return (SLED_TEX[key] = t);
-}
+/** The 3D sled layer `file` in kind `k`'s colour. */
+const sledTex = (file, k) => art(file.replace('.png', `-${k}.png`));
 const inR = (r, x, y) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h;
 // The shop at the fish market: three kinds, one card each; the chosen kind goes up a tier, free.
 const MK_CARD = (i) => ({ x: 70, y: 380 + i * 215, w: 580, h: 195 });
@@ -1204,6 +1195,7 @@ function placeWorld() {
   // Boost pads glow; fish turn.
   for (const e of state.ents) {
     if (!e.fly) e.mesh.position.z = z - (e.s - state.s) * k; // ahead of the sled by the drawn scale of the moment
+    if (e.mesh.userData.ice) e.mesh.scale.z = tune.iceLong * k / ICE_BASE;
     if ((e.kind === 'fish' || e.kind === 'gold') && !e.fly) { e.mesh.scale.x = Math.cos(state.t * 3 + e.s); e.mesh.position.y = 0.9 + Math.sin(state.t * 4 + e.s) * 0.15; }
     const u = e.mesh.userData;
     if (u.sign) { // pads: the glow pulses, the sign bobs; both go once the pad is used
@@ -1236,7 +1228,7 @@ function render3d() { placeWorld(); renderer.render(scene3, camera); }
 const UI = {};
 ['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/ui-${n}.png`; });
 const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/cat7f-${c.id}.png`; }); // cats facing us: the cats screen and buttons
-['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel', 'sled-back'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/${n}.png`; });
+['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel', 'sled-back', 'sled-back-power', 'sled-back-sled', 'sled-back-boost', 'sled-back-lock'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/${n}.png`; });
 function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) ctx.drawImage(im, x - size / 2, y - size / 2, size, size); }
 function slice9(name, x, y, w, h, edge) { // stretch a button or panel picture without stretching its corners
   const im = UI[name]; if (!(im.complete && im.naturalWidth)) return;
