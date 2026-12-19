@@ -32,7 +32,7 @@ const PIXEL = false;
 const FONT = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
 const TITLE = '냥썰매 대발사';
 const CONTROLS = ['아래로 끌기: 당기기 · 좌우: 방향 · 놓기: 발사', '미끄러질 때 좌우로 끌기: 조종',
-  'PC: Space 길게 눌렀다 떼기 · ←→/A·D', 'P: 멈춤 · M: 소리'];
+  'PC: Space 길게 눌렀다 떼기 · ←→/A·D', 'P: 멈춤 · R: 다시 · M: 소리'];
 const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
 const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
 const FRESH = params.get('fresh') === '1';      // start with no save, and keep none
@@ -257,9 +257,9 @@ function standOut(g, w, d, color, signFile, signH, signAspect) {
   return g;
 }
 const PAD_W = { boost: 3.6, ramp: 4.0 }; // m wide before padWide
-const makeBoost = () => standOut(mat('pad-boost.png', PAD_W.boost * tune.padWide, 4.8, 0.06), PAD_W.boost * tune.padWide, 4.8, 0xff8a1a, 'ui-boost.png', 2.4, 1);
-const makeRamp = () => { const g = mat('pad-ramp.png', PAD_W.ramp * tune.padWide, 5.0, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
-  return standOut(g, PAD_W.ramp * tune.padWide, 5.0, 0x5fc8ff, 'pad-ramp.png', 2.2, 317 / 211); };
+const makeBoost = () => standOut(mat('pad-boost.png', PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0.06), PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0xff8a1a, 'ui-boost.png', 2.4, 1);
+const makeRamp = () => { const g = mat('pad-ramp.png', PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
+  return standOut(g, PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0x5fc8ff, 'pad-ramp.png', 2.2, 317 / 211); };
 const makeFish = (gold = false) => { const g = figBoard(gold ? 'gold' : 'fish'); g.userData.face.position.y = 0; return g; };
 // The cat on the sled, seen from behind, on a board that faces the camera: the user's poses
 // (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title. [picture, width / height, height m]
@@ -354,8 +354,12 @@ function spawnChunk(cs) {
     addEnt(kind, cs + off(), take());
   }
   const padX = (kind) => { const lim = Math.max(0, tune.trackHalf - PAD_W[kind] * tune.padWide / 2 - 0.3); return clamp(take(), -lim, lim); }; // wide pads stay inside the banks
-  if (rng() < tune.boostChance && lanes.length) addEnt('boost', cs + off(), padX('boost'));
-  else if (cs > 150 && rng() < tune.rampChance && lanes.length) addEnt('ramp', cs + off(), padX('ramp'));
+  // Pads come at an even spacing (padGap ± padJitter), never in clumps; some are ramps once past rampFrom.
+  while (state.nextPad < cs + tune.chunkLen && lanes.length) {
+    const kind = state.nextPad > tune.rampFrom && rng() < tune.rampShare ? 'ramp' : 'boost';
+    addEnt(kind, state.nextPad, padX(kind));
+    state.nextPad += tune.padGap * (1 + (rng() * 2 - 1) * tune.padJitter);
+  }
   if (rng() < tune.fishChance && lanes.length) {
     const x0 = take(), x1 = clamp(x0 + (rng() - 0.5) * 6, -tune.trackHalf + 1, tune.trackHalf - 1), gold = rng() < tune.goldFishChance;
     for (let k = 0; k < 5; k++) addEnt(gold && k === 4 ? 'gold' : 'fish', cs - 9 + k * 4.5, lerp(x0, x1, k / 4));
@@ -364,12 +368,14 @@ function spawnChunk(cs) {
 
 // ---- Scenes -------------------------------------------------------------------------------
 let scene, state, buttons = [];
+let runCount = 0;
 function reset() {
-  seed = Number(params.get('seed')) || CONFIG.seed;
+  // A new course every run; ?seed= in the address fixes it (for checks and for replaying one course).
+  seed = Number(params.get('seed')) || ((Date.now() ^ Math.imul(++runCount, 0x9E3779B1)) >>> 0) || CONFIG.seed;
   if (state) for (const e of state.ents) scene3.remove(e.mesh);
   // state.gained: what this run gained, the high the ending shows.
   state = { t: 0, score: 0, gained: '', s: 0, x: 0, v: 0, vx: 0, h: 0, vy: 0, air: false, pull: 0, aim: 0, charging: false,
-    steer: 0, vd: 0, ents: [], spawnedTo: tune.firstChunk, fish: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
+    steer: 0, vd: 0, nextPad: tune.firstPad, ents: [], spawnedTo: tune.firstChunk, fish: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
     newBest: false, launched: false, maxV: 0 };
 }
 function runEnd(won) {
@@ -393,9 +399,16 @@ function takeTap(test) { // a tap inside a rect this step, consumed
   for (let i = 0; i < ptr.taps.length; i++) { const [x, y] = ptr.taps[i]; if (test(x, y)) { ptr.taps.splice(i, 1); return true; } }
   return false;
 }
-function corner() { // mute and pause buttons, top right
+function corner() { // mute, pause and start over, top right
   if (takeTap((x, y) => x > W - 96 && y < 96)) setMuted(!muted);
   if (scene === 'play' && takeTap((x, y) => x > W - 190 && x < W - 96 && y < 96)) scene = 'pause';
+  if ((scene === 'play' || scene === 'aim') && (pressed('KeyR') || takeTap((x, y) => x > W - 276 && x < W - 190 && y < 96))) restart();
+}
+/** Start over from the slingshot on a new course; the fish picked up so far are kept. */
+function restart() {
+  if (state.fish) { save.fish += state.fish; writeSave(); }
+  events.push({ type: 'restart', s: Math.floor(state.s) });
+  ptr.taps.length = 0; again();
 }
 const scenes = {
   figures: {
@@ -563,6 +576,7 @@ const scenes = {
   pause: {
     update() {
       if (takeTap((x, y) => x > W - 96 && y < 96)) setMuted(!muted);
+      if (pressed('KeyR') || takeTap((x, y) => x > W - 276 && x < W - 190 && y < 96)) { restart(); return; }
       if (pressed('KeyP') || pressed('Escape') || ptr.taps.length) { ptr.taps.length = 0; scene = 'play'; }
     },
     draw() {
@@ -717,23 +731,22 @@ const drawStall = (x, y) => icon('market', x, y + 10, 50);
 const drawUpIcon = (id, x, y) => icon({ power: 'slingshot', sled: 'sled', boost: 'boost' }[id], x, y, 84);
 function drawHud(playing) {
   // The course bar: start to the fish market, with the best run's flag and the cat on it.
-  const bx = 70, bw = W - 140, by = 64;
+  const bx = 60, bw = W - 360, by = 64;
   ctx.fillStyle = 'rgba(20,50,90,0.55)'; rrect(bx - 10, by - 16, bw + 20, 32, 16); ctx.fill();
   const prog = clamp(state.s / tune.goal, 0, 1);
   ctx.fillStyle = '#7fd0ff'; rrect(bx, by - 8, Math.max(16, bw * prog), 16, 8); ctx.fill();
   if (save.best > 0) drawFlag(bx + bw * clamp(save.best / tune.goal, 0, 1), by - 4);
   drawStall(bx + bw + 6, by - 30);
   drawCatHead(bx + bw * prog, by, 1.15);
-  // Distance.
-  text(`${fmt(state.s)} m`, W / 2, 150, 72, '#ffffff', 'center', '#2a5d9a');
+  // Speed, big at the top while sliding; distance, bottom right.
+  const kmh = Math.round(state.v * 3.6);
+  if (playing) { icon('paw', W / 2 - 150, 150, 70); text(`${kmh}`, W / 2 + 40, 142, 72, state.boostT > 0 ? '#ffb347' : '#ffffff', 'right', '#2a5d9a');
+    text('km/h', W / 2 + 52, 160, 28, '#e9f4ff', 'left', '#2a5d9a'); }
+  text(`${fmt(state.s)} m`, W - 40, H - 70, 56, '#ffffff', 'right', '#2a5d9a');
   // Fish this run.
   drawFishIcon(70, 228, 1.2); text(`${state.fish}`, 110, 228, 40, '#fff6d6', 'left', '#2a5d9a');
   if (!playing) return;
   // Speed: paw and km/h, bottom right.
-  const kmh = Math.round(state.v * 3.6);
-  icon('paw', W - 225, H - 72, 76);
-  text(`${kmh}`, W - 60, H - 92, 64, state.boostT > 0 ? '#ffb347' : '#ffffff', 'right', '#2a5d9a');
-  text('km/h', W - 60, H - 44, 26, '#e9f4ff', 'right', '#2a5d9a');
   if (state.onIce) text('얼음!', W / 2, 300, 44, '#c9f0ff', 'center', '#2a6d9a');
   if (state.boostT > 0) { // speed lines on the sides
     ctx.strokeStyle = `rgba(255,170,60,${state.boostT})`; ctx.lineWidth = 6;
@@ -743,6 +756,7 @@ function drawHud(playing) {
 function drawCorner() { // mute, and pause while sliding
   icon(muted ? 'mute' : 'sound', W - 56, 52, 72);
   if (scene === 'play') icon('pause', W - 142, 52, 72);
+  if (scene === 'play' || scene === 'aim' || scene === 'pause') icon('again', W - 228, 52, 72);
 }
 // Figures: every kind side by side, its name under it.
 let figGroup = null;

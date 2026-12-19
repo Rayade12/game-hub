@@ -12,7 +12,8 @@ window.CONFIG = {
   slowViewBoost: { value: 2, min: 1, max: 4, step: 0.25 },  // at low speed the snow rushes by this many times faster still
   slowViewKmh: { value: 40, min: 0, max: 120, step: 5 },     // km/h at and below which the full slowViewBoost applies
   slowViewBlend: { value: 20, min: 1, max: 60, step: 1 },    // km/h above slowViewKmh over which it fades back to 1
-  padWide: { value: 2, min: 0.5, max: 3, step: 0.1 },       // how many times wider boost pads and ramps are drawn and hit
+  padWide: { value: 1.33, min: 0.5, max: 3, step: 0.1 },       // how many times wider boost pads and ramps are drawn and hit
+  padLong: { value: 0.67, min: 0.3, max: 2, step: 0.05 },   // how many times longer boost pads and ramps are drawn
   signHeight: { value: 3.2, min: 0.5, max: 5, step: 0.1 },   // m: the sign floating over boost pads and ramps
   sledWidth: { value: 1.7, min: 0.8, max: 3, step: 0.05 },   // m: the sled picture's width
   catSeat: { value: 0.75, min: 0, max: 2, step: 0.05 },      // m: where the cat's bottom sits, behind the sled's backrest
@@ -52,8 +53,11 @@ window.CONFIG = {
   hardAt: { value: 3200, min: 500, max: 10000, step: 100 },  // m where the course is at its thickest
   obsStart: { value: 0.18, min: 0, max: 1, step: 0.02 },     // chance a piece holds an obstacle, at the start
   obsEnd: { value: 0.85, min: 0, max: 1, step: 0.02 },       // ... at hardAt
-  boostChance: { value: 0.16, min: 0, max: 1, step: 0.01 },  // chance a piece holds a boost pad
-  rampChance: { value: 0.08, min: 0, max: 1, step: 0.01 },   // chance a piece holds a jump ramp (after 150 m)
+  firstPad: { value: 60, min: 10, max: 400, step: 5 },       // m to the first boost pad
+  padGap: { value: 110, min: 30, max: 400, step: 5 },        // m between boost pads and ramps, on average
+  padJitter: { value: 0.25, min: 0, max: 0.6, step: 0.05 },  // how much each gap varies (share of padGap)
+  rampShare: { value: 0.35, min: 0, max: 1, step: 0.05 },    // share of pads that are jump ramps
+  rampFrom: { value: 150, min: 0, max: 1000, step: 10 },     // m before which every pad is a boost
   fishChance: { value: 0.45, min: 0, max: 1, step: 0.01 },   // chance a piece holds a row of fish
   goldFishChance: { value: 0.06, min: 0, max: 1, step: 0.01 },// chance a fish row ends in a gold fish (5 fish)
 
