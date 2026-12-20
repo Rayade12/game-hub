@@ -133,9 +133,20 @@ addEventListener('blur', () => { down.clear(); ptr.down = false; });
 // Pointer: recorded here, acted on in the step. Coordinates are logical (720 × 1280).
 const ptr = { down: false, x: 0, y: 0, x0: 0, y0: 0, taps: [], released: false };
 function toLogical(e) { const b = canvas.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * W, (e.clientY - b.top) / b.height * H]; }
+// Full screen (Android, PC): no address bar. iPhone Safari has none for pages, so no button there.
+// It must be asked for inside the tap itself, so its button is handled here, not in the step.
+const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+let fullBtn = null; // where the button was last drawn, or null when the screen has none
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
 canvas.addEventListener('pointerdown', e => {
-  startAudio(); canvas.setPointerCapture(e.pointerId);
+  startAudio();
   const [x, y] = toLogical(e);
+  if (fullBtn && x > fullBtn.x && x < fullBtn.x + fullBtn.w && y > fullBtn.y && y < fullBtn.y + fullBtn.h) { toggleFull(); return; }
+  canvas.setPointerCapture(e.pointerId);
   Object.assign(ptr, { down: true, x, y, x0: x, y0: y, fresh: true }); ptr.taps.push([x, y]);
 });
 canvas.addEventListener('pointermove', e => { if (ptr.down) [ptr.x, ptr.y] = toLogical(e); });
@@ -1308,7 +1319,7 @@ const drawStall = (x, y) => icon('market', x, y + 10, 50);
 const drawUpIcon = (id, x, y) => icon({ power: 'slingshot', sled: 'sled', boost: 'boost' }[id], x, y, 84);
 function drawHud(playing) {
   // The course bar: start to the fish market, with the best run's flag and the cat on it.
-  const bx = 60, bw = W - 360, by = 64;
+  const bx = 60, bw = W - 430, by = 64;
   ctx.fillStyle = 'rgba(20,50,90,0.55)'; rrect(bx - 10, by - 16, bw + 20, 32, 16); ctx.fill();
   const prog = clamp(state.s / tune.goal, 0, 1);
   ctx.fillStyle = '#7fd0ff'; rrect(bx, by - 8, Math.max(16, bw * prog), 16, 8); ctx.fill();
@@ -1337,6 +1348,21 @@ function drawCorner() { // mute, and pause while sliding
   icon('gear', W - 56, 52, 72);
   if (scene === 'play') icon('pause', W - 142, 52, 72);
   if (scene === 'play' || scene === 'aim' || scene === 'pause') icon('again', W - 228, 52, 72);
+  drawFullBtn(W - 314, 52, 72);
+}
+/** The full-screen button, an ice tile like the other corner buttons: corners pointing out, or in when on. */
+function drawFullBtn(cx, cy, s) {
+  if (!canFull) return;
+  const x = cx - s / 2, y = cy - s / 2, on = !!document.fullscreenElement;
+  ctx.fillStyle = '#f6efe0'; rrect(x, y, s, s, 14); ctx.fill();
+  ctx.fillStyle = '#cfe8f7'; rrect(x + 6, y + 6, s - 12, s - 12, 10); ctx.fill();
+  ctx.strokeStyle = '#2a5d9a'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const a = s * 0.16, b = s * 0.24;
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const px = cx + sx * b * (on ? 0.45 : 1), py = cy + sy * b * (on ? 0.45 : 1), dx = (on ? 1 : -1) * sx * a, dy = (on ? 1 : -1) * sy * a;
+    ctx.beginPath(); ctx.moveTo(px + dx, py); ctx.lineTo(px, py); ctx.lineTo(px, py + dy); ctx.stroke();
+  }
+  fullBtn = { x, y, w: s, h: s };
 }
 // Figures: every kind side by side, its name under it.
 let figGroup = null;
@@ -1382,7 +1408,7 @@ function tick() {
   ALPHA = acc / STEP;
   drawFrame();
 }
-function drawFrame() { scenes[scene].draw(); }
+function drawFrame() { fullBtn = null; scenes[scene].draw(); }
 function frame() { tick(); requestAnimationFrame(frame); }
 function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
 
