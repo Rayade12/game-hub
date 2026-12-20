@@ -89,6 +89,16 @@ window.CONFIG = {
   bossHp: { value: 1100, min: 100, max: 6000, step: 50 },
   bossSlamDamage: { value: 26, min: 0, max: 100, step: 1 },
   bossSprayCount: { value: 9, min: 3, max: 24, step: 1 },
+  // 보스 스킬 추가 (2026-12-20): 태엽 회전, 돌진, 실타래 비
+  bossSpinTime: { value: 2, min: 0.5, max: 5, step: 0.1 },       // 태엽 회전: 세 갈래 실뭉치를 돌려 뿌리는 시간 s
+  bossSpinShots: { value: 60, min: 6, max: 200, step: 3 },       // 태엽 회전 한 번에 나오는 실뭉치 수
+  bossDashSpeed: { value: 900, min: 200, max: 2000, step: 50 },  // 돌진 속도 px/s (빨간 띠로 미리 표시)
+  bossDashTime: { value: 0.45, min: 0.1, max: 1.5, step: 0.05 }, // 돌진 시간 s
+  bossRainCount: { value: 5, min: 1, max: 12, step: 1 },         // 실타래 비: 떨어지는 곳 수 (화나면 +2)
+  bossRainDamage: { value: 18, min: 0, max: 100, step: 1 },
+  // 인형 투사체 (2026-12-20 "10배 많게"): 실뭉치 양·거미가 한 번에 쏘는 수와 퍼지는 각도
+  enemyShotMul: { value: 10, min: 1, max: 20, step: 1 },
+  enemyShotSpread: { value: 70, min: 0, max: 180, step: 5 },    // 도
 
   // ---- 난이도 (2026-12-16 "2배 어렵게" 두 번: 처음 1.4 × 1.4 ≈ 2배, 다시 2배 → 인형 수 2배 × 체력 2배 ≈ 처음의 4배) ----
   dollHpMul: { value: 2, min: 0.5, max: 4, step: 0.05 },      // 모든 인형·보스 체력 배수
