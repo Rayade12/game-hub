@@ -46,6 +46,7 @@ window.GAMES = [
     icon: "🔨",
     tags: ["강화", "수집"],
     color: "#9a7bff",
+    login: true,
   },
   {
     title: "냥병대: 인형 사냥단",
