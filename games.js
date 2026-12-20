@@ -62,6 +62,7 @@ window.GAMES = [
     icon: "🛷",
     tags: ["발사", "썰매"],
     color: "#5fb3f0",
+    login: true, // 허브 아이디로 저장 (Firebase nyangsled)
   },
   {
     title: "영웅 아카데미",
