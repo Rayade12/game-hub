@@ -226,14 +226,16 @@ const rideNow = () => { if (!save.ride) return null; const [k, t] = save.ride.sp
 /** How much the riding special sled multiplies `id` (power, sled or boost). */
 const rideMul = (id) => { const r = rideNow(); return r ? 1 + tune.specialStep * r.t * (r.k === id ? 1 : tune.specialSubShare) : 1; };
 const sledName = (r) => r ? `${SLED_BY[r.k].name} ${r.t}단계` : '기본 썰매';
-// Seven cats; 치즈 rides from the start, the rest open with fish. Each owned cat may hold one skill.
+// Five cats; 치즈 rides from the start, the rest come from the cat draw. Each owned cat may hold one skill.
 const CATS = [
-  { id: 'brown', name: '갈색이' }, { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' }, { id: 'cream', name: '크림' },
+  { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' },
   { id: 'black', name: '턱시도' }, { id: 'white', name: '눈송이' }, { id: 'calico', name: '삼색이' },
-  // Five more that come only from the cat draw (rare).
-  { id: 'siamese', name: '샴', rare: true }, { id: 'blue', name: '블루', rare: true }, { id: 'cow', name: '젖소', rare: true },
+  // Four more, rarer to look at (the same cat draw).
+  { id: 'siamese', name: '샴', rare: true }, { id: 'blue', name: '블루', rare: true },
   { id: 'choco', name: '초코', rare: true }, { id: 'bengal', name: '벵갈', rare: true },
 ];
+// Cats taken out of the game (2026-12-20): a save that owned one gets catDrawCost fish back per ★ it had.
+const GONE_CATS = ['brown', 'cream', 'cow'];
 const CAT_BY = Object.fromEntries(CATS.map(c => [c.id, c]));
 /** The picture of a cat on the sled: from behind, or its front picture while it has no back view. */
 const sledPic = (id, turn = '') => `cat7${turn}-${id}.png`;
@@ -257,9 +259,27 @@ const SAVE_BASE = JSON.stringify(save);
 /** A save read from anywhere, filled in with today's defaults (an older save lacks the newer fields). */
 function mergeSave(d) {
   const b = JSON.parse(SAVE_BASE);
-  return d && d.lv ? { ...b, ...d, lv: { ...b.lv, ...d.lv }, sledTier: { ...b.sledTier, ...(d.sledTier || {}) } } : b;
+  if (!(d && d.lv)) return b;
+  const s = { ...b, ...d, lv: { ...b.lv, ...d.lv }, sledTier: { ...b.sledTier, ...(d.sledTier || {}) } };
+  dropGoneCats(s);
+  return s;
 }
-if (!FRESH) try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.lv) save = mergeSave(d); } catch { /* no save */ }
+/** Takes the removed cats out of a save, paying back catDrawCost fish for each ★ they had. */
+function dropGoneCats(s) {
+  s.cats = (s.cats || []).filter(id => CAT_BY[id]);
+  if (!s.cats.includes('orange')) s.cats.unshift('orange');
+  s.catLv = { ...(s.catLv || {}) }; s.skills = { ...(s.skills || {}) };
+  for (const id of GONE_CATS) {
+    if (s.catLv[id]) s.fish = (s.fish || 0) + tune.catDrawCost * s.catLv[id];
+    delete s.catLv[id]; delete s.skills[id];
+  }
+  if (!s.catLv.orange) s.catLv.orange = 1;
+  if (!CAT_BY[s.cat]) s.cat = 'orange';
+}
+if (!FRESH) try {
+  const d = JSON.parse(localStorage.getItem(SAVE_KEY));
+  if (d && d.lv) { save = mergeSave(d); localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } // a removed cat is paid back once
+} catch { /* no save */ }
 // (the saved mute is applied once the save is read, below)
 function writeSave() {
   if (FRESH) return;
@@ -275,7 +295,7 @@ function applyIncoming() {
   if (!incoming || !['title', 'cats', 'sleds'].includes(scene)) return;
   const keep = { mute: save.mute, vib: save.vib }; // sound and vibration stay this device's own
   save = { ...mergeSave(incoming), ...keep }; incoming = null;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* full or blocked */ }
+  writeSave(); // stored here and sent back to the ID, so a removed cat's payback happens only once
   if (scene !== 'title') scene = 'title';
 }
 function startAccount() {
@@ -905,7 +925,8 @@ scenes.options = {
 // ---- Cats: pick who rides, open new cats, draw a skill or a rare cat ------------------------
 let catsFrom = 'title', catFlash = null;
 function openCats(from) { catsFrom = from; catFlash = null; ptr.taps.length = 0; scene = 'cats'; }
-// Three columns of five: the twelve cats, then the skill draw and the cat draw.
+// Three columns: the cats, then the skill draw and the cat draw.
+const SKILL_SLOT = CATS.length, DRAW_SLOT = CATS.length + 1;
 const CAT_CARD = (i) => ({ x: 30 + (i % 3) * 225, y: 195 + Math.floor(i / 3) * 178, w: 210, h: 168 });
 const inCard = (i, x, y) => { const r = CAT_CARD(i); return x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h; };
 /** The cat draw's odds: each cat not yet owned weighs 1, an owned cat below ★max weighs catDupWeight, a ★max cat is out. */
@@ -972,8 +993,8 @@ scenes.cats = {
     if (pressed('Enter') || pressed('Space')) { again(); return; }
     for (const [x, y] of ptr.taps) {
       CATS.forEach((c, i) => { if (inCard(i, x, y)) pickCat(c.id); });
-      if (inCard(12, x, y)) rollSkill();
-      if (inCard(13, x, y)) rollCat();
+      if (inCard(SKILL_SLOT, x, y)) rollSkill();
+      if (inCard(DRAW_SLOT, x, y)) rollCat();
       if (y > 1100 && y < 1220 && x > 40 && x < 260) { ptr.taps.length = 0; scene = catsFrom; return; }
       if (y > 1100 && y < 1220 && x > 290 && x < 680) { ptr.taps.length = 0; again(); return; }
     }
@@ -1005,16 +1026,16 @@ scenes.cats = {
       }
       if (on) text('탑승', tx, r.y + 150, 18, '#e07a10', 'left');
     });
-    // Slot 13: draw a skill for the riding cat.
+    // After the cats: draw a skill for the riding cat.
     // A draw it can't afford is a flat grey card (the grey button art is too short to stretch this tall).
     const offCard = (r) => { ctx.fillStyle = '#7d8a99'; rrect(r.x, r.y + 6, r.w, r.h - 6, 22); ctx.fill(); ctx.fillStyle = '#a9b4c1'; rrect(r.x, r.y, r.w, r.h - 8, 22); ctx.fill(); };
-    let r = CAT_CARD(12), can = save.fish >= tune.skillCost;
+    let r = CAT_CARD(SKILL_SLOT), can = save.fish >= tune.skillCost;
     if (can) slice9('btn-orange', r.x, r.y, r.w, r.h, 50); else offCard(r);
     text('스킬 뽑기', r.x + r.w / 2, r.y + 40, fitSize('스킬 뽑기', 30, r.w - 30), '#ffffff', 'center', can ? '#b2470a' : null);
     drawFishIcon(r.x + r.w / 2 - 36, r.y + 100, 0.8); text(`${tune.skillCost}`, r.x + r.w / 2 + 16, r.y + 100, 30, '#fff');
 
-    // Slot 14: draw a rare cat.
-    r = CAT_CARD(13); const left = catOdds().pool.length; can = left > 0 && save.fish >= tune.catDrawCost;
+    // Then: draw a cat.
+    r = CAT_CARD(DRAW_SLOT); const left = catOdds().pool.length; can = left > 0 && save.fish >= tune.catDrawCost;
     if (can) slice9('btn-blue', r.x, r.y, r.w, r.h, 50); else offCard(r);
     text('고양이 뽑기', r.x + r.w / 2, r.y + 40, fitSize('고양이 뽑기', 28, r.w - 30), '#ffffff', 'center', can ? '#1c5e9a' : null);
     if (left) { drawFishIcon(r.x + r.w / 2 - 46, r.y + 100, 0.8); text(`${fmt(tune.catDrawCost)}`, r.x + r.w / 2 + 12, r.y + 100, 30, '#fff'); }

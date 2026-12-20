@@ -71,8 +71,8 @@ window.CONFIG = {
   glanceTime: { value: 0.3, min: 0, max: 1.5, step: 0.05 }, // s the push holds before steering takes over again
   crashKeep: { value: 0.3, min: 0, max: 1, step: 0.02 },     // speed kept after hitting a rock or tree
   iceSteer: { value: 0.3, min: 0, max: 1, step: 0.05 },      // stick strength on ice
-  iceLong: { value: 25, min: 2, max: 60, step: 1 },          // m of slope one ice road covers
-  iceWide: { value: 1.8, min: 0.5, max: 3, step: 0.1 },      // how many times wider ice is drawn and felt (5.4 m before this)
+  iceLong: { value: 12.5, min: 2, max: 60, step: 0.5 },      // m of slope one ice road covers (25 before 2026-12-20: halved)
+  iceWide: { value: 0.9, min: 0.3, max: 3, step: 0.1 },      // how many times wider ice is drawn and felt (1.8 before 2026-12-20: halved)
   iceFriction: { value: 0.25, min: 0, max: 1, step: 0.05 },  // friction multiplier on ice
   boostAdd: { value: 6, min: 0, max: 30, step: 0.5 },        // m/s a boost pad adds, before upgrades
   rampLift: { value: 0.32, min: 0, max: 1, step: 0.01 },     // upward speed = this × speed
