@@ -6,8 +6,7 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var progress = loadLocal();      // { level, cleared, moves }
-  var account = null;              // 로그인했으면 { name, picture }
-  var cfg = { googleClientId: '', devLogin: false };
+  var account = null;              // 로그인했으면 { uid, name, picture }
   var puzzle = null, shelves = [], history = [], moves = 0, selected = -1, won = false;
   // 방금 다 채운 선반: { tok, away }. 집에 들어가는 움직임이 끝날 때까지 화면에 남겨 둡니다.
   var celebrating = {}, celebrateTok = 0;
@@ -22,14 +21,9 @@
     return { level: 1, cleared: 0, moves: 0 };
   }
   function saveLocal() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(progress)); } catch (e) {} }
-  function mergeProgress(p) {
-    if (!p) return;
-    progress.level = Math.max(progress.level, p.level | 0);
-    progress.cleared = Math.max(progress.cleared, p.cleared | 0);
-    progress.moves = Math.max(progress.moves, p.moves | 0);
-  }
-  /* 허브 사이트에서 열리면 remote.js 가 window.NYANG_REMOTE = { api, googleClientId } 를 줍니다.
-     그때는 다른 주소의 서버로 보내고, 쿠키 대신 이 기기에 둔 토큰을 씁니다. 서버가 자고 있으면 깰 때까지 다시 보냅니다. */
+  /* 저장은 허브 아이디(Firebase, account.js). 예전 서버는 거기 있던 기록을 한 번 가져올 때만 씁니다.
+     허브 사이트에서 열리면 remote.js 가 window.NYANG_REMOTE = { api } 를 줍니다: 예전 서버의 다른 주소,
+     쿠키 대신 이 기기에 둔 토큰. 서버가 자고 있으면 깰 때까지 다시 보냅니다. */
   var REMOTE = window.NYANG_REMOTE || null, TOKEN_KEY = 'nyang-shelf-token';
   function getToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
   function setToken(t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
@@ -50,15 +44,14 @@
   }
   function pushProgress() {
     saveLocal();
-    if (!account) { setSaveNote(); return Promise.resolve(); }
-    $('saveNote').textContent = '☁…';
-    return api('POST', '/api/progress', progress)
-      .then(function (r) { mergeProgress(r.progress); saveLocal(); setSaveNote(); })
-      .catch(function () { $('saveNote').textContent = '⚠'; $('saveNote').title = '서버 저장 실패 · 기기에는 저장됨'; });
+    if (account && window.ShelfCloud) ShelfCloud.push(progress); else setSaveNote();
   }
+  var cloudStatus = 'ok'; // ok | sync | err (아이디로 보내기)
   function setSaveNote() {
-    $('saveNote').textContent = account ? '☁' : '💾';
-    $('saveNote').title = account ? '구글 계정에 저장됨' : '이 기기에만 저장 · 로그인하면 어디서든';
+    var n = $('saveNote');
+    if (!account) { n.textContent = '💾'; n.title = '이 기기에만 저장 · 로그인하면 어디서든'; return; }
+    n.textContent = { ok: '☁', sync: '☁…', err: '⚠' }[cloudStatus];
+    n.title = { ok: '구글 계정에 저장됨', sync: '저장 중', err: '저장 실패 · 기기에는 저장됨' }[cloudStatus];
   }
 
   /* ---------- 퍼즐 ---------- */
@@ -430,6 +423,7 @@
     try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) {} // history 는 되돌리기 목록이라 window. 를 붙임
     return decodeURIComponent(m[1]);
   })();
+  var cloudReady = false; // Firebase 를 불러왔음 (로그인 버튼을 보여도 됨)
   function renderAccount() {
     var box = $('account');
     box.innerHTML = '';
@@ -437,81 +431,54 @@
       if (account.picture) { var img = document.createElement('img'); img.src = account.picture; img.alt = ''; img.referrerPolicy = 'no-referrer'; box.appendChild(img); }
       var who = document.createElement('span'); who.className = 'who'; who.textContent = account.name + ' 집사님'; box.appendChild(who);
       var out = document.createElement('button'); out.className = 'small'; out.textContent = '로그아웃';
-      out.onclick = function () { api('POST', '/api/logout').catch(function () {}).then(function () { setToken(null); account = null; renderAccount(); setSaveNote(); }); };
+      out.onclick = function () { ShelfCloud.signOut().catch(function () {}); };
       box.appendChild(out);
-    } else if (cfg.googleClientId) {
-      var g = document.createElement('div'); g.id = 'gbtn'; box.appendChild(g);
-      loadGoogle(function () {
-        google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: onGoogle });
-        google.accounts.id.renderButton(g, { theme: 'outline', size: 'medium', shape: 'pill', text: 'signin_with', locale: 'ko' });
-      });
-    } else if (cfg.devLogin) {
-      var d = document.createElement('div'); d.className = 'dev';
-      d.innerHTML = '<input id="devName" placeholder="테스트 이름" maxlength="12"><button class="small primary" id="devBtn">테스트 로그인</button>';
-      box.appendChild(d);
-      $('devBtn').onclick = function () {
-        var name = $('devName').value.trim();
-        if (!name) { toast('이름을 입력하세요'); return; }
-        api('POST', '/api/dev-login', { name: name }).then(afterLogin).catch(function (e) { toast(e.message); });
-      };
+    } else if (cloudReady) {
+      var g = document.createElement('button'); g.className = 'small'; g.textContent = 'G 로그인'; g.title = '구글 로그인';
+      g.onclick = function () { ShelfCloud.signIn().catch(function (e) { console.warn(e.code || e.message); toast('⚠ 로그인'); }); };
+      box.appendChild(g);
     }
     setSaveNote();
   }
-  function loadGoogle(cb) {
-    if (window.google && google.accounts) return cb();
-    var s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = cb;
-    s.onerror = function () { toast('구글 로그인을 불러오지 못했어요'); };
-    document.head.appendChild(s);
-  }
-  function onGoogle(resp) {
-    api('POST', '/api/login', { credential: resp.credential }).then(afterLogin).catch(function (e) { toast(e.message); });
-  }
-  function afterLogin(r) {
-    if (r.token) setToken(r.token);
-    account = r.user;
+
+  /** 아이디 기록으로 바꿉니다 (기록은 앞으로만 가므로 이 기기 기록보다 뒤로 가지 않습니다). */
+  function setProgress(p) {
     var before = progress.level;
-    mergeProgress(r.progress);
-    renderAccount();
-    pushProgress(); // 게스트로 깬 기록도 계정에 올림
-    toast('🐾 ' + account.name + ' · 🏷 ' + progress.level);
-    if (progress.level !== before || won) { $('winModal').classList.remove('show'); startLevel(progress.level); }
+    progress = { level: p.level, cleared: p.cleared, moves: p.moves };
+    saveLocal();
+    if (progress.level !== before) { $('winModal').classList.remove('show'); startLevel(progress.level); }
+  }
+
+  /** 예전 서버에 있던 이 아이디의 기록. 물어볼 방법이 없으면 undefined (다음에 다시), 서버에 기록이 없으면 null. */
+  function oldProgress(token, sameOwner) {
+    function viaGoogle() { return token ? api('POST', '/api/login', { credential: token }).then(function (r) { return r.progress || null; }) : Promise.resolve(undefined); }
+    var p;
+    if (!sameOwner) p = viaGoogle(); // 다른 아이디가 쓰던 기기: 이 기기의 예전 로그인은 쓰지 않음
+    else if (REMOTE && !getToken()) p = viaGoogle();
+    else p = api('GET', '/api/me').then(function (r) { return r.progress || null; }, viaGoogle);
+    return p.then(function (v) { setSaveNote(); return v; }, function (e) { setSaveNote(); throw e; });
   }
 
   /* ---------- 시작 ---------- */
   startLevel(progress.level);
   setSaveNote();
-  // 허브에서 열림: 설정은 remote.js 에 있으니 서버를 기다리지 않고 바로 로그인 버튼을 보여 줍니다.
-  // 서버는 로그인했거나(토큰) 허브에서 로그인이 넘어왔을 때만 깨웁니다.
-  var start = REMOTE
-    ? Promise.resolve({ googleClientId: REMOTE.googleClientId, devLogin: false }).then(function (c) {
-        cfg = c;
-        if (!getToken() && !hubToken) return renderAccount();
-        if (!getToken()) return hubLogin();
-        return api('GET', '/api/me').then(afterLoginQuiet, function (e) {
-          if (!(e instanceof TypeError)) setToken(null); // 401: 지난 로그인이 끝남
-          return hubToken ? hubLogin() : renderAccount();
-        });
-      })
-    : api('GET', '/api/config').then(function (c) {
-    cfg = c;
-    return api('GET', '/api/me').then(afterLoginQuiet, function () {
-      if (!hubToken) return renderAccount();
-      return hubLogin();
+  if (window.ShelfCloud) {
+    ShelfCloud.start({
+      hubToken: hubToken,
+      getProgress: function () { return progress; },
+      setProgress: setProgress,
+      onUser: function (u) {
+        var first = !account && u;
+        account = u; cloudStatus = 'ok'; renderAccount();
+        if (first) toast('🐾 ' + u.name + ' · 🏷 ' + progress.level);
+      },
+      onStatus: function (s) { cloudStatus = s; setSaveNote(); },
+      onReady: function () { cloudReady = true; renderAccount(); },
+      oldProgress: oldProgress
+    }).catch(function (e) {
+      console.warn('로그인 기능을 불러오지 못했습니다 (이 기기에만 저장):', e.message);
+      $('saveNote').textContent = '💾'; $('saveNote').title = '이 기기에만 저장 (인터넷 연결 안 됨)';
     });
-  });
-  start.catch(function () { renderAccount(); $('saveNote').textContent = '💾'; $('saveNote').title = '이 기기에만 저장 (서버 연결 안 됨)'; });
-  function hubLogin() {
-    var t = hubToken; hubToken = null;
-    return api('POST', '/api/login', { credential: t }).then(afterLogin, function () { renderAccount(); });
-  }
-  function afterLoginQuiet(r) {
-    account = r.user;
-    var before = progress.level;
-    mergeProgress(r.progress);
-    saveLocal();
-    renderAccount();
-    if (progress.level !== before) startLevel(progress.level);
-    if (r.progress.level < progress.level) pushProgress();
+    hubToken = null;
   }
 })();

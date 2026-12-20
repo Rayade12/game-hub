@@ -26,7 +26,7 @@ window.GAMES = [
   },
   {
     title: "냥냥 선반",
-    url: "./nyang-shelf/", // 화면은 허브(잠들지 않음), 로그인·저장은 nyang-shelf.onrender.com 서버
+    url: "./nyang-shelf/", // 허브 아이디로 저장 (Firebase nyangshelf), 예전 서버 기록은 한 번 가져옴
     icon: "🐱",
     tags: ["퍼즐", "색 맞추기"],
     color: "#f08bb0",
