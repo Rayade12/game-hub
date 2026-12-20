@@ -54,6 +54,7 @@ window.GAMES = [
     icon: "🐾",
     tags: ["슈팅", "파밍"],
     color: "#e9a35f",
+    login: true, // 허브 아이디로 저장 (Firebase nyangsquad)
   },
   {
     title: "냥썰매 대발사",
