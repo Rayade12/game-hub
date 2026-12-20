@@ -440,9 +440,20 @@ const CAT_POSE = { stand: ['cat-back.png', 151 / 232, 1.5], hold: ['cat-hold.png
 // Every cat has its own picture for each moment (the user's sheet, 2026-12-20): sliding straight, steering
 // left / right, standing on the title, holding on while aimed, in the air, cheering on a boost or a win,
 // tumbling after a crash. 치즈 keeps its own larger pictures (cat-<pose>.png). [height m]
-const POSES = ['straight', 'left', 'right', 'stand', 'hold', 'jump', 'cheer', 'tumble'];
-const POSE_H = { straight: 1.4, left: 1.4, right: 1.4, stand: 1.5, hold: 1.2, jump: 1.5, cheer: 1.3, tumble: 1.15 };
-const posePic = (id, pose) => { const p = pose === 'stand' ? 'back' : pose; return id === 'orange' ? `cat-${p}.png` : `pose-${p}-${id}.png`; };
+const POSES = ['straight', 'left', 'right', 'stand', 'hold', 'jump', 'jumpRight', 'cheer', 'tumble', 'boost', 'boostLeft', 'boostRight'];
+// Which picture each moment shows (the user, 2026-12-20):
+//   sliding straight: the standing picture from behind, as on the title;
+//   steering left / right on the snow: the back view with the head turned (cat7r- left, cat7l- right);
+//   on a boost: the arms-spread pictures, straight / leaning left / leaning right (files "straight", "left", "right");
+//   in the air: the jump picture, going left or straight; going right, the jump-right picture
+//   (치즈: the user's own cat-jumpr.png; the others: their jump picture mirrored, pose-jumpr-).
+const POSE_FILE = { stand: 'back', straight: 'back', boost: 'straight', boostLeft: 'left', boostRight: 'right', jumpRight: 'jumpr' };
+const POSE_H = { straight: 1.5, left: 1.45, right: 1.45, stand: 1.5, hold: 1.2, jump: 1.5, jumpRight: 1.5, cheer: 1.3, tumble: 1.15,
+  boost: 1.4, boostLeft: 1.4, boostRight: 1.4 };
+const posePic = (id, pose) => {
+  if (pose === 'left' || pose === 'right') return sledPic(id, pose === 'left' ? 'r' : 'l');
+  const p = POSE_FILE[pose] || pose; return id === 'orange' ? `cat-${p}.png` : `pose-${p}-${id}.png`;
+};
 const catTex = art('cat-back.png'); art('sled-far.png'); art('sled-near.png');
 ['power', 'sled', 'boost'].forEach(k => { art(`sled-far-${k}.png`); art(`sled-near-${k}.png`); }); // the special sleds' colours
 // Load every picture now, so nothing pops in blank the first time it appears.
@@ -1265,9 +1276,12 @@ function placeWorld() {
   sled.rotation.y = scene === 'aim' ? state.aim : -state.vx * 0.03;
   sled.rotation.x = state.air ? clamp(state.vy * 0.03, -0.35, 0.35) : 0;
   const cat = sled.userData.cat;
-  const pose = scene === 'title' ? 'stand' : scene === 'aim' ? 'hold' : state.tumble > 0 ? 'tumble' : state.air ? 'jump'
-    : scene === 'results' ? (state.won || state.newBest ? 'cheer' : 'straight') : state.boostT > 0 ? 'cheer'
-    : state.vx < -tune.leanPose * tune.steerSpeed ? 'left' : state.vx > tune.leanPose * tune.steerSpeed ? 'right' : 'straight';
+  const lean = state.vx < -tune.leanPose * tune.steerSpeed ? 'left' : state.vx > tune.leanPose * tune.steerSpeed ? 'right' : '';
+  const pose = scene === 'title' ? 'stand' : scene === 'aim' ? 'hold' : state.tumble > 0 ? 'tumble'
+    : state.air ? (lean === 'right' ? 'jumpRight' : 'jump')
+    : scene === 'results' ? (state.won || state.newBest ? 'cheer' : 'straight')
+    : state.boostT > 0 ? (lean === 'left' ? 'boostLeft' : lean === 'right' ? 'boostRight' : 'boost')
+    : lean || 'straight';
   // The riding cat's own picture for this moment, its width from the picture itself.
   const pf = posePic(save.cat, pose), ph = POSE_H[pose];
   const pim = art(pf).image, pa = pim && pim.width ? pim.width / pim.height : 1;

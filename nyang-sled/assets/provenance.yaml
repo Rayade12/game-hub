@@ -46,6 +46,16 @@
   tool: "the user's 치즈 poses (entries above), their orange fur matched to cat-back.png's (hue, saturation, brightness) at the user's request, 2026-12-20; the pictures before are kept in art-src/cheese-before-colour/"
   date: 2026-12-20
   ships: true
+- path: "assets/cat-jumpr.png"
+  origin: you
+  tool: "the user's 치즈 jumping to the right (art-src/cat-jump-right.webp); light background flooded off and cropped, orange matched to cat-back.png, 2026-12-20"
+  date: 2026-12-20
+  ships: true
+- path: "assets/pose-jumpr-{grey,black,white,calico,siamese,blue,choco,bengal}.png"
+  origin: you
+  tool: "each cat's pose-jump- picture mirrored left to right, 2026-12-20"
+  date: 2026-12-20
+  ships: true
 - path: "assets/ui-gear.png"
   origin: you
   tool: "the user's sound-button frame (ui-sound.png) with the speaker painted over by a gear drawn in tools/make-gear.py"
