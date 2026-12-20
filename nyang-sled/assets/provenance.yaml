@@ -36,6 +36,11 @@
   tool: "made by the user in a web image tool from Claude's prompts, green screen (art-src/obstacles.webp, pads-fish.webp, market.webp, background.webp, icons.webp, buttons.webp, cat-poses.webp); keyed and cropped by tools/cut-art.py"
   date: 2026-12-19
   ships: true
+- path: "assets/pose-{straight,left,right,back,hold,jump,cheer,tumble}-{grey,black,white,calico,siamese,blue,choco,bengal}.png"
+  origin: you
+  tool: "the user's sheet of every cat in the eight poses, transparent background (art-src/poses-9cats.webp, 756x1344 as uploaded); cut by cell, no resizing"
+  date: 2026-12-20
+  ships: true
 - path: "assets/ui-gear.png"
   origin: you
   tool: "the user's sound-button frame (ui-sound.png) with the speaker painted over by a gear drawn in tools/make-gear.py"
