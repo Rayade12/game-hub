@@ -795,13 +795,13 @@ function tail(c, hx, hy) {
   ctx.lineCap = 'butt'; ctx.setLineDash([9, 17]); ctx.strokeStyle = L.mark; ctx.lineWidth = 16; ctx.stroke(); ctx.setLineDash([]);
 }
 function drawWorld() {
-  const me = state.cats[state.me], h = headPos(me), span = N * C, top = 200;
+  const me = state.cats[state.me], h = headPos(me), span = N * C, top = 200, foot = 215; // room past the fence for the bar on top, and for the stick and the skill below
   const lead = state.cats.reduce((a, b) => (b.share > a.share + 0.01 ? b : a));
   if (match && me.lives <= 0) { if (!(lead.out > 0)) { const p = headPos(lead); cam.tx = p.x * C; cam.ty = p.y * C; } } else if (!(me.out > 0)) { cam.tx = h.x * C; cam.ty = h.y * C; }
   if (cam.tx === undefined || state.t < 0.05) { cam.x = cam.tx = h.x * C; cam.y = cam.ty = h.y * C; }
   const now = state.t + ALPHA * STEP, ck = 1 - Math.exp(-12 * Math.max(0, now - (cam.t || 0))); cam.t = now; // the same at any frame rate
   cam.x += (cam.tx - cam.x) * ck; cam.y += (cam.ty - cam.y) * ck;
-  const cx = clamp(cam.x, W / 2 - PAD, span + PAD - W / 2), cy = clamp(cam.y, H / 2 - PAD - top, span + PAD - H / 2);
+  const cx = clamp(cam.x, W / 2 - PAD, span + PAD - W / 2), cy = clamp(cam.y, H / 2 - PAD - top, span + PAD + foot - H / 2); cam.sx = h.x * C - cx + W / 2; cam.sy = h.y * C - cy + H / 2; // where the player's cat is on the screen
   const sh = state.shake > 0 ? state.shake * 26 : 0;
   clear('#5a994f'); ctx.save(); ctx.translate(Math.round(W / 2 - cx + Math.sin(state.t * 90) * sh), Math.round(H / 2 - cy + Math.cos(state.t * 77) * sh));
   ctx.drawImage(yardPic, -PAD, -PAD); ctx.drawImage(landPic, -PAD, -PAD);
@@ -868,9 +868,11 @@ function drawHud() {
   // The small map
   const M = match ? 200 : 150, mx = 26, my = 250;
   if (mapDirty) { mapDirty = false; const im = mc.createImageData(N, N); for (let k = 0; k < owner.length; k++) { const c = owner[k] < 0 ? '#b5dd8f' : state.cats[owner[k]].look.land, v = parseInt(c.slice(1), 16); im.data[k * 4] = v >> 16; im.data[k * 4 + 1] = v >> 8 & 255; im.data[k * 4 + 2] = v & 255; im.data[k * 4 + 3] = 255; } mc.putImageData(im, 0, 0); }
-  ctx.globalAlpha = 0.92; ctx.fillStyle = INK; rr(ctx, mx - 6, my - 6, M + 12, M + 12, 12); ctx.fill(); ctx.imageSmoothingEnabled = false; ctx.drawImage(miniPic, mx, my, M, M); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 1;
+  const under = !(me.out > 0) && cam.sx < mx + M + 50 && cam.sy < my + M + 60, seen = under ? 0.3 : 0.92; // the cat walks under the map: it turns clear
+  ctx.globalAlpha = seen; if (!under) { ctx.fillStyle = INK; rr(ctx, mx - 6, my - 6, M + 12, M + 12, 12); ctx.fill(); } ctx.imageSmoothingEnabled = false; ctx.drawImage(miniPic, mx, my, M, M); ctx.imageSmoothingEnabled = true; if (!under) ctx.globalAlpha = 1;
   for (const it of state.items) blob(ctx, mx + (it.x + 0.5) / N * M, my + (it.y + 0.5) / N * M, 4, '#fff');
   for (const c of state.cats) if (!(c.out > 0)) { const x = mx + c.x / N * M, y = my + c.y / N * M; const m = c.i === state.me; blob(ctx, x, y, m ? 9 : 6, INK); blob(ctx, x, y, m ? 6 : 4, m ? '#fff27a' : c.look.land); }
+  ctx.globalAlpha = 1;
   if (!(match && me.lives <= 0)) { // the stick, always in its place
     const sx = STICK.x(), sy = STICK.y(), d = stick ? Math.hypot(stick.dx, stick.dy) : 0, k = d > STICK.knob ? STICK.knob / d : 1, kx = sx + (stick ? stick.dx * k : 0), ky = sy + (stick ? stick.dy * k : 0);
     ctx.globalAlpha = stick ? 0.55 : 0.4; blob(ctx, sx, sy, STICK.r, '#fff'); ctx.globalAlpha = 0.7; ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, STICK.r, 0, TAU); ctx.stroke();
