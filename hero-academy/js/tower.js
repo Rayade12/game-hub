@@ -18,9 +18,9 @@ const nextCardFloor = n => Math.ceil(n / 10) * 10;
 /** Pays a finished floor once: a lost floor pays nothing and costs nothing. */
 function payTower(f) {
   applyIncoming();
-  const r = { win: f.over === 'win', late: f.late, floor: f.floor, gold: 0, card: null };
+  const r = { win: f.over === 'win', late: f.late, floor: f.floor, gold: 0, card: null, drop: null };
   if (r.win && f.floor === save.tower + 1) {
-    save.tower++; r.gold = floorGold(f.floor); save.gold += r.gold; if (floorCard(f.floor)) r.card = giveCard(floorCard(f.floor)); writeSave();
+    save.tower++; r.gold = floorGold(f.floor); save.gold += r.gold; if (floorCard(f.floor)) r.card = giveCard(floorCard(f.floor)); if (towerDrop(f.floor)) r.drop = giveGear(towerDrop(f.floor)); writeSave();
   }
   return r;
 }

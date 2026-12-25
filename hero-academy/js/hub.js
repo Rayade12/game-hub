@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// The hub's six tabs: 사냥 (grounds), 탑 (the tower), 고양이 (cards, team, merge, awakening), 뽑기 (draw), 게임 (the five
+// The hub's seven tabs: 사냥 (grounds), 탑 (the tower), 고양이 (cards, team, merge, awakening), 장비 (gear), 뽑기 (draw), 게임 (the five
 // games) and 보상 (while away, attendance, missions).
 'use strict';
 const GAME_INFO = {
@@ -9,12 +9,12 @@ const GAME_INFO = {
   duel: { name: '결투장', kind: '카드 대전', desc: 'AI 상대 3명' },
   fest: { name: '고양이 축제', kind: '미니게임', desc: '경기 4종 · 봇 3명' },
 };
-const TABS = [['hunt', '사냥'], ['tower', '탑'], ['cats', '고양이'], ['draw', '뽑기'], ['games', '게임'], ['gift', '보상']];
+const TABS = [['hunt', '사냥'], ['tower', '탑'], ['cats', '고양이'], ['gear', '장비'], ['draw', '뽑기'], ['games', '게임'], ['gift', '보상']];
 const HUB = {
-  tab: 'hunt', ground: 0, cat: 'orange', sel: 2, diff: 0, resetArm: 0, chain: false, note: '', noteOk: true, show: null,
-  reset() { this.resetArm = 0; this.show = null; this.ground = save.open; },
+  tab: 'hunt', ground: 0, cat: 'orange', sel: 2, diff: 0, resetArm: 0, chain: false, gc: 0, gs: 0, item: null, weakArm: 0, breakArm: null, note: '', noteOk: true, show: null,
+  reset() { this.resetArm = 0; this.item = null; this.weakArm = 0; this.show = null; this.ground = save.open; },
   update(dt) {
-    this.resetArm = Math.max(0, this.resetArm - dt);
+    this.resetArm = Math.max(0, this.resetArm - dt); this.weakArm = Math.max(0, this.weakArm - dt);
     if (this.show) { this.updateShow(dt); clicks = []; return; }
     TABS.forEach(([id], i) => { if (btnClicked('tab-' + id) || pressed('Digit' + (i + 1))) { this.tab = id; this.note = ''; sfx.click(); } });
     this[this.tab + 'Update']();
@@ -22,8 +22,8 @@ const HUB = {
   draw() {
     text('영웅 아카데미', 24, 37, 27, '#ffe08a', 'left', { stroke: '#3b1166', lw: 6 });
     TABS.forEach(([id, label], i) => {
-      const x = 218 + i * 114; button('tab-' + id, x, 12, 107, 50, label, { size: 21, selected: this.tab === id, color: this.tab === id ? '#7a3cff' : '#33235c' });
-      if ((id === 'cats' && CATS.some(c => anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id)))) || (id === 'gift' && giftReady()) || (id === 'draw' && save.gold >= tune.drawCost11)) dot(x + 99, 17);
+      const x = 214 + i * 98; button('tab-' + id, x, 12, 92, 50, label, { size: 20, selected: this.tab === id, color: this.tab === id ? '#7a3cff' : '#33235c' });
+      if ((id === 'cats' && CATS.some(c => anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id)))) || (id === 'gift' && giftReady()) || (id === 'gear' && bestGear(true)) || (id === 'draw' && save.gold >= tune.drawCost11)) dot(x + 85, 17);
     });
     if (ACCOUNT && ACCOUNT.info) cloudIcon(921, 38, 12, ACCOUNT.info.status);
     panel(950, 14, 240, 46, { r: 23 }); coinIcon(978, 37, 15); text(save.gold.toLocaleString(), 1172, 38, 25, '#ffd76a', 'right');
@@ -46,12 +46,13 @@ const HUB = {
     });
     const need = groundPower(this.ground), mine = teamPower(), ok = mine >= need;
     panel(910, 80, 330, 246);
-    text(`${this.ground + 1}. ${GROUNDS[this.ground].name}`, 1075, 112, 26, '#ffe08a');
-    text('권장 전투력', 934, 154, 18, '#cdbbf0', 'left'); text(need.toLocaleString(), 1216, 154, 22, '#fff', 'right');
-    text('우리 팀', 934, 188, 18, '#cdbbf0', 'left'); text(mine.toLocaleString(), 1216, 188, 26, ok ? '#8dffa8' : '#ff9a8a', 'right');
-    coinIcon(946, 224, 12); text(groundGold(this.ground).toLocaleString(), 966, 225, 22, '#ffd76a', 'left');
-    text('EXP', 1090, 225, 18, '#9fd6ff', 'left'); text(groundXp(this.ground).toLocaleString(), 1216, 225, 22, '#9fd6ff', 'right');
-    button('hunt-go', 934, 250, 282, 62, '사냥 시작', { color: ok ? '#2e8a4a' : '#a87a10', size: 27 });
+    text(`${this.ground + 1}. ${GROUNDS[this.ground].name}`, 1075, 106, 25, '#ffe08a');
+    text('권장 전투력', 934, 138, 18, '#cdbbf0', 'left'); text(need.toLocaleString(), 1216, 138, 22, '#fff', 'right');
+    text('우리 팀', 934, 167, 18, '#cdbbf0', 'left'); text(mine.toLocaleString(), 1216, 167, 25, ok ? '#8dffa8' : '#ff9a8a', 'right');
+    coinIcon(946, 196, 12); text(Math.round(groundGold(this.ground) * goldBonus()).toLocaleString(), 966, 197, 22, '#ffd76a', 'left');
+    text('EXP', 1090, 197, 18, '#9fd6ff', 'left'); text(groundXp(this.ground).toLocaleString(), 1216, 197, 22, '#9fd6ff', 'right');
+    const dg = dropGrades(this.ground); text(`장비 ${Math.round(tune.gearDrop * 100)}%`, 934, 228, 18, '#cdbbf0', 'left'); text('~', 1140, 228, 18, '#cdbbf0'); text(GRADES[dg[0]].name, 1128, 228, 18, GRADES[dg[0]].color, 'right'); text(GRADES[dg[2]].name, 1216, 228, 18, GRADES[dg[2]].color, 'right');
+    button('hunt-go', 934, 252, 282, 60, '사냥 시작', { color: ok ? '#2e8a4a' : '#a87a10', size: 27 });
     GROUNDS.forEach((G, i) => {
       const x = 40 + (i % 5) * 242, y = 354 + Math.floor(i / 5) * 172, w = 230, h = 160, lock = i > save.open, sel = i === this.ground;
       ctx.save(); rr(x, y, w, h, 14); ctx.clip(); drawField(i, x, y, w, h); drawMonster(G.boss, x + w / 2, y + 122, G.boss === 'dragon' ? 102 : 94, state.t); 
@@ -79,7 +80,7 @@ const HUB = {
     HEROES.forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 600 + i * 58, 306 + (i % 2) * 22, 104)); drawMonster(b.mobs[0], 960, 304, 70, state.t); drawMonster(guardOf(n), 1100, 322, 150, state.t); ctx.restore();
     text(`${n}층`, 552, 376, 34, '#ffe08a', 'left'); if (bigFloor(n)) text(GUARDS[zoneOf(n)][1], 674, 377, 24, '#fff', 'left'); text(`최고 ${save.tower}층`, 1218, 376, 21, '#cdbbf0', 'right');
     text('권장 전투력', 552, 428, 21, '#cdbbf0', 'left'); text(need.toLocaleString(), 868, 428, 27, '#fff', 'right'); text('우리 팀', 552, 470, 21, '#cdbbf0', 'left'); text(mine.toLocaleString(), 868, 470, 30, ok ? '#8dffa8' : '#ff9a8a', 'right');
-    text('첫 돌파', 912, 428, 21, '#cdbbf0', 'left'); coinIcon(1110, 427, 13); text(floorGold(n).toLocaleString(), 1218, 428, 27, '#ffd76a', 'right'); const c = nextCardFloor(n), g = floorCard(c); text(`${c}층`, 912, 470, 21, '#cdbbf0', 'left'); text(GRADES[g].name + ' 카드', 1218, 470, 24, GRADES[g].color, 'right');
+    text('첫 돌파', 912, 428, 21, '#cdbbf0', 'left'); coinIcon(1110, 427, 13); text(floorGold(n).toLocaleString(), 1218, 428, 27, '#ffd76a', 'right'); const c = nextCardFloor(n), g = floorCard(c); text(`${c}층`, 912, 470, 21, '#cdbbf0', 'left'); text(GRADES[g].name + ' 카드 + 장비', 1218, 470, 22, GRADES[g].color, 'right');
     HEROES.forEach((h, i) => { const id = save.team[h.id], x = 552 + i * 136; drawPortrait(id, x, 504, 62, 62, starsOf(id)); text(h.cls, x + 72, 522, 17, h.color, 'left'); text('Lv ' + levelOf(id), x + 72, 548, 17, '#fff', 'left'); });
     button('tower-go', 552, 604, 666, 76, `${n}층 도전`, { color: ok ? '#2e8a4a' : '#a87a10', size: 32 });
   },
@@ -139,6 +140,51 @@ const HUB = {
       button(`m-${q}-3`, x + 188, y + 4, 116, 44, '3장', { subSize: 17, sub: Math.round(mergeChance(q, 3) * 100) + '%', enabled: n >= 3, color: '#a87a10', size: 18 });
       button(`m-${q}-5`, x + 312, y + 4, 114, 44, '5장', { subSize: 17, sub: '100%', enabled: n >= 5, color: '#2e8a4a', size: 18 });
     }
+  },
+
+  // ---- 장비: what each class wears, and the bag -------------------------------------------------
+  bag() { return save.gear.filter(it => slotOf(it) === this.gs && fits(it, this.gc)).sort((a, b) => (b.on === this.gc + 1) - (a.on === this.gc + 1) || worth(b) - worth(a) || a.k - b.k).slice(0, 32); },
+  gearUpdate() {
+    for (let c = 0; c < 5; c++) for (let s = 0; s < 3; s++) if (btnClicked(`slot-${c}-${s}`)) { this.gc = c; this.gs = s; this.item = wornBy(c, s); sfx.click(); }
+    const list = this.bag(); list.forEach((it, i) => { if (btnClicked('item-' + i)) { this.item = it; sfx.click(); } });
+    if (btnClicked('gear-best')) { if (bestGear()) { sfx.up(); this.item = wornBy(this.gc, this.gs); } }
+    if (btnClicked('gear-weak')) { if (this.weakArm > 0) { const w = weakGear(); if (w.includes(this.item)) this.item = null; this.paid(breakGear(w), 180, ''); this.weakArm = 0; } else { this.weakArm = 3; sfx.click(); } }
+    const it = this.item; if (!it || !save.gear.includes(it)) { this.item = null; return; }
+    if (btnClicked('gear-wear')) { if (it.on === this.gc + 1) takeOff(it); else wear(it, this.gc); sfx.up(); }
+    if (btnClicked('gear-up') && strengthen(it)) { sfx.combo(Math.min(6, it.l)); burst(632, 172, GRADES[it.g].color, 24, 260, 5); }
+    if (this.breakArm && (this.breakArm.it !== it || (this.breakArm.t -= 1 / 60) <= 0)) this.breakArm = null;
+    if (btnClicked('gear-break')) { if (this.breakArm) { this.item = this.breakArm = null; this.paid(breakGear([it]), 900, ''); } else { this.breakArm = { it, t: 3 }; sfx.click(); } }
+  },
+  gearDraw() {
+    panel(40, 84, 480, 618);
+    HEROES.forEach((h, c) => {
+      const y = 98 + c * 102, id = save.team[h.id]; if (c) { ctx.fillStyle = 'rgba(160,130,220,0.18)'; ctx.fillRect(56, y - 5, 448, 2); }
+      drawPortrait(id, 58, y + 6, 76, 76, starsOf(id)); text(h.cls, 146, y + 26, 19, h.color, 'left'); text('+' + Math.round((gearPower(h.id) - 1) * 100) + '%', 146, y + 58, 22, '#8dffa8', 'left');
+      for (let s = 0; s < 3; s++) {
+        const x = 244 + s * 90, it = wornBy(c, s), on = this.gc === c && this.gs === s; buttons.push({ id: `slot-${c}-${s}`, x, y: y + 3, w: 82, h: 82 });
+        if (it) drawGear(it, x, y + 3, 82); else { rr(x, y + 3, 82, 82, 13); ctx.fillStyle = 'rgba(30,18,60,0.8)'; ctx.fill(); ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = '#7a68a8'; ctx.stroke(); ctx.setLineDash([]); text(SLOTS[s], x + 41, y + 45, 17, '#a99ccc'); }
+        if (on) { rr(x - 4, y - 1, 90, 90, 16); ctx.lineWidth = 4; ctx.strokeStyle = '#ffd76a'; ctx.stroke(); }
+      }
+    });
+    const weak = weakGear(), wg = weak.reduce((a, it) => a + breakGold(it), 0);
+    button('gear-best', 58, 620, 214, 66, '자동 장착', { enabled: bestGear(true), color: '#2e8a4a', size: 23 });
+    button('gear-weak', 286, 620, 216, 66, this.weakArm ? '한 번 더 = 분해' : '약한 장비 분해', { enabled: weak.length > 0, color: this.weakArm ? '#a0303a' : '#5b4a8a', size: 20, subSize: 16, sub: `${weak.length}개 · +${wg.toLocaleString()}G` });
+
+    panel(540, 84, 700, 618); const it = this.item, h = HEROES[this.gc];
+    if (it) {
+      drawGear(it, 562, 104, 140); text(gearName(it), 724, 126, 27, '#fff', 'left'); text(GRADES[it.g].name, 1218, 126, 22, GRADES[it.g].color, 'right');
+      text(gearText(it), 724, 168, 24, '#8dffa8', 'left'); if (it.l < tune.gearMax) { text('▶ ' + gearText({ ...it, l: it.l + 1 }).split(' ').pop(), 960, 168, 20, '#9fd6ff', 'left'); }
+      text(it.on ? HEROES[it.on - 1].cls + ' 장착 중' : '가방', 1218, 168, 18, it.on ? HEROES[it.on - 1].color : '#a99ccc', 'right');
+      const mine = it.on === this.gc + 1, full = it.l >= tune.gearMax; button('gear-wear', 724, 196, 156, 50, mine ? '빼기' : h.cls + ' 장착', { color: mine ? '#4a3a6a' : '#2e8a4a', size: 19 });
+      button('gear-up', 892, 196, 176, 50, full ? '강화 최고' : `강화 +${it.l + 1}`, { enabled: !full && save.gold >= upCost(it), color: '#a87a10', size: 19, subSize: 15, sub: full ? '' : upCost(it).toLocaleString() + 'G' });
+      button('gear-break', 1080, 196, 138, 50, this.breakArm ? '한 번 더' : '분해', { enabled: !it.on, color: this.breakArm ? '#c0303a' : '#8a3040', size: 19, subSize: 15, sub: '+' + breakGold(it).toLocaleString() + 'G' });
+    } else { text(`${h.cls} · ${SLOTS[this.gs]}`, 890, 150, 28, h.color); text('사냥터 우두머리 · 탑 10층마다 획득', 890, 198, 19, '#cdbbf0'); }
+    ctx.fillStyle = 'rgba(160,130,220,0.25)'; ctx.fillRect(562, 262, 656, 2); text(`${h.cls} · ${SLOTS[this.gs]}`, 562, 288, 20, h.color, 'left'); text(`가방 ${save.gear.length} / ${tune.gearBag}`, 1218, 288, 18, '#cdbbf0', 'right');
+    const list = this.bag(); if (!list.length) text('없음', 890, 470, 26, '#8d86a0');
+    list.forEach((o, i) => {
+      const x = 562 + i % 8 * 83, y = 308 + Math.floor(i / 8) * 95; buttons.push({ id: 'item-' + i, x, y, w: 76, h: 90 }); drawGear(o, x, y, 74, { on: o === it });
+      text(gearText(o).split(' ').pop(), x + 37, y + 84, 15, '#cfe8d6'); if (o.on) { rr(x + 3, y + 3, 24, 22, 6); ctx.fillStyle = HEROES[o.on - 1].color; ctx.fill(); text(HEROES[o.on - 1].cls[0], x + 15, y + 15, 14, '#1a0b2e'); }
+    });
   },
 
   // ---- 뽑기 --------------------------------------------------------------------------

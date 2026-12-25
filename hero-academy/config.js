@@ -101,6 +101,21 @@ window.CONFIG = {
   twCard10: { value: 4, min: 1, max: 6, step: 1 },                 // 10층마다 카드 등급 (4 = 다이아)
   twCard50: { value: 5, min: 1, max: 6, step: 1 },                 // 50층마다 카드 등급 (5 = 레전드)
 
+  // ---- 장비 ----------------------------------------------------------------------------
+  gear_1: { value: 0.08, min: 0, max: 3, step: 0.01 },             // 등급별 능력치 (무기 = 공격력, 방어구 = 체력)
+  gear_2: { value: 0.14, min: 0, max: 3, step: 0.01 }, gear_3: { value: 0.22, min: 0, max: 3, step: 0.01 }, gear_4: { value: 0.32, min: 0, max: 3, step: 0.01 },
+  gear_5: { value: 0.45, min: 0, max: 3, step: 0.01 }, gear_6: { value: 0.6, min: 0, max: 3, step: 0.01 },
+  gearLevel: { value: 0.1, min: 0, max: 1, step: 0.01 },           // 강화 한 단계의 능력치 증가 (+10이면 두 배)
+  gearMax: { value: 10, min: 1, max: 30, step: 1 },                // 최대 강화
+  gearCost: { value: 100, min: 0, max: 5000, step: 10 },           // 강화 비용 = 이 값 × 등급 × 다음 단계
+  gearSell: { value: 15, min: 0, max: 500, step: 5 },              // 분해 골드 = 이 값 × 등급² (+ 강화에 쓴 골드)
+  gearDrop: { value: 0.35, min: 0, max: 1, step: 0.05 },           // 사냥에 성공했을 때 장비가 나올 확률
+  gearRare1: { value: 0.25, min: 0, max: 1, step: 0.01 },          // 나온 장비가 한 등급 높을 확률
+  gearRare2: { value: 0.05, min: 0, max: 1, step: 0.01 },          // 두 등급 높을 확률
+  gearBag: { value: 60, min: 20, max: 200, step: 10 },             // 가방 크기
+  charm_atk: { value: 0.6, min: 0, max: 2, step: 0.05 }, charm_hp: { value: 0.6, min: 0, max: 2, step: 0.05 }, // 장신구: 등급별 능력치의 몇 배인가
+  charm_skill: { value: 0.5, min: 0, max: 2, step: 0.05 }, charm_guard: { value: 0.3, min: 0, max: 0.4, step: 0.05 }, charm_gold: { value: 0.1, min: 0, max: 1, step: 0.05 },
+
   // ---- 공통 콤보 연출 ------------------------------------------------------------------
   shakeAmount: { value: 7, min: 0, max: 20, step: 1 },             // 콤보 화면 흔들림 (px)
   bannerTime: { value: 1.1, min: 0.3, max: 3, step: 0.1 },         // "COMBO ×N" 표시 시간 (초)

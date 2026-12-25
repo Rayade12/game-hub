@@ -102,11 +102,12 @@ const HUNT = {
     if (state.t - this.waveT < 1.1) { const last = f.wave === end; text(last ? (this.floor ? (bigFloor(this.floor) ? GUARDS[this.gi][1] : '수호자!') : '우두머리!') : `${f.wave + 1} / ${end + 1}`, W / 2, 170, last ? 60 : 46, last ? '#ff7a6a' : '#fff', 'center', { stroke: OUT, lw: 9 }); }
     if (this.pay) this.drawPay();
   },
+  drawDrop(d, x, y, s) { drawGear(d.it, x, y, s); text(`${GRADES[d.it.g].name} ${gearName(d.it)}`, x + s + 12, y + s / 2 - 9, 20, GRADES[d.it.g].color, 'left'); text(gearFor(d.it) + ' · ' + gearText(d.it), x + s + 12, y + s / 2 + 14, 17, '#e8dcff', 'left'); },
   drawTowerPay() {
     const p = this.pay, y = 130; ctx.fillStyle = 'rgba(8,4,24,0.72)'; ctx.fillRect(-20, -20, W + 40, H + 40); panel(W / 2 - 320, y, 640, 450, { glow: p.win ? '#ffd76a' : '#ff6a6a' });
     text(p.win ? `${p.floor}층 돌파` : p.late ? '시간 초과' : `${p.floor}층 실패`, W / 2, y + 58, 50, p.win ? '#ffd76a' : '#ff8080', 'center', { stroke: '#2a0c46', lw: 7 });
     const go = p.win ? p.floor + 1 : p.floor;
-    if (p.card) { drawHeroCard(p.card.id, W / 2 - 190, y + 100, 140, p.card.g, { glow: GRADES[p.card.g].color }); text(GRADES[p.card.g].name + ' 카드', W / 2 + 90, y + 160, 28, GRADES[p.card.g].color); coinIcon(W / 2 + 40, y + 222, 19); text('+' + p.gold.toLocaleString(), W / 2 + 68, y + 223, 32, '#ffd76a', 'left'); }
+    if (p.card) { drawHeroCard(p.card.id, W / 2 - 190, y + 100, 140, p.card.g, { glow: GRADES[p.card.g].color }); text(GRADES[p.card.g].name + ' 카드', W / 2 + 90, y + 160, 28, GRADES[p.card.g].color); coinIcon(W / 2 + 40, y + 222, 19); text('+' + p.gold.toLocaleString(), W / 2 + 68, y + 223, 32, '#ffd76a', 'left'); if (p.drop) this.drawDrop(p.drop, W / 2 + 10, y + 268, 60); }
     else if (p.win) { coinIcon(W / 2 - 50, y + 180, 26); text('+' + p.gold.toLocaleString(), W / 2 - 14, y + 181, 42, '#ffd76a', 'left'); }
     else { text('권장 전투력', W / 2 - 150, y + 160, 22, '#cdbbf0', 'left'); text(floorPower(p.floor).toLocaleString(), W / 2 + 150, y + 160, 26, '#fff', 'right'); text('우리 팀', W / 2 - 150, y + 204, 22, '#cdbbf0', 'left'); text(teamPower().toLocaleString(), W / 2 + 150, y + 204, 28, teamPower() >= floorPower(p.floor) ? '#8dffa8' : '#ff9a8a', 'right'); }
     button('hunt-back', W / 2 - 230, y + 366, 220, 60, '돌아가기', { color: '#4a3a6a', size: 23 }); const left = Math.max(0, Math.ceil((p.card ? 3 : 1.5) - this.payT));
@@ -124,7 +125,8 @@ const HUNT = {
       text('Lv ' + levelOf(u.id), x + 60, y + 302, 22, u.up ? '#9fffb0' : '#fff'); if (u.up) text('▲' + u.up, x + 60, y + 178, 22, '#9fffb0', 'center', { stroke: OUT });
       bar(x, y + 320, 120, 16, u.full ? 1 : c.xp / xpNeed(c.lv), u.full ? '#ffcf3a' : '#5ab0ff', u.full ? '최고' : '');
     });
-    if (p.opened) text('새 사냥터 열림 · ' + GROUNDS[this.gi + 1].name, W / 2, y + 366, 23, '#9fffb0');
+    if (p.opened) text('새 사냥터 열림 · ' + GROUNDS[this.gi + 1].name, p.drop ? W / 2 - 190 : W / 2, y + 366, 22, '#9fffb0');
+    if (p.drop) this.drawDrop(p.drop, p.opened ? W / 2 + 60 : W / 2 - 130, y + 341, 48);
     const more = p.win && this.gi < 9, n = more ? 3 : 2, w = 220, x0 = W / 2 - (n * w + (n - 1) * 20) / 2;
     button('hunt-back', x0, y + 394, w, 58, '돌아가기', { color: '#4a3a6a', size: 22 });
     button('hunt-again', x0 + w + 20, y + 394, w, 58, this.again && p.win ? `다시 ${Math.max(0, Math.ceil(2.5 - this.payT))}` : '다시', { color: '#7a3cff', size: 22 });

@@ -220,6 +220,20 @@ const MONSTER_ART = { slime: { size: 0.92 }, bat: { size: 0.86, up: 0.16 }, gobl
   treant: { size: 1.25 }, spider: { size: 0.95 }, orc: { size: 1.25 }, mummy: { size: 1.18 }, yeti: { size: 1.15 }, // the tower's guardians
   clockwork: { size: 1.12 }, vampire: { size: 1.18 }, witch: { size: 1.2, up: 0.1 }, serpent: { size: 1.2 }, lion: { size: 1.2 } };
 for (const k in MONSTER_ART) { const im = new Image(); im.src = `assets/monsters/${k}.webp`; ART['mon-' + k] = im; }
+// The user's gear pictures (assets/gear): one for two grades; which kinds have which tiers is in js/gear.js.
+for (let t = 1; t <= 3; t++) for (let k = 0; k < 15; k++) if (tierOf({ k, g: t * 2 }) === t) { const im = new Image(); im.src = `assets/gear/${k}-${t}.webp`; ART[`gear-${k}-${t}`] = im; }
+/** An item in a square of its grade's colour, with its strength step. */
+function drawGear(it, x, y, s, opts = {}) {
+  const G = GRADES[it.g], im = ART[`gear-${it.k}-${tierOf(it)}`]; ctx.save();
+  rr(x, y, s, s, s * 0.16); const g = ctx.createRadialGradient(x + s / 2, y + s / 2, s * 0.1, x + s / 2, y + s / 2, s * 0.75); g.addColorStop(0, '#5a4690'); g.addColorStop(1, '#1c1040'); ctx.fillStyle = g; ctx.fill();
+  ctx.globalAlpha = 0.28; ctx.fillStyle = G.color; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = opts.on ? 5 : 3; ctx.strokeStyle = opts.on ? '#ffffff' : G.color; ctx.stroke();
+  if (artReady(im)) { // a long upright weapon lies across the square, so it is not a thin line
+    const iw = im.naturalWidth, ih = im.naturalHeight, long = ih > iw * 1.7, k = s * (long ? 1 : 0.84) / Math.max(iw, ih), w = iw * k, h = ih * k;
+    ctx.save(); ctx.translate(x + s / 2, y + s / 2); if (long) ctx.rotate(it.k === 0 ? Math.PI * 1.25 : Math.PI / 4); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
+  }
+  if (it.l) text('+' + it.l, x + s - 6, y + 14, Math.max(14, s * 0.22), '#ffe08a', 'right', { stroke: OUT, lw: 4 });
+  ctx.restore();
+}
 /** A monster standing at (x, y), about s px tall, facing left (opts.right: mirrored). Until its picture is loaded, the drawn shape. */
 function drawMonster(kind, x, y, s, t = 0, opts = {}) {
   const im = ART['mon-' + kind], A = MONSTER_ART[kind];

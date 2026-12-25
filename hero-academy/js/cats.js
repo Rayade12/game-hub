@@ -29,7 +29,7 @@ function freshSave() {
   const cats = Object.fromEntries(CATS.map((c, i) => [c.id, { n: [i < 5 ? 1 : 0, 0, 0, 0, 0, 0], lv: 1, xp: 0, aw: 0 }]));
   return { gold: tune.startGold, cats, team: { knight: 'orange', mage: 'blue', archer: 'grey', assassin: 'black', priest: 'white' },
     wish: null, open: 0, wins: Array(10).fill(0), draws: 0, luck: newLuck(), t: 0,
-    tower: 0, idleAt: Date.now(), att: { n: 0, day: 0 }, daily: { day: 0, n: {}, got: [] },
+    tower: 0, gear: [], idleAt: Date.now(), att: { n: 0, day: 0 }, daily: { day: 0, n: {}, got: [] },
     clears: Object.fromEntries(GAME_IDS.map(g => [g, { easy: 0, normal: 0, hard: 0 }])) };
 }
 /** Where a new player's luck starts: the address's seed for a check, else the time. */
@@ -40,6 +40,7 @@ function readSave(s) {
   if (!s || typeof s !== 'object' || !s.cats) return f;
   f.gold = num(s.gold, 0, 1e12, f.gold); f.open = num(s.open, 0, 9, 0); f.draws = num(s.draws, 0, 1e9, 0); f.t = num(s.t, 0, 1e14, 0); f.luck = num(s.luck, 0, 4294967295, f.luck);
   for (const c of CATS) { const o = s.cats[c.id]; if (!o || !Array.isArray(o.n)) continue; const k = f.cats[c.id]; k.n = k.n.map((_, i) => num(o.n[i], 0, 1e6, 0)); k.lv = num(o.lv, 1, 999, 1); k.xp = num(o.xp, 0, 1e9, 0); k.aw = num(o.aw, 0, 30, 0); }
+  f.gear = readGear(s.gear);
   f.tower = num(s.tower, 0, 1e5, 0);
   f.idleAt = num(s.idleAt, 0, f.idleAt, f.idleAt); // a save from before, or from a clock ahead, starts gathering now
   if (s.att) f.att = { n: num(s.att.n, 0, 1e6, 0), day: num(s.att.day, 0, 1e6, 0) };
@@ -101,7 +102,7 @@ const xpNeed = lv => Math.round(tune.xpBase * Math.pow(lv, tune.xpGrowth));
 const huntPower = id => Math.pow(tune.gradePower, starsOf(id) - 1) * (1 + tune.levelPower * (levelOf(id) - 1)) * (1 + tune.awPower * awOf(id));
 /** Strength in the five games: a gentler scale, x1 to about x2.5, and a little from awakening. */
 const heroPower = id => (1 + tune.awShare * awOf(id)) * (1 + tune.starPower * (starsOf(id) - 1 + tune.levelShare * (levelOf(id) - 1) / (levelCap(starsOf(id)) - 1)));
-const teamPower = () => Math.round(HEROES.reduce((a, h) => a + huntPower(h.id) * 100, 0));
+const teamPower = () => Math.round(HEROES.reduce((a, h) => a + huntPower(h.id) * gearPower(h.id) * 100, 0));
 /** Hunting experience for one cat; it stops at the grade's top level. Returns the levels gained. */
 function gainXp(id, xp) {
   const c = save.cats[catId(id)], cap = levelCap(gradeOf(id)); let up = 0;
