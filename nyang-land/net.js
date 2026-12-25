@@ -90,7 +90,7 @@
       read(x, r.val); show(x); if (x.want) { x.want = false; window.NyangNet.start(); }
       x.offs.push(d.on('landRooms/' + x.rid + '/info', function (info) {
         if (x.dead || !info) return;
-        if (x.info) { if (info.host !== x.info.host) { x.info.host = info.host; x.h.host(info.host); } return; }
+        if (x.info) { if (info.host !== x.info.host) { x.info.host = info.host; x.h.host(info.host); hearAll(x); } return; }
         if (!info.seats.some(function (q) { return q.s === x.sid; })) { enterLobby(x); return; } // 한발 늦음
         enterRoom(x, info, false);
       }));
@@ -135,9 +135,14 @@
       d.stay('landLobby/seats/' + x.sid); d.gone(room + '/pos/' + x.sid);
       x.offs.push(d.on(room + '/snap', function (v) { if (v && !x.dead) x.h.snap(v); }));
       x.offs.push(d.on(room + '/land', function (v) { if (v && !x.dead) x.h.land(v); }));
-      x.offs.push(d.on(room + '/pos', function (v) { if (!x.dead) { x.pos = v || {}; x.h.pos(x.pos); } }));
     }
-    x.h.info(x.info, x.sid, solo);
+    x.h.info(x.info, x.sid, solo); hearAll(x);
+  }
+  /** 모두의 위치는 심판(방장)만 받습니다. 10명이 서로 다 받으면 전달량이 너무 커집니다. */
+  function hearAll(x) {
+    if (x.dead || x.solo || x.hearing || x.info.host !== x.sid) return;
+    x.hearing = true;
+    x.offs.push(x.d.on(x.room + '/pos', function (v) { if (!x.dead) { x.pos = v || {}; x.h.pos(x.pos); } }));
   }
 
   window.NyangNet = {
@@ -164,8 +169,9 @@
       if (!x.info) { if (x.rid) { quietly(x.d.set('landLobby/seats/' + x.sid, null)); x.d.stay('landLobby/seats/' + x.sid); } return; }
       var rest = Object.keys(x.pos).filter(function (k) { return k !== x.sid; });
       quietly(x.d.set(x.room + '/pos/' + x.sid, null)); x.d.stay(x.room + '/pos/' + x.sid);
+      if (x.info.host !== x.sid) return; // 심판이 아니면 자기 자리만 비웁니다
       if (!rest.length) ['snap', 'land', 'info'].forEach(function (k) { quietly(x.d.set(x.room + '/' + k, null)); });
-      else if (x.info.host === x.sid) quietly(x.d.set(x.room + '/info/host', rest[0]));
+      else quietly(x.d.set(x.room + '/info/host', rest[0]));
     },
     /** 방장이 말이 없을 때: 아직 그 방장이면 내가 이어받습니다. */
     takeOver: function (old) {

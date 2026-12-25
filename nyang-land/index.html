@@ -99,10 +99,23 @@ const CATS = [
   { id: 'bengal', name: '벵갈', land: '#e3b268', dark: '#7f501f', mark: '#7a4a20', kind: 'spot' },
 ];
 const LOOKALIKE = { orange: 'bengal', bengal: 'orange', grey: 'blue', blue: 'grey', black: 'choco', choco: 'black', white: 'siamese', siamese: 'white', calico: '' };
+/** Together there are ten: a tenth cat, and a land colour for each that no other has. */
+const MINT = { id: 'mint', name: '민트', land: '#3fd0b0', dark: '#157a66', mark: '#8ff0da', kind: 'paw' };
+const MATCH_CATS = [...CATS, MINT];
+const MATCH_LAND = {
+  orange: ['#ff9d33', '#b45a06', '#e57c12'], grey: ['#b3b3bf', '#62606b', '#8f8c99'], black: ['#4c4854', '#1f1c24', '#f3eeea'], white: ['#fff6fa', '#d08fa8', '#ffb3c8'], calico: ['#ffe14f', '#a5790c', '#f28a35'],
+  siamese: ['#cda3f2', '#7444a3', '#a874d8'], blue: ['#5a8ef2', '#24499a', '#93b8ff'], choco: ['#8d5236', '#432113', '#6b3a22'], bengal: ['#ee6a5b', '#962a20', '#b8392d'], mint: ['#3fd0b0', '#157a66', '#8ff0da'],
+};
+const matchLook = {}; for (const c of MATCH_CATS) { const [land, dark, mark] = MATCH_LAND[c.id]; matchLook[c.id] = { ...c, id: c.id + '-match', land, dark, mark }; }
 const KINDS = { lazy: '느긋이', greedy: '욕심쟁이', hunter: '사냥꾼' };
-const catOf = id => CATS.find(c => c.id === id);
+const catOf = id => MATCH_CATS.find(c => c.id === id);
 const FACE = {}, SHADE = {};
 for (const c of CATS) { const im = new Image(); im.src = `assets/face-${c.id}.png`; FACE[c.id] = im; }
+FACE.mint = document.createElement('canvas'); FACE.mint.width = 0; // the white cat's face, dyed
+FACE.white.addEventListener('load', () => {
+  const im = FACE.white, cv = FACE.mint; cv.width = im.width; cv.height = im.height; const g = cv.getContext('2d');
+  g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = '#8fe9d3'; g.fillRect(0, 0, cv.width, cv.height); g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
+});
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mix = (a, b, k) => a + (b - a) * k;
@@ -184,7 +197,7 @@ function reset() {
   state = { t: 0, st, me: match ? match.me : 0, cats: [], items: [], itemT: 1.5, lives: tune.lives, fx: [], notes: [], captures: 0, shake: 0, ending: 0, won: false, winner: -1, reason: '', opened: '', share: 0, log: [] };
   list.forEach((r, i) => {
     const a = Math.PI / 2 + (i - state.me) / list.length * TAU * (match ? 0 : 1) + (match ? Math.PI / 4 + i / list.length * TAU : 0), R = N * 0.32;
-    const c = { i, id: r.id, kind: r.kind, ai: r.kind === 'me' ? 'greedy' : r.kind, s: r.s, bot: r.kind !== 'me', look: catOf(r.id), x: 0, y: 0, px: 0, py: 0, a: -Math.PI / 2, want: null, cells: [], pts: [], out: 0, still: true,
+    const c = { i, id: r.id, kind: r.kind, ai: r.kind === 'me' ? 'greedy' : r.kind, s: r.s, bot: r.kind !== 'me', look: match ? matchLook[r.id] : catOf(r.id), x: 0, y: 0, px: 0, py: 0, a: -Math.PI / 2, want: null, cells: [], pts: [], out: 0, still: true,
       fish: 0, box: 0, count: 0, share: 0, showShare: 0, plan: [], mode: 'rest', wait: 0.5 + rng(), lookT: rng(), chase: 0, squash: 0, ep: 0, path: [], heard: 0, tx: 0, ty: 0, tailOn: false };
     state.cats.push(c); settle(c, Math.round(N / 2 + Math.cos(a) * R), Math.round(N / 2 + Math.sin(a) * R)); c.tx = c.x; c.ty = c.y;
   });
@@ -359,7 +372,7 @@ function nearestHome(c) {
 }
 /** A loop out of the land and back: the best of a few tries, by how much new ground it closes in. */
 function planLoop(c) {
-  const reach = tune[c.ai + 'Reach'] * (0.7 + rng() * 0.6); let best = null, bs = 0;
+  const reach = (match ? tune.mpReach : 1) * tune[c.ai + 'Reach'] * (0.7 + rng() * 0.6); let best = null, bs = 0;
   for (let n = 0; n < 9; n++) {
     const a = rng() * TAU, side = rng() < 0.5 ? 1 : -1, w = reach * (0.8 + rng() * 0.5), dx = Math.cos(a), dy = Math.sin(a);
     let ex = c.x, ey = c.y, walk = 0;
@@ -417,9 +430,8 @@ function think(c, dt) {
 const NET = window.NyangNet;
 const net = { role: 'off', sid: '', host: '', solo: true, logN: 0, sendT: 0, landT: 0, landDirty: true, held: 0, land: null, quiet: 0, n: 0, moved: 0, sent: '', tried: 0 };
 let lobby = null; // the waiting room as last heard: { seats, me, startAt, online, why }
-const alike = (a, b) => a === b || LOOKALIKE[a] === b;
-/** The wanted cat, or, when it (or its lookalike) is taken, the first one that is not. */
-function pickSeatCat(want, taken) { const ok = id => !taken.some(t => alike(t, id)); return ok(want) ? want : (CATS.find(c => ok(c.id)) || CATS[0]).id; }
+/** The wanted cat, or, when it is taken, the first one that is not. */
+function pickSeatCat(want, taken) { const ok = id => !taken.includes(id); return ok(want) ? want : (MATCH_CATS.find(c => ok(c.id)) || CATS[0]).id; }
 function makeInfo(people, me) {
   const seats = people.map(p => ({ s: p.s, c: p.c })), kinds = ['hunter', 'greedy', 'greedy'];
   for (let i = 0; seats.length < tune.mpSeats; i++) seats.push({ c: pickSeatCat(CATS[(i * 4 + 5) % CATS.length].id, seats.map(q => q.c)), k: kinds[i % 3] });
@@ -439,12 +451,13 @@ function startMatch(info, sid, solo) {
   reset(); stick = null; cam.tx = undefined; cam.t = 0; scene = 'play'; sfx.win();
 }
 function leaveMatch() { NET.leave(); match = null; lobby = null; net.role = 'off'; net.solo = true; }
-const packLand = () => { let out = '', k = 0; while (k < owner.length) { let e = k; while (e < owner.length && owner[e] === owner[k]) e++; out += 'abcdefghi'[owner[k] + 1] + (e - k); k = e; } return JSON.stringify({ h: net.sid, g: out, i: state.items.map(i => [i.k, i.x, i.y]) }); };
+const LAND_KEY = 'abcdefghijk'; // nobody's, then one letter a seat
+const packLand = () => { let out = '', k = 0; while (k < owner.length) { let e = k; while (e < owner.length && owner[e] === owner[k]) e++; out += LAND_KEY[owner[k] + 1] + (e - k); k = e; } return JSON.stringify({ h: net.sid, g: out, i: state.items.map(i => [i.k, i.x, i.y]) }); };
 /** The host's land takes the place of ours; only what differs is repainted. */
 function takeLand(v) {
   const d = JSON.parse(v); if (d.h !== net.host) return;
   let k = 0, x0 = N, y0 = N, x1 = -1, y1 = -1;
-  for (const m of d.g.matchAll(/([a-i])(\d+)/g)) { const o = 'abcdefghi'.indexOf(m[1]) - 1; for (let e = Math.min(owner.length, k + Number(m[2])); k < e; k++) if (owner[k] !== o) { owner[k] = o; const x = k % N, y = (k / N) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } }
+  for (const m of d.g.matchAll(/([a-k])(\d+)/g)) { const o = LAND_KEY.indexOf(m[1]) - 1; for (let e = Math.min(owner.length, k + Number(m[2])); k < e; k++) if (owner[k] !== o) { owner[k] = o; const x = k % N, y = (k / N) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } }
   state.items = d.i.map(([kind, x, y]) => ({ k: kind, x, y }));
   if (x1 >= 0) { recount(); bake(x0, y0, x1 + 1, y1 + 1); }
 }
@@ -508,7 +521,7 @@ function netStep(dt) {
   net.sendT -= dt; net.landT -= dt;
   if (net.role === 'host') {
     if (net.sendT <= 0) { net.sendT = tune.mpSend; NET.send('snap', packSnap()); }
-    if (net.landDirty && net.landT <= 0) { net.landT = tune.mpSend * 2; net.landDirty = false; NET.send('land', packLand()); }
+    if (net.landDirty && net.landT <= 0) { net.landT = tune.mpLandSend; net.landDirty = false; NET.send('land', packLand()); }
     return;
   }
   net.held -= dt; if (net.land && net.held <= 0) takeLandNow();
@@ -768,7 +781,7 @@ function drawHud() {
   iconButton('full', 532, 164, toggleFull); iconButton('sound', 604, 164, toggleSound); iconButton('pause', 676, 164, () => { if (!state.ending) scene = 'pause'; });
   let ex = 50; for (const [k, v, m] of [['fish', me.fish, tune.fishTime], ['box', me.box, tune.boxTime]]) if (v > 0) { blob(ctx, ex, 276, 32, '#fff8ea'); ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(ex, 276, 32, -Math.PI / 2, -Math.PI / 2 + TAU * v / m); ctx.stroke(); thing(ctx, k, ex, 276, 17); ex += 78; }
   // The small map
-  const M = 150, mx = W - M - 20, my = H - M - 20;
+  const M = match ? 200 : 150, mx = W - M - 20, my = H - M - 20;
   if (mapDirty) { mapDirty = false; const im = mc.createImageData(N, N); for (let k = 0; k < owner.length; k++) { const c = owner[k] < 0 ? '#b5dd8f' : state.cats[owner[k]].look.land, v = parseInt(c.slice(1), 16); im.data[k * 4] = v >> 16; im.data[k * 4 + 1] = v >> 8 & 255; im.data[k * 4 + 2] = v & 255; im.data[k * 4 + 3] = 255; } mc.putImageData(im, 0, 0); }
   ctx.globalAlpha = 0.92; ctx.fillStyle = INK; rr(ctx, mx - 6, my - 6, M + 12, M + 12, 12); ctx.fill(); ctx.imageSmoothingEnabled = false; ctx.drawImage(miniPic, mx, my, M, M); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 1;
   for (const it of state.items) blob(ctx, mx + (it.x + 0.5) / N * M, my + (it.y + 0.5) / N * M, 4, '#fff');
@@ -795,14 +808,14 @@ function lawn() {
 }
 /** The end of a match together: everyone in order of land. */
 function drawRanks() {
-  scenes.play.draw(); veil(); const y = H / 2, list = [...state.cats].sort((a, b) => (b.i === state.winner) - (a.i === state.winner) || b.share - a.share), h = 104;
-  panel(70, y - 330, 580, 660, 44); label(state.won ? '승리!' : `${list.findIndex(c => c.i === state.me) + 1}등`, W / 2, y - 330, 84, state.won ? '#ffe27a' : '#fff');
+  scenes.play.draw(); veil(); const y = H / 2, list = [...state.cats].sort((a, b) => (b.i === state.winner) - (a.i === state.winner) || b.share - a.share), h = 74, top = y - 490;
+  panel(70, top, 580, 70 + list.length * h + 110, 44); label(state.won ? '승리!' : `${list.findIndex(c => c.i === state.me) + 1}등`, W / 2, top, 84, state.won ? '#ffe27a' : '#fff');
   list.forEach((c, i) => {
-    const ry = y - 206 + i * h; if (c.i === state.me) { ctx.fillStyle = '#ffe9b8'; rr(ctx, 90, ry - 46, 540, 92, 24); ctx.fill(); }
-    label(String(i + 1), 132, ry, 44, i ? '#fff' : '#ffd23f'); face(ctx, c.id, 224, ry, 92); if (!i) crown(ctx, 224, ry - 46, 17);
+    const ry = top + 100 + i * h; if (c.i === state.me) { ctx.fillStyle = '#ffe9b8'; rr(ctx, 90, ry - 35, 540, 70, 22); ctx.fill(); }
+    label(String(i + 1), 132, ry, 40, i ? '#fff' : '#ffd23f'); face(ctx, c.id, 224, ry, 68); if (!i) crown(ctx, 224, ry - 36, 14);
     label(c.i === state.me ? '나' : c.kind === 'me' ? c.look.name : 'AI', 300, ry, 34, INK, null, 'left'); label(`${c.share.toFixed(1)}%`, 610, ry, 40, INK, null, 'right');
   });
-  button('한 번 더', 190, y + 194, 340, 92, goLobby); button('처음으로', 230, y + 352, 260, 72, goHome, '#a9d6f5', 32);
+  const by = top + 78 + list.length * h; button('한 번 더', 190, by, 340, 84, goLobby); button('처음으로', 230, by + 118, 260, 72, goHome, '#a9d6f5', 32);
 }
 function pickCat(d) { const n = save.open; const i = CATS.findIndex(c => c.id === save.cat); save.cat = CATS[(i + d + n) % n].id; writeSave(); reset(); }
 const scenes = {
@@ -853,10 +866,10 @@ const scenes = {
       const st = !v ? ['연결 중' + '.'.repeat(1 + Math.floor(T * 2) % 3), '#d9cbb2'] : v.online ? [n > 1 ? `온라인 · ${n}명` : '온라인 · 대기 중', '#a8e08a'] : [v.why === 'login' ? '로그인 필요 · AI 대결' : '연결 안 됨 · AI 대결', '#ffcf8a'];
       panel(150, 200, 420, 64, 32, st[1]); label(st[0], W / 2, 233, 30, INK, null);
       for (let i = 0; i < tune.mpSeats; i++) {
-        const x = 40 + i % 2 * 330, y = 310 + ((i / 2) | 0) * 290, q = v && v.seats[i], look = q && catOf(q.c);
-        panel(x, y, 310, 262, 36, q ? look.land : '#e6e2cf'); if (q) { ctx.save(); rr(ctx, x + 3, y + 3, 304, 256, 33); ctx.clip(); ctx.fillStyle = fur(look); ctx.fill(); ctx.restore(); }
-        if (q) { face(ctx, q.c, x + 155, y + 112 + Math.sin(T * 3 + i) * 5, 178); label(q.s === v.me ? '나' : '참가', x + 155, y + 222, 38, q.s === v.me ? '#fff27a' : '#fff'); }
-        else { ctx.globalAlpha = 0.45; shade(ctx, 'orange', x + 155, y + 112, 150); ctx.globalAlpha = 1; label(left >= 0 ? 'AI' : '빈자리', x + 155, y + 222, 34, '#fff'); }
+        const x = 40 + i % 2 * 330, y = 296 + ((i / 2) | 0) * 122, q = v && v.seats[i], look = q && matchLook[q.c];
+        panel(x, y, 310, 104, 28, q ? look.land : '#e6e2cf'); if (q) { ctx.save(); rr(ctx, x + 3, y + 3, 304, 98, 25); ctx.clip(); ctx.fillStyle = fur(look); ctx.fill(); ctx.restore(); }
+        if (q) { face(ctx, q.c, x + 76, y + 50 + Math.sin(T * 3 + i) * 3, 104); label(q.s === v.me ? '나' : '참가', x + 212, y + 53, 38, q.s === v.me ? '#fff27a' : '#fff'); }
+        else { ctx.globalAlpha = 0.45; shade(ctx, 'orange', x + 76, y + 50, 88); ctx.globalAlpha = 1; label(left >= 0 ? 'AI' : '빈자리', x + 212, y + 53, 34, '#fff'); }
       }
       if (left >= 0) { const k = 1 + (left % 1) * 0.25; ctx.save(); ctx.translate(W / 2, 1000); ctx.scale(k, k); label(String(Math.max(1, Math.ceil(left))), 0, 0, 170, '#fff27a'); ctx.restore(); label(n < tune.mpSeats ? '빈자리 · AI 참가' : '곧 시작', W / 2, 1120, 34); }
       ctx.restore();
@@ -910,8 +923,8 @@ function sim(dt) {
   if (!guest) {
     state.itemT -= dt;
     if (state.itemT <= 0) {
-      state.itemT = tune.itemEvery;
-      if (state.items.length < tune.items) for (let n = 0; n < 20; n++) {
+      state.itemT = match ? tune.mpItemEvery : tune.itemEvery;
+      if (state.items.length < (match ? tune.mpItems : tune.items)) for (let n = 0; n < 20; n++) {
         const x = 2 + Math.floor(rng() * (N - 4)), y = 2 + Math.floor(rng() * (N - 4));
         if (owner[at(x, y)] !== -1 || state.items.some(i => Math.hypot(i.x - x, i.y - y) < 7)) continue;
         state.items.push({ k: ['fish', 'box', 'churu'][Math.floor(rng() * 3)], x, y }); net.landDirty = true; break;
