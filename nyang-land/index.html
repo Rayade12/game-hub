@@ -591,10 +591,14 @@ function netStep(dt) {
   if (net.quiet > tune.mpLost + Math.max(0, order) * 2 && net.quiet - net.tried > 3) { net.tried = net.quiet; NET.takeOver(net.host); }
 }
 
-// ---- Input for the player: the stick at the bottom right, or keys ---------------------------------------------------
-let stick = null; // held: { id, dx, dy } from its fixed centre, in the screen's logical pixels
-const STICK = { r: 96, reach: 190, knob: 62, x: () => W - 128, y: () => H - 140 }; // its size, how near a finger has to land, how far the knob goes
-function pullStick(p) { stick.dx = p.x - STICK.x(); stick.dy = p.y - STICK.y(); }
+// ---- Input for the player: a stick that starts where the finger lands, or keys ---------------------------------------------------
+let stick = null; // held: { id, x, y, dx, dy }, x and y where the finger first landed, in the screen's logical pixels
+const STICK = { r: 96, knob: 62, x: () => W - 128, y: () => H - 140 }; // its size, how far the knob goes, and where it rests until touched
+function pullStick(p) {
+  stick.dx = p.x - stick.x; stick.dy = p.y - stick.y;
+  const d = Math.hypot(stick.dx, stick.dy), k = 1 - STICK.knob / d;
+  if (d > STICK.knob) { stick.x += stick.dx * k; stick.y += stick.dy * k; stick.dx *= 1 - k; stick.dy *= 1 - k; } // a long drag takes the centre along, so turning back is quick
+}
 function playerWant() {
   const kx = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
   const ky = (down.has('ArrowDown') || down.has('KeyS') ? 1 : 0) - (down.has('ArrowUp') || down.has('KeyW') ? 1 : 0);
@@ -615,7 +619,7 @@ const spot = e => { const r = canvas.getBoundingClientRect(); return { x: (e.cli
 canvas.addEventListener('pointerdown', e => {
   startAudio(); const p = spot(e);
   for (let i = btns.length - 1; i >= 0; i--) { const b = btns[i]; if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { if (!b.quiet) sfx.tap(); b.fn(); return; } }
-  if (scene === 'play' && !stick && Math.hypot(p.x - STICK.x(), p.y - STICK.y()) < STICK.reach) { stick = { id: e.pointerId, dx: 0, dy: 0 }; pullStick(p); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* a made-up pointer */ } }
+  if (scene === 'play' && !stick) { stick = { id: e.pointerId, x: p.x, y: p.y, dx: 0, dy: 0 }; try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* a made-up pointer */ } }
 });
 canvas.addEventListener('pointermove', e => {
   if (!stick || e.pointerId !== stick.id) return;
@@ -873,8 +877,8 @@ function drawHud() {
   for (const it of state.items) blob(ctx, mx + (it.x + 0.5) / N * M, my + (it.y + 0.5) / N * M, 4, '#fff');
   for (const c of state.cats) if (!(c.out > 0)) { const x = mx + c.x / N * M, y = my + c.y / N * M; const m = c.i === state.me; blob(ctx, x, y, m ? 9 : 6, INK); blob(ctx, x, y, m ? 6 : 4, m ? '#fff27a' : c.look.land); }
   ctx.globalAlpha = 1;
-  if (!(match && me.lives <= 0)) { // the stick, always in its place
-    const sx = STICK.x(), sy = STICK.y(), d = stick ? Math.hypot(stick.dx, stick.dy) : 0, k = d > STICK.knob ? STICK.knob / d : 1, kx = sx + (stick ? stick.dx * k : 0), ky = sy + (stick ? stick.dy * k : 0);
+  if (!(match && me.lives <= 0)) { // the stick: at rest at the bottom right, held where the finger landed
+    const sx = stick ? stick.x : STICK.x(), sy = stick ? stick.y : STICK.y(), kx = sx + (stick ? stick.dx : 0), ky = sy + (stick ? stick.dy : 0);
     ctx.globalAlpha = stick ? 0.55 : 0.4; blob(ctx, sx, sy, STICK.r, '#fff'); ctx.globalAlpha = 0.7; ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, STICK.r, 0, TAU); ctx.stroke();
     ctx.fillStyle = INK; for (let i = 0; i < 4; i++) { ctx.save(); ctx.translate(sx, sy); ctx.rotate(i * TAU / 4); ctx.beginPath(); ctx.moveTo(STICK.r - 8, 0); ctx.lineTo(STICK.r - 20, -9); ctx.lineTo(STICK.r - 20, 9); ctx.closePath(); ctx.fill(); ctx.restore(); }
     ctx.globalAlpha = stick ? 1 : 0.85; blob(ctx, kx, ky + 4, 46, INK); blob(ctx, kx, ky, 44, stick ? '#fff27a' : '#fff8ea'); pawMark(ctx, kx, ky + 2, 34, INK); ctx.globalAlpha = 1;
