@@ -20,6 +20,7 @@
   var COLLECTION = 'nyangsled';
   var OWNER_KEY = 'nyang-sled-owner'; // 이 브라우저의 기록이 어느 아이디(uid) 것인지
   var BACKUP_KEY = 'nyang-sled-save-backup'; // 다른 아이디 기록으로 바뀌기 전의 이 브라우저 기록
+  var SYNC_KEY = 'nyang-sled-synced'; // 이 브라우저의 기록이 이어받은 아이디 기록의 저장 시각 [확인된 것, 보내던 것]
   var PUSH_DELAY = 2000;
 
   /** 허브에서 넘어온 구글 토큰. 읽자마자 꺼내고 주소에서 지웁니다. */
@@ -34,9 +35,19 @@
   var account = null; // { uid, name }
   var pending = null, timer = null;
   var status = 'ok'; // ok | sync | err
+  var loadT = 0; // 게임을 열었을 때 이 브라우저 기록의 저장 시각
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 무시 */ } }
+  function synced() { try { return JSON.parse(lsGet(SYNC_KEY)); } catch (e) { return null; } }
+  /** 게임이 아이디 기록을 실제로 받아들였을 때 부릅니다 (판이 끝나기를 기다리는 동안은 부르지 않음). */
+  function took(s) { lsSet(SYNC_KEY, JSON.stringify([(s && s.t) || 0])); if (account) lsSet(OWNER_KEY, account.uid); }
+  /** 이 브라우저 기록이 지금의 아이디 기록에서 이어진 것인가. 다른 기기가 그 뒤에 저장했으면 아닙니다. */
+  function follows(local, server) {
+    var k = synced(), t = server.t || 0;
+    if (k) return k.indexOf(t) >= 0 && (local.t || 0) !== t;
+    return loadT > t; // 예전 버전에서 온 기록: 이번에 열기 전의 저장 시각으로 비교
+  }
   function docRef(uid) { return F.doc(db, COLLECTION, uid); }
 
   /** 로그인 직후: 이 브라우저의 기록과 아이디 기록 중 무엇을 쓸지 정합니다. */
@@ -45,18 +56,17 @@
     var local = hooks.getState();
     var owner = lsGet(OWNER_KEY);
     if (!server && (!owner || owner === user.uid)) {
-      push(local, true); // 처음 로그인: 이 브라우저에서 키운 기록을 아이디로 옮김
+      lsSet(OWNER_KEY, user.uid); push(local, true); // 처음 로그인: 이 브라우저에서 키운 기록을 아이디로 옮김
     } else if (!server) {
       if (hooks.played(local)) lsSet(BACKUP_KEY, JSON.stringify(local)); // 다른 아이디가 쓰던 기기: 새로 시작
-      hooks.setState(hooks.fresh());
-      push(hooks.getState(), true);
-    } else if (owner === user.uid && (local.t || 0) > (server.t || 0)) {
+      hooks.setState(hooks.fresh()); // 받아들인 뒤의 첫 저장이 아이디로 갑니다
+    } else if (owner === user.uid && follows(local, server)) {
       push(local, true); // 같은 아이디, 이 브라우저 기록이 더 새것 (지난번에 못 보낸 기록)
     } else {
       if (owner !== user.uid && hooks.played(local)) lsSet(BACKUP_KEY, JSON.stringify(local));
+      if (!synced()) lsSet(SYNC_KEY, '[]'); // 받아들이기 전에 닫히면 다음에도 아이디 기록이 이깁니다
       hooks.setState(server);
     }
-    lsSet(OWNER_KEY, user.uid);
   }
 
   /** 바뀐 기록을 아이디로 보냅니다 (잠시 모아서). 로그인 안 했으면 아무 것도 안 합니다. */
@@ -71,9 +81,10 @@
     clearTimeout(timer); timer = null;
     if (!account || !pending) return Promise.resolve();
     var save = pending; pending = null;
-    status = 'sync';
+    var t = save.t || 0; status = 'sync';
+    lsSet(SYNC_KEY, JSON.stringify([(synced() || [])[0], t])); // 답을 못 듣고 닫혀도 내가 보낸 기록인 줄 압니다
     return F.setDoc(docRef(account.uid), { save: JSON.stringify(save), t: save.t || Date.now(), updated: F.serverTimestamp() })
-      .then(function () { status = pending ? 'sync' : 'ok'; })
+      .then(function () { took(save); status = pending ? 'sync' : 'ok'; })
       .catch(function (e) {
         console.warn('기록 저장 실패:', e.code || e.message);
         if (!pending) pending = save;
@@ -101,7 +112,7 @@
    * @param {{ getState: () => object, setState: (s: object) => void, fresh: () => object, played: (s: object) => boolean }} h
    */
   function start(h) {
-    hooks = h;
+    hooks = h; loadT = h.getState().t || 0;
     if (!/^https?:$/.test(location.protocol)) return; // 파일로 연 게임: 브라우저 저장만
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden' && pending) flush();
@@ -123,6 +134,7 @@
   window.NyangAccount = {
     start: start,
     push: push,
+    took: took,
     /** 화면 표시용: 로그인 안 했으면 null, 했으면 { name, status } */
     get info() { return account ? { name: account.name, status: status } : null; },
   };

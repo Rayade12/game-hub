@@ -138,8 +138,9 @@ function toLogical(e) { const b = canvas.getBoundingClientRect(); return [(e.cli
 const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
 let fullBtn = null; // where the button was last drawn, or null when the screen has none
 function toggleFull() {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  const go = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+  // a finger counts as a tap for the browser only when it lifts; a mouse button already when it goes down
+  if (navigator.userActivation && !navigator.userActivation.isActive) addEventListener('pointerup', go, { once: true }); else go();
 }
 document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
 canvas.addEventListener('pointerdown', e => {
@@ -285,7 +286,7 @@ function writeSave() {
   if (FRESH) return;
   save.t = Date.now();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* full or blocked */ }
-  if (ACCOUNT) ACCOUNT.push(JSON.parse(JSON.stringify(save)));
+  if (ACCOUNT && !incoming) ACCOUNT.push(JSON.parse(JSON.stringify(save))); // never over an ID save still waiting to be taken
 }
 
 // ---- Save under the hub ID (account.js, Firebase): the browser save stays, the ID's copy follows it ----
@@ -294,7 +295,7 @@ let incoming = null; // the ID's save, waiting for a menu scene so a run in prog
 function applyIncoming() {
   if (!incoming || !['title', 'cats', 'sleds'].includes(scene)) return;
   const keep = { mute: save.mute, vib: save.vib }; // sound and vibration stay this device's own
-  save = { ...mergeSave(incoming), ...keep }; incoming = null;
+  ACCOUNT.took(incoming); save = { ...mergeSave(incoming), ...keep }; incoming = null;
   writeSave(); // stored here and sent back to the ID, so a removed cat's payback happens only once
   if (scene !== 'title') scene = 'title';
 }
@@ -1384,7 +1385,7 @@ function drawCorner() { // mute, and pause while sliding
   icon('gear', W - 56, 52, 72);
   if (scene === 'play') icon('pause', W - 142, 52, 72);
   if (scene === 'play' || scene === 'aim' || scene === 'pause') icon('again', W - 228, 52, 72);
-  drawFullBtn(W - 314, 52, 72);
+  drawFullBtn(scene === 'play' ? W - 314 : W - 142, 52, 72); // the free place nearest the corner
 }
 /** The full-screen button, an ice tile like the other corner buttons: corners pointing out, or in when on. */
 function drawFullBtn(cx, cy, s) {

@@ -33,7 +33,7 @@
   header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   h1 { margin: 0; font-size: 22px; letter-spacing: -.5px; display: flex; align-items: center; gap: 6px; }
   h1 small { font-size: 12px; color: var(--ink-soft); font-weight: 500; }
-  .top-right { display: flex; align-items: center; gap: 8px; }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
   .top-left { display: flex; align-items: center; gap: 8px; }
   #styleBtn.on { background: var(--accent); box-shadow: 0 0 0 2px var(--accent); } /* 색깔 모드 켜짐 */
   button.icon { padding: 6px 9px; font-size: 16px; line-height: 1; }
@@ -530,7 +530,7 @@
 <div class="app">
   <header>
     <div class="top-left"><button class="small icon" id="styleBtn" aria-label="고양이 색깔 모드" aria-pressed="false">🎨</button><h1>🐾 냥냥 선반 <small>고양이 색 정렬 퍼즐</small></h1></div>
-    <div class="top-right"><span class="save-note" id="saveNote"></span><button class="small icon" id="helpBtn" aria-label="도움말" title="도움말">❓</button><button class="small icon" id="soundBtn" aria-label="소리 켜기/끄기">🔊</button><div class="account" id="account"></div></div>
+    <div class="top-right"><span class="save-note" id="saveNote"></span><button class="small icon" id="helpBtn" aria-label="도움말" title="도움말">❓</button><button class="small icon" id="soundBtn" aria-label="소리 켜기/끄기">🔊</button><button class="small icon" data-full></button><div class="account" id="account"></div></div>
   </header>
 
   <div class="status">
@@ -597,6 +597,7 @@
 <script src="tuning.js"></script>
 <script src="logic.js"></script>
 <script src="sound.js"></script>
+<script src="fullscreen.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

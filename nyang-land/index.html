@@ -128,7 +128,7 @@ function writeSave() {
 }
 function applyIncoming() {
   if (!incoming) return;
-  const d = incoming, mute = save.mute; incoming = null;
+  const d = incoming, mute = save.mute; incoming = null; ACCOUNT.took(d);
   takeSave({ ...d, stage: (d.stage || 1) + wonHere, open: Math.min(CATS.length, (d.open || 1) + wonHere), mute }); // sound stays this device's own
   wonHere = 0; writeSave();
 }
@@ -529,6 +529,14 @@ function playerWant() {
   if (stick && Math.hypot(stick.dx, stick.dy) > 12) return Math.atan2(stick.dy, stick.dx);
   return null;
 }
+// Full screen (Android, PC): iPhone Safari has none for pages, so no button there.
+const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+function toggleFull() {
+  const go = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+  // a finger counts as a tap for the browser only when it lifts; a mouse button already when it goes down
+  if (navigator.userActivation && !navigator.userActivation.isActive) addEventListener('pointerup', go, { once: true }); else go();
+}
+document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
 let btns = []; // this frame's buttons, rebuilt by the scene's drawing
 const spot = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
 canvas.addEventListener('pointerdown', e => {
@@ -674,8 +682,13 @@ function button(s, x, y, w, h, fn, fill = '#ffb347', size = 40) {
   if (s) label(s, x + w / 2, y + h / 2 + 2, size); btns.push({ x, y, w, h: h + 7, fn });
 }
 function iconButton(k, x, y, fn) { // round, 60 wide
+  if (k === 'full' && !canFull) return;
   button('', x - 30, y - 30, 60, 60, fn, '#fff8ea'); ctx.strokeStyle = ctx.fillStyle = INK; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath();
   if (k === 'pause') { ctx.moveTo(x - 8, y - 11); ctx.lineTo(x - 8, y + 11); ctx.moveTo(x + 8, y - 11); ctx.lineTo(x + 8, y + 11); ctx.stroke(); }
+  if (k === 'full') { // four corners, pointing out, or in when on
+    const on = !!document.fullscreenElement, d = on ? 5 : 12, l = on ? 8 : -8; ctx.lineWidth = 4.5;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.moveTo(x + sx * (d + l), y + sy * d); ctx.lineTo(x + sx * d, y + sy * d); ctx.lineTo(x + sx * d, y + sy * (d + l)); } ctx.stroke();
+  }
   if (k === 'sound') {
     ctx.lineWidth = 4; ctx.moveTo(x - 16, y - 5); ctx.lineTo(x - 9, y - 5); ctx.lineTo(x, y - 13); ctx.lineTo(x, y + 13); ctx.lineTo(x - 9, y + 5); ctx.lineTo(x - 16, y + 5); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.beginPath();
     if (muted) { ctx.moveTo(x + 8, y - 7); ctx.lineTo(x + 19, y + 7); ctx.moveTo(x + 19, y - 7); ctx.lineTo(x + 8, y + 7); } else { ctx.arc(x + 2, y, 9, -0.8, 0.8); ctx.moveTo(x + 14, y - 12); ctx.arc(x + 2, y, 17, -0.78, 0.78); }
@@ -750,7 +763,7 @@ function drawHud() {
   label(`${me.showShare.toFixed(1)}%`, W / 2, 166, 56, '#fff');
   if (match) label('멀티', 34, 164, 36, '#fff', INK, 'left'); else label(`${S.n}판`, 46, 214, 30, '#fff', INK, 'left');
   if (net.role === 'guest' && net.quiet > 1.5) label('연결 중', W / 2, 250, 34, '#ffd0b0');
-  iconButton('sound', 604, 164, toggleSound); iconButton('pause', 676, 164, () => { if (!state.ending) scene = 'pause'; });
+  iconButton('full', 532, 164, toggleFull); iconButton('sound', 604, 164, toggleSound); iconButton('pause', 676, 164, () => { if (!state.ending) scene = 'pause'; });
   let ex = 50; for (const [k, v, m] of [['fish', me.fish, tune.fishTime], ['box', me.box, tune.boxTime]]) if (v > 0) { blob(ctx, ex, 276, 32, '#fff8ea'); ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(ex, 276, 32, -Math.PI / 2, -Math.PI / 2 + TAU * v / m); ctx.stroke(); thing(ctx, k, ex, 276, 17); ex += 78; }
   // The small map
   const M = 150, mx = W - M - 20, my = H - M - 20;
@@ -817,7 +830,7 @@ const scenes = {
       ctx.globalAlpha = 0.9; blob(ctx, 196, 1172, 34, '#fff8ea'); pawMark(ctx, 196 + Math.cos(T * 2) * 16, 1172 + Math.sin(T * 2) * 16, 22, INK); ctx.globalAlpha = 1; label('끌기: 방향', 250, 1172, 28, '#fff', INK, 'left');
       [[0, -1], [-1, 0], [0, 0], [1, 0]].forEach(([i, j], n) => { const x = 478 + i * 34, y = 1188 + j * 34; ctx.fillStyle = '#fff8ea'; rr(ctx, x - 15, y - 15, 30, 30, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); ctx.save(); ctx.translate(x, y); ctx.rotate([-Math.PI / 2, Math.PI, Math.PI / 2, 0][n]); ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -7); ctx.lineTo(-5, 7); ctx.closePath(); ctx.fill(); ctx.restore(); });
       label('방향키', 540, 1172, 28, '#fff', INK, 'left');
-      ctx.restore(); iconButton('sound', 676, 46, toggleSound); drawAccount();
+      ctx.restore(); iconButton('full', 604, 46, toggleFull); iconButton('sound', 676, 46, toggleSound); drawAccount();
       for (const b of btns) if (b.y >= 400 && b.y < 420 && b.w === 76) b.y += oy;
     },
   },
@@ -838,7 +851,7 @@ const scenes = {
       ctx.restore();
       if (v && left < 0) button('시작', W / 2 - 200, oy + 936, 400, 112, () => NET.start(), '#ff9f43', 60);
       button('나가기', W / 2 - 130, oy + 1170, 260, 72, goHome, '#a9d6f5', 32);
-      iconButton('sound', 676, 46, toggleSound);
+      iconButton('full', 604, 46, toggleFull); iconButton('sound', 676, 46, toggleSound);
     },
   },
   play: {

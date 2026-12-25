@@ -76,8 +76,9 @@ document.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault
 // 전체 화면 (Android, PC): no address bar at all. iPhone Safari has no fullscreen for pages, so no button there.
 const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
 function toggleFull() {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  const go = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+  // a finger counts as a tap for the browser only when it lifts; a mouse button already when it goes down
+  if (navigator.userActivation && !navigator.userActivation.isActive) addEventListener('pointerup', go, { once: true }); else go();
 }
 document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
@@ -396,7 +397,7 @@ function loadSave() {
 function writeSave() {
   save.nextId = itemId; save.catNext = catId; save.t = Date.now();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode: play goes on */ }
-  if (ACCOUNT && params.get('fresh') !== '1') ACCOUNT.push(JSON.parse(JSON.stringify(save)));
+  if (ACCOUNT && !incoming) ACCOUNT.push(JSON.parse(JSON.stringify(save))); // never over an ID save still waiting to be taken
 }
 
 // ---- Save under the hub ID (account.js, Firebase): the browser save stays, the ID's copy follows it ----
@@ -404,7 +405,7 @@ const ACCOUNT = params.get('manual') === '1' || params.get('fresh') === '1' ? nu
 let incoming = null; // the ID's save, waiting for a menu scene so a run in progress is never swapped
 function applyIncoming() {
   if (!incoming || !['title', 'loadout', 'cats'].includes(scene)) return;
-  save = wireSave(migrate(incoming)); incoming = null;
+  ACCOUNT.took(incoming); save = wireSave(migrate(incoming)); incoming = null;
   itemId = Math.max(save.nextId || 1, itemId); catId = Math.max(save.catNext || 1, catId);
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode */ }
   sel = null; pick = null; catSel = null; catShow = null;
@@ -2291,14 +2292,15 @@ function tick() {
 }
 function drawFrame() {
   fullBtn = null; scenes[scene].draw();
-  if (scene === 'title' || scene === 'pause') drawFullBtn(); // once on, full screen stays through every scene
+  if (!['figures', 'loadout', 'cats'].includes(scene)) drawFullBtn(scene !== 'title'); // once on, full screen stays through every scene
   if (muted) textO('음소거', W - 60, H - 24, 14, '#f2ead8');
 }
 // ⛶: full screen (where the browser allows it); handled on pointerdown, not in the loop
 let fullBtn = null;
-function drawFullBtn() {
+/** Top right; `low`: under the gear panel and beside the way bar, as those are on screen in a run. */
+function drawFullBtn(low) {
   if (!canFull) return;
-  const s = PORTRAIT ? 64 : 48, x = W - s - 16, y = 16, on = !!document.fullscreenElement;
+  const s = PORTRAIT ? 64 : 48, x = W - s - (low ? 60 : 16), y = low ? (PORTRAIT ? 92 : 84) : 16, on = !!document.fullscreenElement;
   ctx.fillStyle = 'rgba(43,42,38,0.7)'; rrect(x, y, s, s, 10); ctx.fill();
   ctx.strokeStyle = '#f6e3c4'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   const a = s * 0.22, b = s * 0.42, c = s / 2;
