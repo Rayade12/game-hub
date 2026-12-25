@@ -241,6 +241,14 @@ canvas.addEventListener('pointermove', e => {
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (stick && e.pointerId === stick.id) stick = null; if (e.pointerId === boostPad) boostPad = null; if (e.pointerType === 'mouse') mouse.held = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'play' && net.solo) scene = 'pause'; if (!document.hidden) net.quiet = 0; });
+// 전체 화면 (Android, PC). iPhone Safari 는 페이지 전체 화면이 없어 버튼을 그리지 않습니다.
+const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+function toggleFull() {
+  const go = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+  // 손가락은 뗄 때, 마우스는 누를 때 브라우저가 누른 것으로 봅니다
+  if (navigator.userActivation && !navigator.userActivation.isActive) addEventListener('pointerup', go, { once: true }); else go();
+}
+document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
 /** 내 뱀의 방향·가속·능력. */
 function control(me) {
   const kx = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0), ky = (down.has('ArrowDown') || down.has('KeyS') ? 1 : 0) - (down.has('ArrowUp') || down.has('KeyW') ? 1 : 0);
@@ -260,7 +268,7 @@ function button(x, y, w, h, s, fn, o = {}) {
   const L = look(); box(ctx, x, y + 4, w, h, 14, 'rgba(0,0,0,.28)'); box(ctx, x, y, w, h, 14, o.fill || L.button, o.line || L.edge, 2.5);
   if (s) label(s, x + w / 2 + (o.dx || 0), y + h / 2 + 1, o.size || 26, o.text || L.buttonText); btns.push({ x, y, w, h, fn, quiet: o.quiet });
 }
-/** 왼쪽 위: 밤 정원 / 밝은 만화풍 전환. 그 옆에 소리(와 일시정지). */
+/** 왼쪽 위: 밤 정원 / 밝은 만화풍 전환. 그 옆에 소리, 전체 화면(과 일시정지). */
 function topLeft(pause) {
   const L = look(), x = 16, y = 16, w = 58, h = 52; box(ctx, x, y, w * 2, h, 14, L.panel, L.edge, 2.5);
   for (const [i, k] of [[0, 'night'], [1, 'day']]) {
@@ -270,7 +278,11 @@ function topLeft(pause) {
   }
   const small = (n, draw, fn) => { const bx = x + w * 2 + 10 + n * 60; box(ctx, bx, y, 52, h, 14, L.panel, L.edge, 2.5); draw(bx + 26, y + h / 2); btns.push({ x: bx, y, w: 52, h, fn }); };
   small(0, (a, b) => speaker(ctx, a, b, 14, L.text, muted), () => setMuted(!muted));
-  if (pause) small(1, (a, b) => { ctx.fillStyle = L.text; ctx.fillRect(a - 10, b - 12, 7, 24); ctx.fillRect(a + 3, b - 12, 7, 24); }, () => { scene = 'pause'; });
+  if (canFull) small(1, (a, b) => { // 네 모서리: 켜져 있으면 안쪽을 봅니다
+    const on = !!document.fullscreenElement, d = on ? 5 : 12, l = on ? 8 : -8; ctx.strokeStyle = L.text; ctx.lineWidth = 4; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath();
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.moveTo(a + sx * (d + l), b + sy * d); ctx.lineTo(a + sx * d, b + sy * d); ctx.lineTo(a + sx * d, b + sy * (d + l)); } ctx.stroke();
+  }, toggleFull);
+  if (pause) small(canFull ? 2 : 1, (a, b) => { ctx.fillStyle = L.text; ctx.fillRect(a - 10, b - 12, 7, 24); ctx.fillRect(a + 3, b - 12, 7, 24); }, () => { scene = 'pause'; });
 }
 function purse(xr, y) {
   const L = look(), s = save.gold.toLocaleString('ko-KR'); ctx.font = `800 26px ${FONT}`; const w = ctx.measureText(s).width + 66; box(ctx, xr - w, y, w, 52, 14, L.panel, L.edge, 2.5); coin(ctx, xr - w + 28, y + 26, 14); label(s, xr - 16, y + 27, 26, L.text, 'right');
@@ -281,7 +293,7 @@ function hud() {
   const L = look(), me = state.snakes[state.me], left = Math.max(0, tune.matchTime - state.t), rank = ranking(), mine = rank.indexOf(me);
   topLeft(net.solo);
   // 남은 시간
-  const tx = tall() ? 322 : W / 2, hot = left < 20; box(ctx, tx - 54, 16, 108, 52, 14, L.panel, hot ? '#ff6b5a' : L.edge, 2.5); label(mmss(Math.ceil(left)), tx, 43, 30, hot ? (theme === 'night' ? '#ff8c7a' : '#c22f1d') : L.text);
+  const tx = tall() ? (canFull && net.solo ? 379 : 322) : W / 2, hot = left < 20; box(ctx, tx - 54, 16, 108, 52, 14, L.panel, hot ? '#ff6b5a' : L.edge, 2.5); label(mmss(Math.ceil(left)), tx, 43, 30, hot ? (theme === 'night' ? '#ff8c7a' : '#c22f1d') : L.text);
   // 순위: 5등까지와 나
   const rows = rank.slice(0, 5); if (mine > 4) rows.push(me); const F = tall() ? 25 : 19, rh = F * 1.62, w = F * 10.4, x = W - w - 16; box(ctx, x, 16, w, rows.length * rh + 14, 14, L.panel, L.edge, 2);
   rows.forEach((s, i) => { const y = 23 + rh * (i + 0.5), me2 = s === me, n = rank.indexOf(s) + 1; if (me2) box(ctx, x + 5, y - rh / 2 + 1, w - 10, rh - 2, 8, theme === 'night' ? '#2c5f55' : '#ffe2a0');
