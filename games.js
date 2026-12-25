@@ -80,4 +80,12 @@ window.GAMES = [
     color: "#6fcf7f",
     login: true, // 허브 아이디로 저장 (Firebase heroacademy)
   },
+  {
+    title: "용뱀 대전",
+    url: "./snake-dragon/",
+    icon: "🐉",
+    tags: ["온라인 대결", "뱀·용"],
+    color: "#3fae8f",
+    login: true, // 허브 아이디로 저장 (Firebase snakedragon), 온라인 대결 (Realtime Database snakeLobby, snakeRooms)
+  },
 ];

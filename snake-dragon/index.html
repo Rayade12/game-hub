@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: 상대 몸을 물어 자르고 꼬리를 지키는 줄타기가 다시 하고 싶게 만드는가? -->
+<!-- Date: 2026-12-26 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>용뱀 대전</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0c1f22; overflow: hidden; overscroll-behavior: none; }
+  body { font-variant-numeric: tabular-nums; }
+  #login { position: fixed; transform: translate(-50%, -50%); z-index: 2; color-scheme: light; }
+  canvas { display: block; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="login" hidden></div>
+<script src="config.js"></script>
+<script src="account.js"></script>
+<script src="net.js"></script>
+<script src="rules.js"></script>
+<script src="draw.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
