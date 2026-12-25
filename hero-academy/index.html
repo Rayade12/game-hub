@@ -24,6 +24,7 @@ const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.sp
 <script src="js/cats.js"></script>
 <script src="js/art.js"></script>
 <script src="js/hunt.js"></script>
+<script src="js/daily.js"></script>
 <script src="js/huntview.js"></script>
 <script src="js/hub.js"></script>
 
@@ -241,7 +242,7 @@ function award(n, x, y) {
 }
 function endRun(win, note) {
   if (!run || state.result) return;
-  applyIncoming();
+  applyIncoming(); tally('game');
   const mult = tune['rewardMult_' + run.diff] * tune.goldRate;
   let gain = Math.round(run.raw * mult), bonus = 0;
   if (win) {

@@ -1,5 +1,6 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// The hub's four tabs: 사냥 (grounds), 고양이 (cards, team, merge), 뽑기 (draw) and 게임 (the five games).
+// The hub's five tabs: 사냥 (grounds), 고양이 (cards, team, merge, awakening), 뽑기 (draw), 게임 (the five
+// games) and 보상 (while away, attendance, missions).
 'use strict';
 const GAME_INFO = {
   deck: { name: '별의 탑', kind: '덱빌딩', desc: '고양이 3 · 카드 덱 · 4층' },
@@ -8,7 +9,7 @@ const GAME_INFO = {
   duel: { name: '결투장', kind: '카드 대전', desc: 'AI 상대 3명' },
   fest: { name: '고양이 축제', kind: '미니게임', desc: '경기 4종 · 봇 3명' },
 };
-const TABS = [['hunt', '사냥'], ['cats', '고양이'], ['draw', '뽑기'], ['games', '게임']];
+const TABS = [['hunt', '사냥'], ['cats', '고양이'], ['draw', '뽑기'], ['games', '게임'], ['gift', '보상']];
 const HUB = {
   tab: 'hunt', ground: 0, cat: 'orange', sel: 2, diff: 0, resetArm: 0, chain: false, note: '', noteOk: true, show: null,
   reset() { this.resetArm = 0; this.show = null; this.ground = save.open; },
@@ -21,8 +22,8 @@ const HUB = {
   draw() {
     text('영웅 아카데미', 24, 37, 27, '#ffe08a', 'left', { stroke: '#3b1166', lw: 6 });
     TABS.forEach(([id, label], i) => {
-      const x = 262 + i * 160; button('tab-' + id, x, 12, 150, 50, label, { size: 23, selected: this.tab === id, color: this.tab === id ? '#7a3cff' : '#33235c' });
-      if ((id === 'cats' && CATS.some(c => anyMerge(c.id))) || (id === 'draw' && save.gold >= tune.drawCost11)) dot(x + 142, 17);
+      const x = 222 + i * 136; button('tab-' + id, x, 12, 128, 50, label, { size: 22, selected: this.tab === id, color: this.tab === id ? '#7a3cff' : '#33235c' });
+      if ((id === 'cats' && CATS.some(c => anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id)))) || (id === 'gift' && giftReady()) || (id === 'draw' && save.gold >= tune.drawCost11)) dot(x + 120, 17);
     });
     if (ACCOUNT && ACCOUNT.info) cloudIcon(921, 38, 12, ACCOUNT.info.status);
     panel(950, 14, 240, 46, { r: 23 }); coinIcon(978, 37, 15); text(save.gold.toLocaleString(), 1172, 38, 25, '#ffd76a', 'right');
@@ -41,7 +42,7 @@ const HUB = {
   huntDraw() {
     HEROES.forEach((h, i) => {
       const id = save.team[h.id], x = 40 + i * 172, w = 150, ch = drawHeroCard(id, x, 80, w); buttons.push({ id: 'team-' + h.id, x, y: 80, w, h: ch + 28 });
-      text(`${h.cls}  Lv ${levelOf(id)}`, x + w / 2, 80 + ch + 16, 18, h.color);
+      text(`${h.cls}  Lv ${levelOf(id)}`, x + w / 2, 80 + ch + 16, 18, h.color); awBadge(id, x + w - 16, 98);
     });
     const need = groundPower(this.ground), mine = teamPower(), ok = mine >= need;
     panel(910, 80, 330, 246);
@@ -68,6 +69,7 @@ const HUB = {
     if (has && btnClicked('to-team')) { save.team[c.cls] = c.id; writeSave(); sfx.up(); }
     if (btnClicked('chain')) { this.chain = !this.chain; sfx.click(); }
     for (let g = 1; g < TOP; g++) for (const n of [3, 5]) if (btnClicked(`m-${g}-${n}`)) this.merge(g, n);
+    if (btnClicked('awaken')) { const n = awaken(this.cat); if (n) { this.show = { kind: 'awaken', cat: this.cat, n, t: 0 }; events.push({ type: 'awaken', cat: this.cat, n }); sfx.up(); shake(0.5); burst(W / 2, 330, GRADES[TOP].color, 70, 440, 6); burst(W / 2, 330, '#ffd76a', 30, 320, 5); fx.flash = 0.25; fx.flashColor = GRADES[TOP].color; } }
     if (btnClicked('reset')) { if (this.resetArm > 0) { save = freshSave(); writeSave(); this.reset(); this.cat = 'orange'; } else this.resetArm = 3; }
   },
   merge(g, n) {
@@ -84,7 +86,8 @@ const HUB = {
       const ch = drawHeroCard(c.id, x, y, w, Math.max(1, g), { glow: on ? '#ffd76a' : null, dim: g ? 0 : 0.72 }); buttons.push({ id: 'cat-' + c.id, x, y, w, h: ch + 34 });
       if (g) text('Lv ' + levelOf(c.id), x + w / 2, y + ch + 18, 20, on ? '#ffe08a' : '#fff'); else lockIcon(x + w / 2, y + ch / 2, 20);
       if (save.team[c.cls] === c.id) { rr(x + 8, y + ch + 6, 34, 24, 8); ctx.fillStyle = '#2e8a4a'; ctx.fill(); text('팀', x + 25, y + ch + 19, 16, '#fff'); }
-      if (anyMerge(c.id)) dot(x + w - 6, y + 14);
+      awBadge(c.id, x + w - 16, y + 18);
+      if (anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id))) dot(x + w - 6, y + ch - 4);
     });
     button('reset', 30, 668, 170, 34, this.resetArm ? '한 번 더 = 초기화' : '처음부터', { color: this.resetArm ? '#a0303a' : '#3a2448', size: 15 });
     const id = this.cat, c = CAT[id], h = HERO[c.cls], g = gradeOf(id), k = save.cats[id], x = 806, lv = levelOf(id), cap = levelCap(g);
@@ -106,7 +109,11 @@ const HUB = {
       const y = 340 + (q - 1) * 58, n = k.n[q - 1]; rr(x + 14, y, 418, 52, 10); ctx.fillStyle = n ? 'rgba(90,60,150,0.45)' : 'rgba(40,26,74,0.45)'; ctx.fill();
       ctx.fillStyle = GRADES[q].color; rr(x + 14, y, 8, 52, 4); ctx.fill(); text(GRADES[q].name, x + 34, y + 27, 20, GRADES[q].color, 'left');
       text('×' + n, x + 172, y + 27, 23, n ? '#fff' : '#77708a', 'right');
-      if (q === TOP) { text('최고 등급', x + 306, y + 27, 18, '#a99ccc'); continue; }
+      if (q === TOP) { if (g < TOP) { text('최고 등급', x + 306, y + 27, 18, '#a99ccc'); continue; }
+        const aw = awOf(id), food = awFood(id), full = aw >= tune.awMax;
+        if (!full) { if (food) { drawPortrait(food, x + 188, y + 5, 42, 42, TOP, { lw: 2 }); text('−1', x + 246, y + 27, 18, '#ff9a9a'); } else { rr(x + 188, y + 5, 42, 42, 8); ctx.setLineDash([5, 4]); ctx.lineWidth = 2; ctx.strokeStyle = '#8d7ab8'; ctx.stroke(); ctx.setLineDash([]); text('+1', x + 209, y + 27, 17, '#a99ccc'); } }
+        text('+' + aw, x + 284, y + 27, 23, '#ffe08a');
+        button('awaken', x + 312, y + 4, 114, 44, '각성', { subSize: 15, sub: full ? '최고' : awCost(id).toLocaleString() + 'G', enabled: canAwaken(id), color: '#7a3cff', size: 18 }); continue; }
       button(`m-${q}-3`, x + 188, y + 4, 116, 44, '3장', { subSize: 17, sub: Math.round(mergeChance(q, 3) * 100) + '%', enabled: n >= 3, color: '#a87a10', size: 18 });
       button(`m-${q}-5`, x + 312, y + 4, 114, 44, '5장', { subSize: 17, sub: '100%', enabled: n >= 5, color: '#2e8a4a', size: 18 });
     }
@@ -141,7 +148,7 @@ const HUB = {
   updateShow(dt) {
     const s = this.show; s.t += dt;
     const tap = clicks.length || pressed('Enter') || pressed('Space');
-    if (s.kind === 'merge') { if (tap && s.t > 0.35) { this.show = null; } return; }
+    if (s.kind === 'merge' || s.kind === 'awaken') { if (tap && s.t > 0.35) { this.show = null; } return; }
     const now = Math.min(s.got.length, Math.floor((s.t - 0.2) / 0.16));
     while (s.seen < now) { const c = s.got[s.seen], p = this.cardAt(s, s.seen); s.seen++; if (c.g >= 3) { burst(p.x + 70, p.y + 100, GRADES[c.g].color, 20 + c.g * 8, 320, 5); shake(0.1 * c.g); sfx.up(); if (c.g >= 4) { fx.flash = 0.25; fx.flashColor = GRADES[c.g].color; } } else sfx.hit(s.seen); }
     if (s.seen < s.got.length) { if (tap) s.t = 0.2 + s.got.length * 0.16; return; }
@@ -151,6 +158,12 @@ const HUB = {
   cardAt(s, i) { if (s.got.length === 1) return { x: W / 2 - 70, y: 220 }; const row = i < 6 ? 0 : 1, n = row ? 5 : 6; return { x: W / 2 - (n * 164 - 24) / 2 + (row ? i - 6 : i) * 164, y: 70 + row * 262 }; },
   drawShow() {
     const s = this.show; ctx.fillStyle = 'rgba(8,4,24,0.86)'; ctx.fillRect(-20, -20, W + 40, H + 40);
+    if (s.kind === 'awaken') {
+      const w = 250 * Math.min(1, 0.6 + s.t * 2), col = GRADES[TOP].color;
+      ctx.save(); ctx.translate(W / 2, 330); ctx.rotate(s.t * 0.4); for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.globalAlpha = 0.16; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-46, -420); ctx.lineTo(46, -420); ctx.fill(); } ctx.restore();
+      drawHeroCard(s.cat, W / 2 - w / 2, 330 - w * 0.745, w, TOP, { glow: col }); text(`각성 +${s.n}`, W / 2, 84, 52, '#ffe08a', 'center', { stroke: OUT, lw: 8 });
+      text(`사냥 능력치 +${Math.round(tune.awPower * s.n * 100)}%`, W / 2, 576, 28, '#9fffb0', 'center', { stroke: OUT }); if (s.t > 0.35) text('확인', W / 2, 664, 26, '#fff'); return;
+    }
     if (s.kind === 'merge') {
       const w = 250 * Math.min(1, 0.6 + s.t * 2), G = GRADES[s.g], wob = s.ok ? 0 : Math.sin(s.t * 50) * Math.max(0, 8 - s.t * 16);
       if (s.ok) { ctx.save(); ctx.translate(W / 2, 330); ctx.rotate(s.t * 0.4); for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.globalAlpha = 0.16; ctx.fillStyle = G.color; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-46, -420); ctx.lineTo(46, -420); ctx.fill(); } ctx.restore(); }
@@ -166,7 +179,44 @@ const HUB = {
       ctx.save(); ctx.translate(p.x + w / 2, p.y + 104); ctx.scale(Math.max(0.05, flip) * (1 + pop), 1 + pop); drawHeroCard(c.id, -w / 2, -104, w, c.g, { glow: c.g >= 2 ? GRADES[c.g].color : null }); ctx.restore();
       if (i < s.seen) { text(GRADES[c.g].name, p.x + w / 2, p.y + 224, 19, GRADES[c.g].color); if (c.isNew) text('NEW', p.x + w - 16, p.y + 10, 20, '#ff6a8a', 'center', { stroke: '#fff', lw: 4 }); }
     });
-    if (s.seen >= s.got.length) { const can = save.gold >= drawPrice(s.n); button('show-ok', W / 2 - 250, 632, 240, 62, '확인', { color: '#4a3a6a', size: 24 }); button('show-more', W / 2 + 10, 632, 240, 62, '한 번 더', { color: '#7a3cff', size: 24, enabled: can, subSize: 16, sub: drawPrice(s.n).toLocaleString() + ' 골드' }); }
+    if (s.seen >= s.got.length) { if (s.free) { button('show-ok', W / 2 - 120, 632, 240, 62, '확인', { color: '#7a3cff', size: 24 }); return; } const can = save.gold >= drawPrice(s.n); button('show-ok', W / 2 - 250, 632, 240, 62, '확인', { color: '#4a3a6a', size: 24 }); button('show-more', W / 2 + 10, 632, 240, 62, '한 번 더', { color: '#7a3cff', size: 24, enabled: can, subSize: 16, sub: drawPrice(s.n).toLocaleString() + ' 골드' }); }
+  },
+
+  // ---- 보상: while away, attendance, missions ------------------------------------------------
+  giftUpdate() {
+    if (btnClicked('idle')) { const r = claimIdle(); if (r) this.paid(r.gold, 230, r.up ? '레벨 +' + r.up : ''); }
+    if (btnClicked('att')) this.gift(claimAtt(), 640);
+    for (const id of [...MISSIONS.map(m => m.id), 'all']) if (btnClicked('ms-' + id)) this.gift(claimMission(id), 1050);
+  },
+  gift(r, x) { if (!r) return; if (r.card) { this.show = { kind: 'cards', got: [r.card], n: 1, free: true, t: 0, seen: 0 }; sfx.click(); } else this.paid(r.gold, x, ''); },
+  paid(gold, x, more) { sfx.coin(); burst(x, 610, '#ffd76a', 30, 320, 5); floatText('+' + gold.toLocaleString(), x, 600, '#ffd76a', 34); if (more) floatText(more, x, 560, '#9fffb0', 26); },
+  giftDraw() {
+    const g = bestGround(), r = idleNow(), hm = ms => `${Math.floor(ms / HOUR)}시간 ${Math.floor(ms % HOUR / 60000)}분`;
+    panel(40, 84, 380, 618); text('방치 보상', 230, 118, 26, '#ffe08a');
+    ctx.save(); rr(62, 146, 336, 210, 14); ctx.clip(); drawField(Math.max(0, g), 62, 146, 336, 210);
+    if (g >= 0) { drawMonster(GROUNDS[g].boss, 322, 306, 96, state.t); HEROES.slice(0, 3).forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 106 + i * 62, 308 + (i % 2) * 14, 92)); } else { ctx.fillStyle = 'rgba(8,4,24,0.6)'; ctx.fillRect(62, 146, 336, 210); lockIcon(230, 246, 30); }
+    ctx.fillStyle = 'rgba(12,6,30,0.72)'; ctx.fillRect(62, 324, 336, 32); ctx.restore(); text(g < 0 ? '1. 풀숲 클리어 필요' : `${g + 1}. ${GROUNDS[g].name}`, 230, 341, 18, '#fff');
+    bar(62, 380, 336, 26, r.frac, r.frac >= 1 ? '#ffcf3a' : '#5ab0ff', r.frac >= 1 ? '가득 참' : `${hm(r.ms)} / ${tune.idCap}시간`);
+    coinIcon(96, 456, 18); text(r.gold.toLocaleString(), 376, 457, 32, '#ffd76a', 'right'); text('EXP', 80, 508, 22, '#9fd6ff', 'left'); text(r.xp.toLocaleString(), 376, 508, 28, '#9fd6ff', 'right');
+    button('idle', 62, 612, 336, 68, '받기', { enabled: r.gold > 0, color: '#2e8a4a', size: 28 });
+
+    panel(440, 84, 400, 618); text('출석', 640, 118, 26, '#ffe08a'); const n = attTicked(Date.now()), ready = attReady();
+    for (let i = 0; i < 7; i++) {
+      const wide = i === 6, x = 462 + (wide ? 0 : i % 3) * 121, y = 146 + (wide ? 2 : Math.floor(i / 3)) * 148, w = wide ? 356 : 114, h = 138, on = ready && i === n, done = i < n;
+      rr(x, y, w, h, 12); ctx.fillStyle = on ? 'rgba(120,70,200,0.7)' : 'rgba(60,40,110,0.55)'; ctx.fill(); ctx.lineWidth = on ? 4 : 2; ctx.strokeStyle = on ? '#ffd76a' : '#6a5a90'; ctx.stroke(); ctx.save(); if (done) ctx.globalAlpha = 0.35;
+      if (wide) { cardBack(x + 40, y + 12, 78); text('7일', x + 236, y + 40, 22, '#fff'); text(GRADES[tune.atCard].name + ' 카드 1장', x + 236, y + 84, 24, GRADES[tune.atCard].color); }
+      else { text(i + 1 + '일', x + w / 2, y + 24, 19, '#fff'); coinIcon(x + w / 2, y + 66, 21); text(attGold(i).toLocaleString(), x + w / 2, y + 112, 21, '#ffd76a'); } ctx.restore(); if (done) checkIcon(x + w / 2, y + h / 2, 30);
+    }
+    button('att', 462, 612, 356, 68, ready ? '출석' : '오늘 완료', { enabled: ready, color: '#2e8a4a', size: 28 });
+
+    panel(860, 84, 380, 618); text('오늘의 임무', 882, 118, 26, '#ffe08a', 'left'); text(hm(dayLeft(Date.now())) + ' 남음', 1218, 119, 17, '#cdbbf0', 'right'); const d = today();
+    MISSIONS.forEach((m, i) => {
+      const y = 146 + i * 108, k = d.n[m.id] || 0, goal = goalOf(m.id), got = gotOf(m.id); rr(882, y, 336, 98, 12); ctx.fillStyle = got ? 'rgba(40,26,74,0.45)' : 'rgba(60,40,110,0.55)'; ctx.fill();
+      text(m.name, 898, y + 27, 21, got ? '#8d86a0' : '#fff', 'left'); coinIcon(1050, y + 27, 11); text(huntsGold(tune.msHunts).toLocaleString(), 1068, y + 28, 19, '#ffd76a', 'left');
+      bar(898, y + 56, 208, 24, k / goal, k >= goal ? '#5fd17a' : '#5ab0ff', `${k} / ${goal}`); if (got) checkIcon(1166, y + 50, 24); else button('ms-' + m.id, 1124, y + 42, 84, 46, '받기', { enabled: k >= goal, color: '#2e8a4a', size: 19 });
+    });
+    const all = gotOf('all'); rr(882, 582, 336, 98, 12); ctx.fillStyle = 'rgba(120,80,20,0.45)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = GRADES[tune.msCard].color; ctx.stroke(); cardBack(894, 588, 57);
+    text('모두 완료', 966, 612, 20, '#fff', 'left'); text(GRADES[tune.msCard].name + ' 카드', 966, 648, 21, GRADES[tune.msCard].color, 'left'); if (all) checkIcon(1166, 631, 24); else button('ms-all', 1124, 608, 84, 46, '받기', { enabled: allReady(), color: '#a87a10', size: 19 });
   },
 
   // ---- 게임 다섯 ------------------------------------------------------------------------
@@ -191,6 +241,9 @@ const HUB = {
     button('start', W / 2 - 200, 556, 400, 90, `${GAME_INFO[GAME_IDS[this.sel]].name} 시작`, { color: '#7a3cff', size: 30 });
   },
 };
+/** The awakening step on a card's corner. */
+function awBadge(id, x, y) { const n = awOf(id); if (!n) return; ellipse(x, y, 19, 19); ctx.fillStyle = '#7a3cff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffe08a'; ctx.stroke(); text('+' + n, x, y + 1, 17, '#fff'); }
+function checkIcon(x, y, r) { for (const [w, c] of [[r * 0.5, OUT], [r * 0.3, '#7dff9a']]) { ctx.beginPath(); ctx.moveTo(x - r * 0.6, y); ctx.lineTo(x - r * 0.15, y + r * 0.45); ctx.lineTo(x + r * 0.65, y - r * 0.5); ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = c; ctx.stroke(); } }
 function dot(x, y) { ellipse(x, y, 8, 8); ctx.fillStyle = '#ff4a5a'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
 /** Saved under the hub ID; orange when sending failed. */
 function cloudIcon(x, y, r, status) {
@@ -203,7 +256,7 @@ function lockIcon(x, y, r) {
 }
 function cardBack(x, y, w) {
   const h = w * ART_H / ART_W; rr(x + 4, y + 6, w - 8, h - 12, 12); const g = ctx.createLinearGradient(x, y, x, y + h); g.addColorStop(0, '#5b2bb5'); g.addColorStop(1, '#2a1260'); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#ffd76a'; ctx.stroke();
-  coinIcon(x + w / 2, y + h / 2, 30);
+  coinIcon(x + w / 2, y + h / 2, w * 0.215);
 }
 function drawEmblem(g, cx, cy) {
   const t = clock.now();

@@ -26,9 +26,10 @@ for (const h of HEROES) Object.defineProperties(h, { short: { get: () => CAT[sav
 const GAME_IDS = ['deck', 'auto', 'match3', 'duel', 'fest'];
 const SAVE_KEY = 'heroAcademy.v2'; // v1 held the five heroes' stars; it is left as it was
 function freshSave() {
-  const cats = Object.fromEntries(CATS.map((c, i) => [c.id, { n: [i < 5 ? 1 : 0, 0, 0, 0, 0, 0], lv: 1, xp: 0 }]));
+  const cats = Object.fromEntries(CATS.map((c, i) => [c.id, { n: [i < 5 ? 1 : 0, 0, 0, 0, 0, 0], lv: 1, xp: 0, aw: 0 }]));
   return { gold: tune.startGold, cats, team: { knight: 'orange', mage: 'blue', archer: 'grey', assassin: 'black', priest: 'white' },
     wish: null, open: 0, wins: Array(10).fill(0), draws: 0, luck: newLuck(), t: 0,
+    idleAt: Date.now(), att: { n: 0, day: 0 }, daily: { day: 0, n: {}, got: [] },
     clears: Object.fromEntries(GAME_IDS.map(g => [g, { easy: 0, normal: 0, hard: 0 }])) };
 }
 /** Where a new player's luck starts: the address's seed for a check, else the time. */
@@ -38,7 +39,10 @@ function readSave(s) {
   const f = freshSave(), num = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, Math.floor(v))) : d;
   if (!s || typeof s !== 'object' || !s.cats) return f;
   f.gold = num(s.gold, 0, 1e12, f.gold); f.open = num(s.open, 0, 9, 0); f.draws = num(s.draws, 0, 1e9, 0); f.t = num(s.t, 0, 1e14, 0); f.luck = num(s.luck, 0, 4294967295, f.luck);
-  for (const c of CATS) { const o = s.cats[c.id]; if (!o || !Array.isArray(o.n)) continue; const k = f.cats[c.id]; k.n = k.n.map((_, i) => num(o.n[i], 0, 1e6, 0)); k.lv = num(o.lv, 1, 999, 1); k.xp = num(o.xp, 0, 1e9, 0); }
+  for (const c of CATS) { const o = s.cats[c.id]; if (!o || !Array.isArray(o.n)) continue; const k = f.cats[c.id]; k.n = k.n.map((_, i) => num(o.n[i], 0, 1e6, 0)); k.lv = num(o.lv, 1, 999, 1); k.xp = num(o.xp, 0, 1e9, 0); k.aw = num(o.aw, 0, 30, 0); }
+  f.idleAt = num(s.idleAt, 0, f.idleAt, f.idleAt); // a save from before, or from a clock ahead, starts gathering now
+  if (s.att) f.att = { n: num(s.att.n, 0, 1e6, 0), day: num(s.att.day, 0, 1e6, 0) };
+  if (s.daily) f.daily = { day: num(s.daily.day, 0, 1e6, 0), n: Object.fromEntries(MISSIONS.map(m => [m.id, num(s.daily.n && s.daily.n[m.id], 0, 1e6, 0)])), got: [...MISSIONS.map(m => m.id), 'all'].filter(k => Array.isArray(s.daily.got) && s.daily.got.includes(k)) };
   for (const h of HEROES) {
     const id = s.team && s.team[h.id];
     if (CAT[id] && CAT[id].cls === h.id) f.team[h.id] = id;
@@ -92,10 +96,10 @@ const starsOf = id => Math.max(1, gradeOf(id));
 const levelCap = g => tune.capBase + tune.capStep * (Math.max(1, g) - 1);
 const levelOf = id => Math.min(save.cats[catId(id)].lv, levelCap(gradeOf(id)));
 const xpNeed = lv => Math.round(tune.xpBase * Math.pow(lv, tune.xpGrowth));
-/** Strength in the hunt: grade and level multiply. */
-const huntPower = id => Math.pow(tune.gradePower, starsOf(id) - 1) * (1 + tune.levelPower * (levelOf(id) - 1));
-/** Strength in the five games: a gentler scale, x1 to about x2.1. */
-const heroPower = id => 1 + tune.starPower * (starsOf(id) - 1 + tune.levelShare * (levelOf(id) - 1) / (levelCap(starsOf(id)) - 1));
+/** Strength in the hunt: grade, level and awakening multiply. */
+const huntPower = id => Math.pow(tune.gradePower, starsOf(id) - 1) * (1 + tune.levelPower * (levelOf(id) - 1)) * (1 + tune.awPower * awOf(id));
+/** Strength in the five games: a gentler scale, x1 to about x2.5, and a little from awakening. */
+const heroPower = id => (1 + tune.awShare * awOf(id)) * (1 + tune.starPower * (starsOf(id) - 1 + tune.levelShare * (levelOf(id) - 1) / (levelCap(starsOf(id)) - 1)));
 const teamPower = () => Math.round(HEROES.reduce((a, h) => a + huntPower(h.id) * 100, 0));
 /** Hunting experience for one cat; it stops at the grade's top level. Returns the levels gained. */
 function gainXp(id, xp) {
@@ -121,7 +125,7 @@ const drawPrice = n => n > 1 ? tune.drawCost11 : tune.drawCost;
 /** Pays for and draws 1 or 11 cards; null when the gold is short. */
 function buyCards(n) {
   if (save.gold < drawPrice(n)) return null;
-  save.gold -= drawPrice(n); const got = Array.from({ length: n }, drawCard); writeSave(); return got;
+  save.gold -= drawPrice(n); const got = Array.from({ length: n }, drawCard); tally('draw', n); writeSave(); return got;
 }
 const mergeChance = (g, count) => count >= 5 ? 1 : tune['merge3_' + g];
 const canMerge = (id, g, count = 3) => g < TOP && save.cats[id].n[g - 1] >= count;
@@ -131,5 +135,6 @@ function mergeCards(id, g, count) {
   if (!canMerge(id, g, count)) return null;
   const n = save.cats[id].n, ok = count >= 5 || luck() < mergeChance(g, count);
   if (ok) { n[g - 1] -= count; n[g]++; } else n[g - 1] -= tune.mergeLose;
+  tally('merge');
   writeSave(); return ok;
 }

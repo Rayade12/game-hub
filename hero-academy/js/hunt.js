@@ -84,6 +84,6 @@ function payHunt(f) {
   const win = f.over === 'win', k = Math.min(1, f.earned) * (win ? 1 : tune.htLoseKeep), gold = Math.round(groundGold(f.gi) * k), xp = Math.round(groundXp(f.gi) * k);
   let opened = false; save.gold += gold;
   const ups = HEROES.map(h => { const up = gainXp(h.id, xp); return { id: save.team[h.id], up, full: levelOf(h.id) >= levelCap(gradeOf(h.id)) }; });
-  if (win) { save.wins[f.gi]++; if (save.open === f.gi && f.gi < 9) { save.open++; opened = true; } }
+  if (win) { if (bestGround() < 0) save.idleAt = Date.now(); save.wins[f.gi]++; tally('hunt'); if (save.open === f.gi && f.gi < 9) { save.open++; opened = true; } }
   writeSave(); return { win, gold, xp, ups, opened, late: f.late };
 }

@@ -43,6 +43,22 @@ window.CONFIG = {
   levelShare: { value: 0.5, min: 0, max: 1, step: 0.05 },          // 다섯 게임에서 최고 레벨이 등급의 몇 분의 몇인가
   goldRate: { value: 10, min: 1, max: 100, step: 1 },              // 다섯 게임의 보상 1점당 골드
 
+  // ---- 보상: 방치 · 출석 · 임무 · 각성 --------------------------------------------------
+  idHunts: { value: 5, min: 0, max: 60, step: 1 },                 // 방치 1시간 = 가장 높은 사냥터를 몇 번 깬 만큼인가
+  idCap: { value: 8, min: 1, max: 48, step: 1 },                   // 방치 보상이 쌓이는 시간 (최대)
+  atHunts: { value: 5, min: 0, max: 50, step: 1 },                 // 출석 1일째 골드 = 사냥 몇 번 몫 (날마다 +1)
+  atCard: { value: 4, min: 1, max: 6, step: 1 },                   // 출석 7일째 카드 등급 (4 = 다이아)
+  ms_hunt: { value: 3, min: 1, max: 20, step: 1 },                 // 임무마다 해야 하는 횟수
+  ms_draw: { value: 11, min: 1, max: 99, step: 1 },
+  ms_merge: { value: 1, min: 1, max: 20, step: 1 },
+  ms_game: { value: 1, min: 1, max: 10, step: 1 },
+  msHunts: { value: 3, min: 0, max: 50, step: 1 },                 // 임무 하나의 골드 = 사냥 몇 번 몫
+  msCard: { value: 3, min: 1, max: 6, step: 1 },                   // 임무를 모두 하면 받는 카드 등급 (3 = 골드)
+  awMax: { value: 10, min: 1, max: 30, step: 1 },                  // 각성 최대 단계
+  awGold: { value: 5000, min: 0, max: 100000, step: 500 },         // 각성 비용 = 이 값 × 다음 단계
+  awPower: { value: 0.05, min: 0, max: 0.5, step: 0.01 },          // 각성 한 단계의 능력치 증가 (사냥)
+  awShare: { value: 0.01, min: 0, max: 0.2, step: 0.01 },          // 각성 한 단계의 능력치 증가 (다섯 게임)
+
   // ---- 사냥 ----------------------------------------------------------------------------
   htGrowth: { value: 1.5, min: 1, max: 3, step: 0.05 },            // 사냥터마다 몬스터 체력·공격 배율
   htHp: { value: 200, min: 10, max: 2000, step: 10 },              // 첫 사냥터 몬스터 체력
