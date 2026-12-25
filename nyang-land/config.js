@@ -50,12 +50,30 @@ window.CONFIG = {
   boxTime: { value: 9, min: 1, max: 30, step: 0.5 },
   churuRings: { value: 2, min: 1, max: 5, step: 1 },
 
+  // Skills: one kind a cat (index.html SKILL_OF), used when full, then filled again
+  dashWait: { value: 16, min: 3, max: 60, step: 1 },        // seconds to fill
+  dashTime: { value: 3, min: 0.5, max: 10, step: 0.5 },     // as fast as with a fish
+  growWait: { value: 18, min: 3, max: 60, step: 1 },
+  growRings: { value: 2, min: 1, max: 4, step: 1 },
+  growRange: { value: 8, min: 2, max: 30, step: 0.5 },      // only the land this near the cat grows
+  slowWait: { value: 18, min: 3, max: 60, step: 1 },
+  slowTime: { value: 3, min: 0.5, max: 10, step: 0.5 },
+  slowRange: { value: 9, min: 2, max: 30, step: 0.5 },
+  slowTo: { value: 0.65, min: 0.2, max: 1, step: 0.05 },    // times the speed
+  snackWait: { value: 18, min: 3, max: 60, step: 1 },
+  stampWait: { value: 23, min: 3, max: 60, step: 1 },
+  skillStage: { value: 3, min: 1, max: 50, step: 1 },       // alone, rivals use theirs from this stage on
+
   // Playing together
   mpSeats: { value: 10, min: 2, max: 10, step: 1 },         // people and AI cats in one match
   mpWait: { value: 5, min: 1, max: 30, step: 1 },           // seconds from the start button to the match
   mpStage: { value: 5, min: 1, max: 20, step: 1 },          // the AI cats are as fast and sharp as on this stage
   mpYard: { value: 92, min: 24, max: 120, step: 1 },        // twice as wide and as tall as the first one (46)
-  mpGoal: { value: 20, min: 5, max: 90, step: 1 },          // % of the yard; ten share it, so a match lasts about 2 to 4 minutes
+  mpGoal: { value: 60, min: 5, max: 95, step: 1 },          // % of the yard; or be the last cat left
+  mpLives: { value: 3, min: 1, max: 9, step: 1 },           // stepped tails until a cat, player or AI, is out for good
+  mpFastEvery: { value: 30, min: 5, max: 120, step: 5 },    // seconds between two rises of everyone's speed
+  mpFastStep: { value: 0.1, min: 0, max: 0.5, step: 0.05 }, // one rise, times the first speed
+  mpFastCap: { value: 1.6, min: 1, max: 2.5, step: 0.1 },
   mpReach: { value: 1.5, min: 0.5, max: 4, step: 0.1 },     // the AI cats' loops, times their size in the stages
   mpItems: { value: 10, min: 0, max: 24, step: 1 },
   mpItemEvery: { value: 2.5, min: 0.5, max: 30, step: 0.5 }, // seconds
