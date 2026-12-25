@@ -65,6 +65,14 @@ window.GAMES = [
     login: true, // 허브 아이디로 저장 (Firebase nyangsled)
   },
   {
+    title: "냥따먹기",
+    url: "./nyang-land/",
+    icon: "😺",
+    tags: ["땅따먹기", "대결"],
+    color: "#ffb347",
+    login: true, // 허브 아이디로 저장 (Firebase nyangland)
+  },
+  {
     title: "영웅 아카데미",
     url: "",
     icon: "🎓",

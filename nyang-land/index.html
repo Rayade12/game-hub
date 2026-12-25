@@ -1,0 +1,783 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: 꼬리로 마당을 둘러싸 넓히는 욕심과 꼬리를 밟힐 위험 사이의 줄타기가 다시 하고 싶게 만드는가? -->
+<!-- Date: 2026-12-25 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>냥따먹기</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #5a994f; overflow: hidden; overscroll-behavior: none; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script src="config.js"></script>
+<script src="account.js"></script>
+<script>
+'use strict';
+// 냥따먹기: cat faces draw their tails around the yard; what a tail closes in becomes their land.
+// All numbers are in config.js.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const W = 720; let H = 1280;     // logical size: a phone held upright; a taller phone gets a taller yard (fit)
+const PIXEL = false;            // pixel looks: whole-number scale, no smoothing
+const FONT = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif';
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+function fit() { // fills the window at any size and pixel ratio
+  H = Math.round(Math.min(1640, Math.max(1280, W * innerHeight / innerWidth)));
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
+  const r = PIXEL ? 1 : s * (devicePixelRatio || 1);
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  canvas.style.imageRendering = PIXEL ? 'pixelated' : 'auto';
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL;
+}
+addEventListener('resize', fit); fit();
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointerdown', () => startAudio());
+addEventListener('blur', () => down.clear());
+
+// ---- Audio: started on first input, mute on M --------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted)); // the tweak panel (an add-on), when added, moved a value: the volume follows
+
+// ---- Cats ---------------------------------------------------------------------------------
+// land / dark / mark: the colours of a cat's land, its edge and its fur marks; kind: the marks' shape.
+const CATS = [
+  { id: 'orange', name: '치즈', land: '#ffb347', dark: '#c26a12', mark: '#ee8c22', kind: 'stripe' },
+  { id: 'grey', name: '회색', land: '#bdbbc0', dark: '#6f6c75', mark: '#8f8c95', kind: 'stripe' },
+  { id: 'black', name: '턱시도', land: '#56525c', dark: '#26232b', mark: '#f3eeea', kind: 'sock' },
+  { id: 'white', name: '흰둥이', land: '#fbf8fb', dark: '#c3a9b8', mark: '#ffc4d2', kind: 'paw' },
+  { id: 'calico', name: '삼색이', land: '#fff0dc', dark: '#b07848', mark: '#f28a35', mark2: '#4d4650', kind: 'patch' },
+  { id: 'siamese', name: '샴', land: '#ecd8b8', dark: '#7d5b44', mark: '#9b7458', kind: 'patch' },
+  { id: 'blue', name: '러블', land: '#93a4c8', dark: '#4c5b85', mark: '#b3c1de', kind: 'paw' },
+  { id: 'choco', name: '초코', land: '#8a5b45', dark: '#472a1e', mark: '#6b4231', kind: 'paw' },
+  { id: 'bengal', name: '벵갈', land: '#e3b268', dark: '#7f501f', mark: '#7a4a20', kind: 'spot' },
+];
+const LOOKALIKE = { orange: 'bengal', bengal: 'orange', grey: 'blue', blue: 'grey', black: 'choco', choco: 'black', white: 'siamese', siamese: 'white', calico: '' };
+const KINDS = { lazy: '느긋이', greedy: '욕심쟁이', hunter: '사냥꾼' };
+const catOf = id => CATS.find(c => c.id === id);
+const FACE = {}, SHADE = {};
+for (const c of CATS) { const im = new Image(); im.src = `assets/face-${c.id}.png`; FACE[c.id] = im; }
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mix = (a, b, k) => a + (b - a) * k;
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }; // looks only
+const turnTo = (a, b, m) => { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + clamp(d, -m, m); };
+
+// ---- The save: this device, and the hub ID when signed in (account.js, Firebase) --------------
+const SAVE_KEY = 'nyang-land-save';
+const SAVE_BASE = { stage: 1, open: 1, cat: 'orange', best: 0, mute: false, plays: 0, t: 0 };
+const save = { ...SAVE_BASE };
+const ACCOUNT = params.get('manual') === '1' ? null : window.NyangAccount || null;
+let incoming = null; // the ID's save, waiting for the title or the next stage: a run is never swapped
+let wonHere = 0;     // stages won since that save arrived, added on top of it
+/** Fill the save from `d`, with anything missing or out of range put right. */
+function takeSave(d) {
+  const n = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v)) || lo));
+  Object.assign(save, SAVE_BASE, d); save.stage = n(save.stage, 1, 9999); save.open = n(save.open, 1, CATS.length); save.best = Number(save.best) || 0;
+  if (!catOf(save.cat) || CATS.findIndex(c => c.id === save.cat) >= save.open) save.cat = 'orange';
+}
+try { takeSave(JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* a broken save starts over */ }
+function writeSave() {
+  save.t = Date.now();
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private window */ }
+  if (ACCOUNT && !incoming) ACCOUNT.push({ ...save }); // never over an ID save still waiting to be taken
+}
+function applyIncoming() {
+  if (!incoming) return;
+  const d = incoming, mute = save.mute; incoming = null;
+  takeSave({ ...d, stage: (d.stage || 1) + wonHere, open: Math.min(CATS.length, (d.open || 1) + wonHere), mute }); // sound stays this device's own
+  wonHere = 0; writeSave();
+}
+function startAccount() {
+  if (!ACCOUNT) return;
+  ACCOUNT.start({
+    getState: () => ({ ...save }),
+    setState: s => { incoming = s; wonHere = 0; if (scene === 'title') { applyIncoming(); reset(); } },
+    fresh: () => ({ ...SAVE_BASE }),
+    played: s => !!(s && (s.stage > 1 || s.best > 0)),
+  });
+}
+/** The title's corner: a cloud and the name while saved under the ID; the cloud turns orange when sending failed. */
+function drawAccount() {
+  const a = ACCOUNT && ACCOUNT.info; if (!a) return;
+  const c = a.status === 'err' ? '#ff9f43' : a.status === 'sync' ? '#d5e6f2' : '#ffffff';
+  for (const [k, g] of [[INK, 4], [c, 0]]) for (const [x, y, r] of [[36, 50, 11], [50, 43, 14], [64, 50, 11]]) blob(ctx, x, y, r + g, k);
+  ctx.fillStyle = c; ctx.fillRect(36, 50, 28, 11);
+  label(a.name, 86, 48, 26, '#fff', INK, 'left');
+}
+muted = !!save.mute;
+
+// ---- The stage -------------------------------------------------------------------------------
+const ramp = (k, n) => Math.min(tune[k + 'Cap'], tune[k] + (n - 1) * tune[k + 'Up']);
+/** What stage n is made of: the yard's side, the goal in %, the rivals' speed and wits. */
+function stageOf(n) {
+  return { n, yard: Math.round(ramp('yard', n)), goal: ramp('goal', n), rivals: Math.floor(ramp('rivals', n)),
+    speed: ramp('rivalSpeed', n), smart: Math.min(1, (n - 1) / tune.smartStages) };
+}
+/** The rivals of stage n: never the player's cat or the one whose land looks the same. */
+function rivalsOf(n, mine) {
+  const pool = CATS.filter(c => c.id !== mine && c.id !== LOOKALIKE[mine]);
+  pool.sort((a, b) => hash(n, CATS.indexOf(a)) - hash(n, CATS.indexOf(b)));
+  const kinds = n === 1 ? ['lazy', 'lazy'] : n === 2 ? ['lazy', 'greedy'] : ['hunter', 'greedy', 'lazy', 'hunter', 'greedy', 'hunter'];
+  return pool.slice(0, stageOf(n).rivals).map((c, i) => ({ id: c.id, kind: kinds[i % kinds.length] }));
+}
+
+let scene, state;
+let N = 40, owner, trail, visited; // the yard: owner and trail hold a cat's index, or -1
+const at = (x, y) => y * N + x;
+const inYard = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+
+function reset() {
+  const st = stageOf(save.stage);
+  seed = (Number(params.get('seed')) || CONFIG.seed) + save.stage * 101 + (params.get('seed') ? 0 : save.plays * 7919);
+  N = st.yard; owner = new Int8Array(N * N).fill(-1); trail = new Int8Array(N * N).fill(-1); visited = new Uint8Array(N * N);
+  state = { t: 0, st, cats: [], items: [], itemT: 1.5, lives: tune.lives, fx: [], notes: [], captures: 0, shake: 0, ending: 0, won: false, reason: '', opened: '', share: 0 };
+  const list = [{ id: save.cat, kind: 'me' }, ...rivalsOf(save.stage, save.cat)];
+  list.forEach((r, i) => {
+    const a = Math.PI / 2 + i / list.length * TAU, R = N * 0.32;
+    const c = { i, id: r.id, kind: r.kind, look: catOf(r.id), x: 0, y: 0, px: 0, py: 0, a: -Math.PI / 2, want: null, cells: [], pts: [], out: 0,
+      fish: 0, box: 0, count: 0, share: 0, showShare: 0, plan: [], mode: 'rest', wait: 0.5 + rng(), lookT: rng(), chase: 0, squash: 0 };
+    state.cats.push(c); settle(c, Math.round(N / 2 + Math.cos(a) * R), Math.round(N / 2 + Math.sin(a) * R));
+  });
+  recount(); state.cats.forEach(c => { c.showShare = c.share; });
+  makeYard(); bake(0, 0, N, N); mapDirty = true;
+}
+/** Put a cat down on a fresh round home. */
+function settle(c, x, y) {
+  x = clamp(x, 3, N - 4); y = clamp(y, 3, N - 4);
+  for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (Math.abs(i) + Math.abs(j) < 4) owner[at(x + i, y + j)] = c.i;
+  c.x = c.px = x + 0.5; c.y = c.py = y + 0.5; c.out = 0; c.cells = []; c.pts = []; c.plan = []; c.mode = 'rest'; c.wait = 0.6; c.want = null;
+}
+function recount() {
+  const n = new Array(state.cats.length).fill(0);
+  for (let i = 0; i < owner.length; i++) if (owner[i] >= 0) n[owner[i]]++;
+  state.cats.forEach((c, i) => { c.count = n[i]; c.share = n[i] / (N * N) * 100; });
+  state.share = state.cats[0].share;
+}
+
+// ---- The rules --------------------------------------------------------------------------------
+function dropTrail(c) { for (const k of c.cells) if (trail[k] === c.i) trail[k] = -1; c.cells = []; c.pts = []; }
+
+/** Cat c's tail was stepped on by `by` (or its land was all taken): it is out for a moment. */
+function knock(c, by) {
+  if (c.out > 0) return;
+  let x0 = N, y0 = N, x1 = 0, y1 = 0;
+  for (const k of c.cells) if (by && owner[k] === -1) { // the stepped tail becomes the stepper's land
+    owner[k] = by.i; const x = k % N, y = (k / N) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    state.fx.push({ k: 'cell', x, y, t: 0, d: 0.35, wait: 0 });
+  }
+  dropTrail(c); recount();
+  if (x1 >= x0) bake(x0, y0, x1 + 1, y1 + 1);
+  state.fx.push({ k: 'puff', x: c.x, y: c.y, t: 0, d: 0.9, id: c.id });
+  c.fish = c.box = 0; c.plan = [];
+  if (c.i === 0) {
+    state.lives--; state.shake = 0.35; c.out = tune.respawn; sfx.hurt(); buzz([60, 40, 60]); note('꼬리 밟힘!', c.x, c.y, '#ff6b6b');
+    if (state.lives <= 0) finish(false, '목숨 끝');
+  } else {
+    c.out = tune.rivalRespawn;
+    if (by && by.i === 0) { sfx.stomp(); buzz(30); note('꼬리 밟기!', c.x, c.y, '#fff27a'); }
+  }
+  events.push({ knock: c.i, by: by ? by.i : -1 });
+}
+
+/** The tail came home: its cells and everything they close in become c's land. */
+function capture(c) {
+  const before = c.count; let got = [];
+  for (const k of c.cells) if (owner[k] !== c.i) { owner[k] = c.i; got.push(k); }
+  dropTrail(c);
+  // Flood from the fence over everything that is not c's: what the flood never reaches is closed in.
+  visited.fill(0); const q = [];
+  const seed4 = k => { if (!visited[k] && owner[k] !== c.i) { visited[k] = 1; q.push(k); } };
+  for (let i = 0; i < N; i++) { seed4(i); seed4(at(i, N - 1)); seed4(at(0, i)); seed4(at(N - 1, i)); }
+  while (q.length) {
+    const k = q.pop(), x = k % N, y = (k / N) | 0;
+    if (x > 0) seed4(k - 1); if (x < N - 1) seed4(k + 1); if (y > 0) seed4(k - N); if (y < N - 1) seed4(k + N);
+  }
+  for (let k = 0; k < owner.length; k++) if (!visited[k] && owner[k] !== c.i) { owner[k] = c.i; got.push(k); }
+  landed(c, got, before);
+}
+/** After c gained the cells `got`: repaint, things gathered, cats left without land, the goal. */
+function landed(c, got, before) {
+  if (!got.length) return;
+  let x0 = N, y0 = N, x1 = 0, y1 = 0;
+  for (const k of got) {
+    const x = k % N, y = (k / N) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    if (c.i === 0) state.fx.push({ k: 'cell', x, y, t: 0, d: 0.45, wait: Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) * 0.022 });
+  }
+  recount(); bake(x0, y0, x1 + 1, y1 + 1); c.squash = 1;
+  if (c.i === 0) {
+    const gain = (c.count - before) / (N * N) * 100; state.captures++;
+    if (gain >= 0.3) sfx.claim(gain), buzz(gain > 3 ? 30 : 12), note('+' + gain.toFixed(1) + '%', c.x, c.y, '#ffffff', gain > 3 ? 54 : 40);
+  }
+  const taken = state.items.filter(it => owner[at(it.x, it.y)] === c.i);
+  state.items = state.items.filter(it => !taken.includes(it));
+  for (const it of taken) give(c, it);
+  for (const o of state.cats) if (o !== c && o.count === 0 && !(o.out > 0)) knock(o, c);
+  if (!state.ending && c.share >= state.st.goal) finish(c.i === 0, c.i === 0 ? '' : c.id);
+}
+const ITEM = { fish: '생선 · 빨라짐', box: '상자 · 꼬리 보호', churu: '츄르 · 땅 넓어짐' };
+function give(c, it) {
+  events.push({ item: it.k, cat: c.i });
+  if (c.i === 0) { sfx.item(); note(ITEM[it.k], it.x + 0.5, it.y - 0.6, '#fff27a', 34); }
+  if (it.k === 'fish') c.fish = tune.fishTime;
+  if (it.k === 'box') c.box = tune.boxTime;
+  if (it.k === 'churu') {
+    const before = c.count, got = [];
+    for (let r = 0; r < tune.churuRings; r++) {
+      const ring = [];
+      for (let k = 0; k < owner.length; k++) if (owner[k] !== c.i) {
+        const x = k % N, y = (k / N) | 0;
+        if ((x > 0 && owner[k - 1] === c.i) || (x < N - 1 && owner[k + 1] === c.i) || (y > 0 && owner[k - N] === c.i) || (y < N - 1 && owner[k + N] === c.i)) ring.push(k);
+      }
+      for (const k of ring) { owner[k] = c.i; got.push(k); }
+    }
+    landed(c, got, before);
+  }
+}
+function finish(won, reason) {
+  if (state.ending) return;
+  state.ending = 1.3; state.won = won; state.reason = reason; save.best = Math.max(save.best, Math.round(state.share * 10) / 10);
+  if (won) {
+    if (save.open < CATS.length) { state.opened = CATS[save.open].id; save.open++; }
+    save.stage++; if (incoming) wonHere++; sfx.win(); buzz([30, 40, 30, 40, 90]);
+  } else sfx.lose();
+  save.plays++; writeSave();
+}
+
+/** Cat c stands on cell k: tails stepped on, home reached, or its own tail one cell longer. */
+function visit(c, k) {
+  const t = trail[k];
+  if (t >= 0 && t !== c.i && !(state.cats[t].box > 0)) knock(state.cats[t], c);
+  if (owner[k] === c.i) { if (c.cells.length) capture(c); return; }
+  if (trail[k] === c.i) return;
+  if (!c.cells.length) { c.pts = [{ x: c.px, y: c.py }]; if (c.i === 0) sfx.leave(); }
+  c.cells.push(k); if (trail[k] === -1) trail[k] = c.i;
+}
+function move(c, dt, speed) {
+  c.px = c.x; c.py = c.y;
+  if (c.want !== null) c.a = turnTo(c.a, c.want, tune.turn * dt);
+  const ox = Math.floor(c.x), oy = Math.floor(c.y);
+  c.x = clamp(c.x + Math.cos(c.a) * speed * dt, 0.35, N - 0.35); c.y = clamp(c.y + Math.sin(c.a) * speed * dt, 0.35, N - 0.35);
+  const nx = Math.floor(c.x), ny = Math.floor(c.y);
+  if (nx !== ox && ny !== oy) visit(c, at(nx, oy)); // a corner crossed: the tail stays joined side to side
+  if (c.out > 0 || state.ending) return;
+  visit(c, at(nx, ny));
+  if (c.cells.length) { const p = c.pts[c.pts.length - 1]; if (!p || Math.hypot(p.x - c.x, p.y - c.y) > 0.3) c.pts.push({ x: c.x, y: c.y }); }
+}
+/** A knocked-out cat comes back: deep in its own land, or on a fresh home when it has none. */
+function comeBack(c) {
+  let best = -1, score = -1;
+  if (c.count > 0) {
+    for (let n = 0; n < 60; n++) {
+      const k = Math.floor(rng() * owner.length); if (owner[k] !== c.i) continue;
+      const x = k % N, y = (k / N) | 0; let r = 0;
+      while (r < 6 && [[r, 0], [-r, 0], [0, r], [0, -r]].every(([i, j]) => inYard(x + i, y + j) && owner[at(x + i, y + j)] === c.i)) r++;
+      if (r > score) { score = r; best = k; }
+    }
+    if (best < 0) best = owner.indexOf(c.i);
+    c.x = c.px = best % N + 0.5; c.y = c.py = ((best / N) | 0) + 0.5; c.out = 0; c.mode = 'rest'; c.wait = 0.5; c.want = null; return;
+  }
+  for (let n = 0; n < 80; n++) { // the emptiest spot, far from the others
+    const x = 3 + Math.floor(rng() * (N - 6)), y = 3 + Math.floor(rng() * (N - 6)); let free = 0;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (owner[at(x + i, y + j)] === -1) free++;
+    const far = Math.min(...state.cats.filter(o => o !== c && !(o.out > 0)).map(o => Math.hypot(o.x - x, o.y - y)), 12);
+    const s = free * 2 + far; if (free === 25 || c.i === 0) if (s > score) { score = s; best = at(x, y); }
+  }
+  if (best < 0) { c.out = 2; return; } // the yard is full: a rival waits
+  const x = best % N, y = (best / N) | 0; settle(c, x, y); recount(); bake(x - 2, y - 2, x + 3, y + 3);
+}
+
+// ---- The rivals ---------------------------------------------------------------------------------
+function nearestHome(c) {
+  const cx = Math.floor(c.x), cy = Math.floor(c.y); let best = null, bd = 1e9;
+  for (let r = 0; r < N && r <= bd + 1; r++) for (let i = -r; i <= r; i++) for (const [x, y] of [[cx + i, cy - r], [cx + i, cy + r], [cx - r, cy + i], [cx + r, cy + i]]) {
+    if (!inYard(x, y) || owner[at(x, y)] !== c.i) continue;
+    const d = Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5, d }; }
+  }
+  return best;
+}
+/** A loop out of the land and back: the best of a few tries, by how much new ground it closes in. */
+function planLoop(c) {
+  const reach = tune[c.kind + 'Reach'] * (0.7 + rng() * 0.6); let best = null, bs = 0;
+  for (let n = 0; n < 9; n++) {
+    const a = rng() * TAU, side = rng() < 0.5 ? 1 : -1, w = reach * (0.8 + rng() * 0.5), dx = Math.cos(a), dy = Math.sin(a);
+    let ex = c.x, ey = c.y, walk = 0;
+    while (inYard(Math.floor(ex), Math.floor(ey)) && owner[at(Math.floor(ex), Math.floor(ey))] === c.i) { ex += dx; ey += dy; walk++; }
+    if (!inYard(Math.floor(ex), Math.floor(ey))) continue;
+    const P = (o, s) => ({ x: clamp(ex + dx * o - dy * s * side, 1, N - 1), y: clamp(ey + dy * o + dx * s * side, 1, N - 1) });
+    let s = 0;
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { const p = P(reach * (i + 0.5) / 5, w * (j + 0.5) / 5), o = owner[at(Math.floor(p.x), Math.floor(p.y))]; if (o !== c.i) s += o === -1 ? 1 : 1.3; }
+    const mid = P(reach / 2, w / 2);
+    for (const it of state.items) if (Math.hypot(it.x - mid.x, it.y - mid.y) < reach * 0.5) s += 6;
+    s -= walk * 0.4;
+    if (s > bs) { bs = s; best = [{ x: ex, y: ey }, P(reach, 0), P(reach, w), P(0, w)]; }
+  }
+  return best;
+}
+function think(c, dt) {
+  c.wait -= dt; c.lookT -= dt; c.chase -= dt;
+  const outside = c.cells.length > 0, S = state.st;
+  if (c.lookT <= 0) { // a look around: slower wits on early stages
+    c.lookT = mix(tune.reactSlow, tune.reactFast, S.smart) * (0.8 + rng() * 0.4);
+    if (outside && c.box <= 0 && c.mode !== 'home') {
+      for (const o of state.cats) if (o !== c && !(o.out > 0) && c.pts.some((p, i) => i % 3 === 0 && Math.hypot(p.x - o.x, p.y - o.y) < tune.fear)) { c.mode = 'home'; break; }
+    }
+    if (c.kind === 'hunter' && c.mode !== 'home' && c.chase <= 0 && rng() < tune.huntChance) {
+      let b = null, bd = tune.huntRange;
+      for (const o of state.cats) if (o !== c && !(o.out > 0) && o.box <= 0) for (let i = 0; i < o.pts.length; i += 2) { const d = Math.hypot(o.pts[i].x - c.x, o.pts[i].y - c.y); if (d < bd) { bd = d; b = { o, x: o.pts[i].x, y: o.pts[i].y }; } }
+      if (b) { c.mode = 'chase'; c.prey = b; c.chase = 2.5; }
+    }
+  }
+  let goal = null;
+  if (c.mode === 'chase') {
+    if (c.chase <= 0 || !c.prey.o.pts.length || Math.hypot(c.prey.x - c.x, c.prey.y - c.y) < 0.6) { c.mode = 'home'; } else goal = c.prey;
+  }
+  if (c.mode === 'home') { if (!outside) { c.mode = 'rest'; c.wait = tune[c.kind + 'Rest']; } else goal = nearestHome(c); }
+  if (c.mode === 'rest') {
+    if (c.wait <= 0) { c.plan = planLoop(c) || []; if (c.plan.length) { c.mode = 'loop'; c.left = false; } else c.wait = 0.4; }
+    if (c.mode === 'rest') { // strolls a small circle inside its land
+      const h = c.nap && owner[at(Math.floor(c.nap.x), Math.floor(c.nap.y))] === c.i ? c.nap : (c.nap = { x: c.x, y: c.y });
+      if (!outside) { c.want = Math.atan2(h.y - c.y, h.x - c.x) + 1.2; return 0.35; }
+      c.mode = 'home'; goal = nearestHome(c);
+    }
+  }
+  if (c.mode === 'loop') {
+    if (outside) c.left = true; else if (c.left) { c.mode = 'rest'; c.wait = tune[c.kind + 'Rest'] * (0.5 + rng()); c.nap = null; return 0.6; }
+    while (c.plan.length && Math.hypot(c.plan[0].x - c.x, c.plan[0].y - c.y) < 1.3) c.plan.shift();
+    if (c.plan.length) goal = c.plan[0]; else { c.mode = 'home'; goal = nearestHome(c); }
+  }
+  if (goal) c.want = Math.atan2(goal.y - c.y, goal.x - c.x);
+  return 1;
+}
+
+// ---- Input for the player: drag anywhere, or keys ---------------------------------------------------
+let stick = null; // { id, x, y, dx, dy } in the screen's logical pixels
+function playerWant() {
+  const kx = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
+  const ky = (down.has('ArrowDown') || down.has('KeyS') ? 1 : 0) - (down.has('ArrowUp') || down.has('KeyW') ? 1 : 0);
+  if (kx || ky) return Math.atan2(ky, kx);
+  if (stick && Math.hypot(stick.dx, stick.dy) > 12) return Math.atan2(stick.dy, stick.dx);
+  return null;
+}
+let btns = []; // this frame's buttons, rebuilt by the scene's drawing
+const spot = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
+canvas.addEventListener('pointerdown', e => {
+  startAudio(); const p = spot(e);
+  for (let i = btns.length - 1; i >= 0; i--) { const b = btns[i]; if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { sfx.tap(); b.fn(); return; } }
+  if (scene === 'play') { stick = { id: e.pointerId, x: p.x, y: p.y, dx: 0, dy: 0 }; try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* a made-up pointer */ } }
+});
+canvas.addEventListener('pointermove', e => {
+  if (!stick || e.pointerId !== stick.id) return;
+  const p = spot(e); stick.dx = p.x - stick.x; stick.dy = p.y - stick.y;
+  const d = Math.hypot(stick.dx, stick.dy), R = 70; // the stick's centre follows a long drag, so turning back is quick
+  if (d > R) { stick.x += stick.dx * (1 - R / d); stick.y += stick.dy * (1 - R / d); stick.dx *= R / d; stick.dy *= R / d; }
+});
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { if (stick && e.pointerId === stick.id) stick = null; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'play' && !state.ending) scene = 'pause'; });
+function buzz(p) { if (!muted && navigator.vibrate) try { navigator.vibrate(p); } catch (e) { /* not allowed */ } }
+
+// ---- Sound: all made here ------------------------------------------------------------------------
+function glide(f0, f1, f2, dur, type, vol, delay = 0) { // a pitch that rises and falls: a small "mew"
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime + delay, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f1, t + dur * 0.35); o.frequency.linearRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + dur * 0.15); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur + 0.02);
+}
+const sfx = {
+  tap() { glide(520, 700, 660, 0.09, 'sine', 0.25); },
+  leave() { glide(300, 360, 340, 0.08, 'sine', 0.12); },
+  claim(g) { const n = 2 + Math.min(4, Math.floor(g)); for (let i = 0; i < n; i++) glide(523 * Math.pow(1.122, i * 2), 540 * Math.pow(1.122, i * 2), 523 * Math.pow(1.122, i * 2), 0.16, 'triangle', 0.3, i * 0.055); },
+  item() { [880, 1175, 1568].forEach((f, i) => glide(f, f, f, 0.18, 'sine', 0.25, i * 0.07)); },
+  stomp() { glide(900, 1300, 500, 0.3, 'triangle', 0.35); glide(150, 90, 60, 0.18, 'square', 0.18); },
+  hurt() { glide(700, 900, 240, 0.5, 'sawtooth', 0.16); },
+  win() { [523, 659, 784, 1047, 1319].forEach((f, i) => glide(f, f, f, 0.3, 'triangle', 0.32, i * 0.11)); },
+  lose() { [440, 370, 294].forEach((f, i) => glide(f, f, f * 0.94, 0.4, 'triangle', 0.28, i * 0.2)); },
+};
+
+// ---- Painting the yard: baked pictures, repainted only where the land changed ------------------------
+const C = 28, PAD = 3 * C; // pixels per cell; the hedge outside the fence
+const yardPic = document.createElement('canvas'), landPic = document.createElement('canvas'), miniPic = document.createElement('canvas');
+const yc = yardPic.getContext('2d'), lc = landPic.getContext('2d'), mc = miniPic.getContext('2d');
+let mapDirty = true, mapT = 0;
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function blob(g, x, y, r, c, sy = 1) { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, r, r * sy, 0, 0, TAU); g.fill(); }
+function pawMark(g, x, y, s, c) { blob(g, x, y + s * 0.25, s * 0.5, c, 0.8); for (const [i, j] of [[-0.55, -0.2], [-0.2, -0.55], [0.2, -0.55], [0.55, -0.2]]) blob(g, x + i * s, y + j * s, s * 0.19, c, 1.2); }
+const furTile = {};
+/** The fur of one cat's land, as a tile that repeats. */
+function fur(look) {
+  if (furTile[look.id]) return furTile[look.id];
+  const T = C * 4, cv = document.createElement('canvas'); cv.width = cv.height = T; const g = cv.getContext('2d');
+  g.fillStyle = look.land; g.fillRect(0, 0, T, T);
+  const all = f => { for (const i of [-T, 0, T]) for (const j of [-T, 0, T]) { g.save(); g.translate(i, j); f(); g.restore(); } };
+  if (look.kind === 'stripe') all(() => { g.strokeStyle = look.mark; g.lineCap = 'round'; g.lineWidth = 9; for (const [x, y] of [[14, 22], [68, 50], [22, 80], [78, 106]]) { g.beginPath(); g.moveTo(x - 6, y); g.quadraticCurveTo(x + 14, y - 12, x + 32, y); g.stroke(); } });
+  if (look.kind === 'spot') all(() => { g.lineWidth = 5; g.strokeStyle = look.mark; for (const [x, y, r] of [[20, 20, 8], [72, 34, 10], [38, 66, 10], [94, 82, 8], [16, 98, 7]]) { g.beginPath(); g.arc(x, y, r, 0.5, 5.2); g.stroke(); } });
+  if (look.kind === 'patch') all(() => { for (const [x, y, r, k] of [[26, 30, 17, 1], [86, 86, 19, 2], [84, 22, 9, 2], [28, 90, 10, 1]]) { const c = k === 2 && look.mark2 ? look.mark2 : look.mark; g.globalAlpha = look.mark2 ? 0.9 : 0.45; blob(g, x, y, r, c, 0.8); blob(g, x + r * 0.7, y + r * 0.4, r * 0.6, c); } });
+  if (look.kind === 'paw') all(() => { g.globalAlpha = 0.75; pawMark(g, 30, 32, 13, look.mark); pawMark(g, 86, 88, 13, look.mark); });
+  if (look.kind === 'sock') all(() => { g.globalAlpha = 0.9; pawMark(g, 30, 32, 10, look.mark); pawMark(g, 86, 88, 10, look.mark); });
+  return (furTile[look.id] = lc.createPattern(cv, 'repeat'));
+}
+/** The grass, its flowers and the fence: painted once a stage. */
+function makeYard() {
+  const S = N * C + PAD * 2; yardPic.width = yardPic.height = S; landPic.width = landPic.height = S; miniPic.width = miniPic.height = N;
+  yc.fillStyle = '#6fae62'; yc.fillRect(0, 0, S, S);
+  for (let i = 0; i < S / 26; i++) for (const [x, y] of [[i * 26, 20], [i * 26, S - 18], [18, i * 26], [S - 20, i * 26]]) { blob(yc, x, y, 24, '#5a994f'); blob(yc, x - 4, y - 5, 17, '#66a75a'); }
+  yc.fillStyle = '#b5dd8f'; yc.fillRect(PAD, PAD, N * C, N * C);
+  for (let y = 0; y < N; y += 2) for (let x = 0; x < N; x += 2) if ((x + y) / 2 % 2) { yc.fillStyle = '#aed787'; yc.fillRect(PAD + x * C, PAD + y * C, C * 2, C * 2); }
+  for (let n = 0; n < N * N / 9; n++) {
+    const x = PAD + 10 + hash(n, 1) * (N * C - 20), y = PAD + 10 + hash(n, 2) * (N * C - 20), k = hash(n, 3);
+    if (k < 0.72) { yc.strokeStyle = '#8cc169'; yc.lineWidth = 3; yc.lineCap = 'round'; for (const d of [-5, 0, 5]) { yc.beginPath(); yc.moveTo(x + d * 0.4, y); yc.lineTo(x + d, y - 9 + Math.abs(d) * 0.5); yc.stroke(); } }
+    else { const c = k < 0.86 ? '#ffffff' : '#ffc9dd'; for (let i = 0; i < 5; i++) blob(yc, x + Math.cos(i / 5 * TAU) * 5, y + Math.sin(i / 5 * TAU) * 5, 3.6, c); blob(yc, x, y, 3, '#ffd45e'); }
+  }
+  // The fence: posts and two rails, all the way round.
+  const F = PAD - 8, L = N * C + 16;
+  for (const [w, c] of [[18, '#8a6242'], [11, '#e9c79a']]) { yc.strokeStyle = c; yc.lineWidth = w; yc.lineJoin = 'round'; yc.strokeRect(F, F, L, L); }
+  for (let i = 0; i <= N; i += 2) for (const [x, y] of [[F + i * L / N, F], [F + i * L / N, F + L], [F, F + i * L / N], [F + L, F + i * L / N]]) { yc.fillStyle = '#8a6242'; rr(yc, x - 9, y - 13, 18, 26, 7); yc.fill(); yc.fillStyle = '#f7dcb4'; rr(yc, x - 6, y - 10, 12, 19, 5); yc.fill(); }
+}
+/** Repaint the land in cells x0..x1, y0..y1 (and a little around them, for the edges). */
+function bake(x0, y0, x1, y1) {
+  mapDirty = true;
+  x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(N, x1 + 2); y1 = Math.min(N, y1 + 2);
+  lc.save(); lc.beginPath(); lc.rect(PAD + x0 * C, PAD + y0 * C, (x1 - x0) * C, (y1 - y0) * C + 8); lc.clip();
+  lc.clearRect(PAD + x0 * C, PAD + y0 * C, (x1 - x0) * C, (y1 - y0) * C + 8);
+  const by = {};
+  for (let y = Math.max(0, y0 - 1); y < Math.min(N, y1 + 1); y++) for (let x = x0; x < x1; x++) { const o = owner[at(x, y)]; if (o >= 0) (by[o] = by[o] || []).push([x, y]); }
+  const path = (list, o, inset, dy) => {
+    const is = (x, y) => inYard(x, y) && owner[at(x, y)] === o; lc.beginPath();
+    for (const [x, y] of list) {
+      const u = is(x, y - 1), d = is(x, y + 1), l = is(x - 1, y), r = is(x + 1, y), R = 12 - inset;
+      const px = PAD + x * C + (l ? 0 : inset), py = PAD + y * C + (u ? 0 : inset) + dy;
+      lc.roundRect(px, py, C - (l ? 0 : inset) - (r ? 0 : inset), C - (u ? 0 : inset) - (d ? 0 : inset), [u || l ? 0 : R, u || r ? 0 : R, d || r ? 0 : R, d || l ? 0 : R]);
+    }
+  };
+  for (const o in by) { path(by[o], +o, 0, 7); lc.fillStyle = 'rgba(50,80,40,.38)'; lc.fill(); }
+  for (const o in by) { const look = state.cats[o].look; path(by[o], +o, 0, 0); lc.fillStyle = look.dark; lc.fill(); path(by[o], +o, 3, 0); lc.fillStyle = fur(look); lc.fill(); }
+  lc.restore();
+}
+
+// ---- Drawing the figures ---------------------------------------------------------------------------
+const INK = '#3b2a22';
+/** The cat: its face, leaning into the turn. */
+function face(g, id, x, y, size, tilt = 0, sx = 1, sy = 1) {
+  const im = FACE[id]; if (!im.width) return;
+  const h = size * im.height / im.width;
+  g.save(); g.translate(x, y); g.rotate(tilt); g.scale(sx, sy); g.imageSmoothingQuality = 'high'; g.drawImage(im, -size / 2, -h / 2, size, h); g.restore();
+}
+/** A face not open yet: only its outline, filled dark. */
+function shade(g, id, x, y, size) {
+  const im = FACE[id]; if (!im.width) return;
+  if (!SHADE[id]) { const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const s = cv.getContext('2d'); s.drawImage(im, 0, 0); s.globalCompositeOperation = 'source-in'; s.fillStyle = '#6d7f66'; s.fillRect(0, 0, cv.width, cv.height); SHADE[id] = cv; }
+  const h = size * im.height / im.width; g.drawImage(SHADE[id], x - size / 2, y - h / 2, size, h);
+}
+function thing(g, k, x, y, s) { // the three things to go around, s = half size
+  g.save(); g.translate(x, y); g.scale(s / 20, s / 20); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 3;
+  if (k === 'fish') {
+    g.fillStyle = '#6fb7e8'; g.beginPath(); g.moveTo(10, 0); g.lineTo(21, -10); g.lineTo(18, 0); g.lineTo(21, 10); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#8fd0f7'; g.beginPath(); g.ellipse(-3, 0, 16, 10, 0, 0, TAU); g.fill(); g.stroke();
+    g.fillStyle = '#dff3ff'; g.beginPath(); g.ellipse(-4, 4, 10, 4, 0, 0, TAU); g.fill();
+    g.beginPath(); g.arc(-7, 0, 7, -0.9, 0.9); g.stroke(); blob(g, -12, -2, 2.4, INK);
+  } else if (k === 'box') {
+    g.fillStyle = '#d9a468'; rr(g, -16, -6, 32, 22, 3); g.fill(); g.stroke();
+    g.fillStyle = '#eec08a'; for (const m of [-1, 1]) { g.beginPath(); g.moveTo(m * 16, -6); g.lineTo(m * 22, -15); g.lineTo(m * 5, -15); g.lineTo(m * 1, -6); g.closePath(); g.fill(); g.stroke(); }
+    pawMark(g, 0, 6, 8, '#a8713c');
+  } else {
+    g.rotate(-0.5); g.fillStyle = '#ff8fab'; rr(g, -8, -14, 16, 34, 4); g.fill(); g.stroke();
+    g.fillStyle = '#fff'; g.fillRect(-6.5, -2, 13, 10); pawMark(g, 0, 3, 5, '#ff8fab');
+    g.fillStyle = '#ffe3a8'; g.beginPath(); g.moveTo(-5, -14); g.quadraticCurveTo(-6, -23, 0, -24); g.quadraticCurveTo(6, -23, 5, -14); g.closePath(); g.fill(); g.stroke();
+  }
+  g.restore();
+}
+function heart(g, x, y, s, c) { g.save(); g.translate(x, y); g.scale(s, s); g.beginPath(); g.moveTo(0, 0.9); g.bezierCurveTo(-1.5, -0.1, -0.9, -1.1, 0, -0.4); g.bezierCurveTo(0.9, -1.1, 1.5, -0.1, 0, 0.9); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 0.34; g.strokeStyle = INK; g.stroke(); g.fillStyle = c; g.fill(); g.restore(); }
+function crown(g, x, y, s) { g.save(); g.translate(x, y); g.scale(s, s); g.beginPath(); g.moveTo(-1, 0.5); g.lineTo(-1.1, -0.5); g.lineTo(-0.45, -0.05); g.lineTo(0, -0.8); g.lineTo(0.45, -0.05); g.lineTo(1.1, -0.5); g.lineTo(1, 0.5); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 0.28; g.strokeStyle = INK; g.stroke(); g.fillStyle = '#ffd23f'; g.fill(); g.restore(); }
+function flag(g, x, y, s) { g.strokeStyle = INK; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y + s); g.lineTo(x, y - s); g.stroke(); g.fillStyle = '#ff6f61'; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * 1.1, y - s * 0.5); g.lineTo(x, y); g.closePath(); g.fill(); g.lineWidth = 3; g.stroke(); }
+
+/** Text with an ink edge, in the game's round heavy type. */
+function label(s, x, y, size, fill = '#fff', edge = INK, align = 'center') {
+  ctx.font = `900 ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = Math.max(5, size * 0.2); ctx.strokeText(s, x, y); }
+  ctx.fillStyle = fill; ctx.fillText(s, x, y);
+}
+function panel(x, y, w, h, r = 26, fill = '#fff8ea') { ctx.fillStyle = 'rgba(40,50,30,.28)'; rr(ctx, x, y + 6, w, h, r); ctx.fill(); ctx.fillStyle = fill; rr(ctx, x, y, w, h, r); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke(); }
+function button(s, x, y, w, h, fn, fill = '#ffb347', size = 40) {
+  ctx.fillStyle = INK; rr(ctx, x, y + 7, w, h, h / 2); ctx.fill(); ctx.fillStyle = fill; rr(ctx, x, y, w, h, h / 2); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; rr(ctx, x + 14, y + 7, w - 28, h * 0.28, h * 0.14); ctx.fill();
+  if (s) label(s, x + w / 2, y + h / 2 + 2, size); btns.push({ x, y, w, h: h + 7, fn });
+}
+function iconButton(k, x, y, fn) { // round, 60 wide
+  button('', x - 30, y - 30, 60, 60, fn, '#fff8ea'); ctx.strokeStyle = ctx.fillStyle = INK; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath();
+  if (k === 'pause') { ctx.moveTo(x - 8, y - 11); ctx.lineTo(x - 8, y + 11); ctx.moveTo(x + 8, y - 11); ctx.lineTo(x + 8, y + 11); ctx.stroke(); }
+  if (k === 'sound') {
+    ctx.lineWidth = 4; ctx.moveTo(x - 16, y - 5); ctx.lineTo(x - 9, y - 5); ctx.lineTo(x, y - 13); ctx.lineTo(x, y + 13); ctx.lineTo(x - 9, y + 5); ctx.lineTo(x - 16, y + 5); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.beginPath();
+    if (muted) { ctx.moveTo(x + 8, y - 7); ctx.lineTo(x + 19, y + 7); ctx.moveTo(x + 19, y - 7); ctx.lineTo(x + 8, y + 7); } else { ctx.arc(x + 2, y, 9, -0.8, 0.8); ctx.moveTo(x + 14, y - 12); ctx.arc(x + 2, y, 17, -0.78, 0.78); }
+    ctx.stroke();
+  }
+}
+function toggleSound() { setMuted(!muted); save.mute = muted; writeSave(); }
+function note(s, x, y, c, size = 40) {
+  while (state.notes.some(n => n.t < 0.6 && Math.abs(n.x - x) < 6 && Math.abs(n.y - y) < 1.6)) y -= 1.7; // never one word over another
+  state.notes.push({ s, x, y, c, size, t: 0 }); }
+
+// ---- Drawing the game --------------------------------------------------------------------------------
+const cam = { x: 0, y: 0 };
+function headPos(c) { return { x: mix(c.px, c.x, ALPHA), y: mix(c.py, c.y, ALPHA) }; }
+function tail(c, hx, hy) {
+  if (!c.pts.length) return;
+  const L = c.look; ctx.beginPath(); ctx.moveTo(c.pts[0].x * C, c.pts[0].y * C); for (const p of c.pts) ctx.lineTo(p.x * C, p.y * C); ctx.lineTo(hx * C, hy * C);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (c.box > 0) { ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 36; ctx.stroke(); }
+  ctx.strokeStyle = L.dark; ctx.lineWidth = 24; ctx.stroke(); ctx.strokeStyle = L.land; ctx.lineWidth = 16; ctx.stroke();
+  ctx.lineCap = 'butt'; ctx.setLineDash([9, 17]); ctx.strokeStyle = L.mark; ctx.lineWidth = 16; ctx.stroke(); ctx.setLineDash([]);
+}
+function drawWorld() {
+  const me = state.cats[0], h = headPos(me), span = N * C, top = 200;
+  if (!(me.out > 0)) { cam.tx = h.x * C; cam.ty = h.y * C; }
+  if (cam.tx === undefined || state.t < 0.05) { cam.x = cam.tx = h.x * C; cam.y = cam.ty = h.y * C; }
+  const now = state.t + ALPHA * STEP, ck = 1 - Math.exp(-12 * Math.max(0, now - (cam.t || 0))); cam.t = now; // the same at any frame rate
+  cam.x += (cam.tx - cam.x) * ck; cam.y += (cam.ty - cam.y) * ck;
+  const cx = clamp(cam.x, W / 2 - PAD, span + PAD - W / 2), cy = clamp(cam.y, H / 2 - PAD - top, span + PAD - H / 2);
+  const sh = state.shake > 0 ? state.shake * 26 : 0;
+  clear('#5a994f'); ctx.save(); ctx.translate(Math.round(W / 2 - cx + Math.sin(state.t * 90) * sh), Math.round(H / 2 - cy + Math.cos(state.t * 77) * sh));
+  ctx.drawImage(yardPic, -PAD, -PAD); ctx.drawImage(landPic, -PAD, -PAD);
+  for (const f of state.fx) if (f.k === 'cell' && f.t >= f.wait) { const k = (f.t - f.wait) / f.d; if (k < 1) { ctx.globalAlpha = (1 - k) * 0.85; ctx.fillStyle = '#fff'; const g = k * 5; rr(ctx, f.x * C - g, f.y * C - g, C + g * 2, C + g * 2, 6); ctx.fill(); } }
+  ctx.globalAlpha = 1;
+  for (const it of state.items) {
+    const x = (it.x + 0.5) * C, y = (it.y + 0.5) * C, b = Math.sin(state.t * 3 + it.x) * 3;
+    ctx.save(); ctx.translate(x, y + 4); ctx.rotate(state.t * 0.7); ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.setLineDash([12, 13]); ctx.beginPath(); ctx.arc(0, 0, 38, 0, TAU); ctx.stroke(); ctx.restore();
+    blob(ctx, x, y + 18, 18, 'rgba(50,80,40,.3)', 0.4); thing(ctx, it.k, x, y + b, 24);
+  }
+  for (const c of state.cats) if (!(c.out > 0)) { const p = headPos(c); tail(c, p.x, p.y); }
+  if (state.st.n === 1 && state.captures === 0 && !me.cells.length && !(me.out > 0)) { // the first hint: out, around, home
+    const x = me.x * C, y = me.y * C, k = (state.t * 0.35) % 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.setLineDash([4, 17]); ctx.beginPath(); ctx.ellipse(x + 118, y - 30, 104, 92, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    const a = Math.PI + k * TAU, ax = x + 118 + Math.cos(a) * 104, ay = y - 30 + Math.sin(a) * 92; ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.atan2(Math.cos(a) * 92, -Math.sin(a) * 104)); ctx.fillStyle = '#fff27a'; ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-12, -14); ctx.lineTo(-5, 0); ctx.lineTo(-12, 14); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  const lead = state.cats.reduce((a, b) => (b.share > a.share + 0.01 ? b : a));
+  for (const c of [...state.cats].sort((a, b) => a.y - b.y)) {
+    if (c.out > 0) continue;
+    const p = headPos(c), x = p.x * C, y = p.y * C, bob = Math.sin(state.t * 13 + c.i) * 0.05, q = c.squash * 0.25, size = c.i === 0 ? 82 : 74;
+    blob(ctx, x, y + 26, size * 0.4, 'rgba(40,60,30,.32)', 0.35);
+    if (c.fish > 0) { ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 5; ctx.lineCap = 'round'; for (const s of [-18, 0, 18]) { const nx = -Math.sin(c.a) * s, ny = Math.cos(c.a) * s, d = 40 + ((state.t * 200 + s * 3) % 22); ctx.beginPath(); ctx.moveTo(x - Math.cos(c.a) * d + nx, y - Math.sin(c.a) * d + ny); ctx.lineTo(x - Math.cos(c.a) * (d + 20) + nx, y - Math.sin(c.a) * (d + 20) + ny); ctx.stroke(); } }
+    face(ctx, c.id, x, y - 8, size, Math.cos(c.a) * 0.16, 1 + bob + q, 1 - bob - q * 0.6);
+    if (c.box > 0) { ctx.globalAlpha = c.box < 2 ? 0.5 + Math.sin(state.t * 20) * 0.4 : 1; thing(ctx, 'box', x, y - 52, 17); ctx.globalAlpha = 1; }
+    else if (c === lead && state.t > 3) crown(ctx, x, y - 50 + Math.sin(state.t * 5) * 2, 15);
+    if (c.i === 0 && state.t < 3) { ctx.fillStyle = '#fff27a'; ctx.strokeStyle = INK; ctx.lineWidth = 4; const ay = y - 74 + Math.sin(state.t * 9) * 6; ctx.beginPath(); ctx.moveTo(x, ay + 16); ctx.lineTo(x - 17, ay - 8); ctx.lineTo(x + 17, ay - 8); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    if (c.mode === 'chase') label('!', x + 40, y - 40, 40, '#ff5a4f', '#fff');
+  }
+  for (const f of state.fx) if (f.k === 'puff') {
+    const k = f.t / f.d, x = f.x * C, y = f.y * C; ctx.globalAlpha = 1 - k; face(ctx, f.id, x, y - 10 - k * 70, 74, k * 9, 1 - k * 0.4, 1 - k * 0.4);
+    for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + 0.3, d = 20 + k * 70; blob(ctx, x + Math.cos(a) * d, y + Math.sin(a) * d, 13 * (1 - k) + 2, i % 2 ? '#fff' : catOf(f.id).land); } ctx.globalAlpha = 1;
+  }
+  for (const n of state.notes) { ctx.globalAlpha = clamp((1.3 - n.t) * 3, 0, 1); label(n.s, clamp(n.x * C, cx - W / 2 + 130, cx + W / 2 - 130), n.y * C - 70 - n.t * 46, n.size * (n.t < 0.12 ? 0.6 + n.t * 4 : 1.08), n.c); ctx.globalAlpha = 1; }
+  ctx.restore();
+}
+function drawHud() {
+  const S = state.st, x0 = 74, x1 = 588;
+  panel(14, 14, W - 28, 104);
+  ctx.fillStyle = '#d9cbb2'; rr(ctx, x0 - 14, 74, x1 - x0 + 28, 18, 9); ctx.fill();
+  const me = state.cats[0]; ctx.fillStyle = me.look.land; ctx.strokeStyle = me.look.dark; ctx.lineWidth = 3; rr(ctx, x0 - 14, 74, 14 + (x1 - x0) * clamp(me.showShare / S.goal, 0, 1), 18, 9); ctx.fill(); ctx.stroke();
+  flag(ctx, x1 + 14, 66, 28); label(`${S.goal}%`, 664, 70, 34, INK, null);
+  for (const c of [...state.cats].sort((a, b) => (a.i === 0) - (b.i === 0) || a.showShare - b.showShare)) { ctx.globalAlpha = c.out > 0 ? 0.35 : 1; face(ctx, c.id, x0 + (x1 - x0) * clamp(c.showShare / S.goal, 0, 1), c.i === 0 ? 62 : 68, c.i === 0 ? 74 : 50); ctx.globalAlpha = 1; }
+  for (let i = 0; i < tune.lives; i++) heart(ctx, 46 + i * 50, 164, 20, i < state.lives ? '#ff6f7d' : '#8f9a86');
+  label(`${me.showShare.toFixed(1)}%`, W / 2, 166, 56, '#fff');
+  label(`${S.n}판`, 46, 214, 30, '#fff', INK, 'left');
+  iconButton('sound', 604, 164, toggleSound); iconButton('pause', 676, 164, () => { if (!state.ending) scene = 'pause'; });
+  let ex = 50; for (const [k, v, m] of [['fish', me.fish, tune.fishTime], ['box', me.box, tune.boxTime]]) if (v > 0) { blob(ctx, ex, 276, 32, '#fff8ea'); ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(ex, 276, 32, -Math.PI / 2, -Math.PI / 2 + TAU * v / m); ctx.stroke(); thing(ctx, k, ex, 276, 17); ex += 78; }
+  // The small map
+  const M = 150, mx = W - M - 20, my = H - M - 20;
+  if (mapDirty) { mapDirty = false; const im = mc.createImageData(N, N); for (let k = 0; k < owner.length; k++) { const c = owner[k] < 0 ? '#b5dd8f' : state.cats[owner[k]].look.land, v = parseInt(c.slice(1), 16); im.data[k * 4] = v >> 16; im.data[k * 4 + 1] = v >> 8 & 255; im.data[k * 4 + 2] = v & 255; im.data[k * 4 + 3] = 255; } mc.putImageData(im, 0, 0); }
+  ctx.globalAlpha = 0.92; ctx.fillStyle = INK; rr(ctx, mx - 6, my - 6, M + 12, M + 12, 12); ctx.fill(); ctx.imageSmoothingEnabled = false; ctx.drawImage(miniPic, mx, my, M, M); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 1;
+  for (const it of state.items) blob(ctx, mx + (it.x + 0.5) / N * M, my + (it.y + 0.5) / N * M, 4, '#fff');
+  for (const c of state.cats) if (!(c.out > 0)) { const x = mx + c.x / N * M, y = my + c.y / N * M; blob(ctx, x, y, c.i ? 6 : 9, INK); blob(ctx, x, y, c.i ? 4 : 6, c.i ? c.look.land : '#fff27a'); }
+  if (stick) { ctx.globalAlpha = 0.4; blob(ctx, stick.x, stick.y, 70, '#fff'); ctx.globalAlpha = 0.85; pawMark(ctx, stick.x + stick.dx, stick.y + stick.dy, 44, INK); ctx.globalAlpha = 1; }
+}
+function veil(a = 0.55) { ctx.fillStyle = `rgba(38,48,30,${a})`; ctx.fillRect(0, 0, W, H); btns = []; }
+function goHome() { applyIncoming(); scene = 'title'; reset(); }
+function goPlay() { applyIncoming(); reset(); stick = null; cam.tx = undefined; cam.t = 0; scene = 'play'; }
+
+let T = 0; // the menus' clock
+function pickCat(d) { const n = save.open; const i = CATS.findIndex(c => c.id === save.cat); save.cat = CATS[(i + d + n) % n].id; writeSave(); reset(); }
+const scenes = {
+  figures: { // every cat, and every thing in the yard, with its name
+    update(dt) { T += dt; },
+    draw() {
+      clear('#b5dd8f'); btns = [];
+      CATS.forEach((c, i) => { const x = 130 + i % 3 * 230, y = 130 + ((i / 3) | 0) * 250; ctx.save(); ctx.translate(x - 95, y - 10); ctx.fillStyle = fur(c); rr(ctx, 0, 0, 190, 120, 22); ctx.fill(); ctx.strokeStyle = c.dark; ctx.lineWidth = 5; ctx.stroke(); ctx.restore(); face(ctx, c.id, x, y, 140); label(c.name, x, y + 140, 32); });
+      Object.keys(ITEM).forEach((k, i) => { const x = 130 + i * 230; thing(ctx, k, x, 920, 52); label(ITEM[k].split(' · ')[0], x, 1010, 32); });
+    },
+  },
+  title: {
+    update(dt) {
+      T += dt;
+      if (pressed('ArrowLeft') || pressed('KeyA')) pickCat(-1);
+      if (pressed('ArrowRight') || pressed('KeyD')) pickCat(1);
+      if (pressed('Enter') || pressed('Space')) goPlay();
+    },
+    draw() {
+      btns = []; const oy = (H - 1280) / 2, my = catOf(save.cat);
+      ctx.fillStyle = '#b5dd8f'; ctx.fillRect(0, 0, W, H);
+      for (let y = 0; y < H / 90; y++) for (let x = 0; x < 8; x++) if ((x + y) % 2) { ctx.fillStyle = '#aed787'; ctx.fillRect(x * 90, y * 90, 90, 90); }
+      ctx.save(); ctx.translate(0, oy);
+      [...'냥따먹기'].forEach((s, i) => { ctx.save(); ctx.translate(156 + i * 136, 150 + Math.sin(T * 2.4 + i * 0.8) * 8); ctx.rotate((i % 2 ? 1 : -1) * 0.06); label(s, 0, 8, 138, INK, INK); label(s, 0, 0, 138, ['#ffb347', '#ff8fab', '#8fd0f7', '#ffe27a'][i]); ctx.restore(); });
+      // The picked cat on its own land, a tail around it
+      ctx.fillStyle = 'rgba(50,80,40,.35)'; rr(ctx, 130, 312, 460, 300, 70); ctx.fill(); ctx.fillStyle = my.dark; rr(ctx, 130, 298, 460, 300, 70); ctx.fill(); ctx.fillStyle = fur(my); rr(ctx, 137, 305, 446, 286, 64); ctx.fill();
+      face(ctx, save.cat, W / 2, 440 + Math.sin(T * 3) * 6, 290, Math.sin(T * 1.6) * 0.06); label(my.name, W / 2, 598, 46);
+      if (save.open > 1) for (const d of [-1, 1]) { const x = W / 2 + d * 290; button('', x - 38, 410, 76, 76, () => pickCat(d), '#fff8ea'); ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(x + d * 16, 448); ctx.lineTo(x - d * 10, 430); ctx.lineTo(x - d * 10, 466); ctx.closePath(); ctx.fill(); }
+      panel(24, 656, W - 48, 96);
+      CATS.forEach((c, i) => { const x = 74 + i * 71.5; if (i < save.open) { if (c.id === save.cat) blob(ctx, x, 704, 37, '#ffd98f'); face(ctx, c.id, x, 704, 58); btns.push({ x: x - 34, y: oy + 660, w: 68, h: 88, fn: () => { save.cat = c.id; writeSave(); reset(); } }); } else shade(ctx, c.id, x, 704, 50); });
+      const st = stageOf(save.stage), rs = rivalsOf(save.stage, save.cat);
+      panel(24, 786, W - 48, 150); label(`${st.n}판`, 112, 860, 54); flag(ctx, 208, 862, 26); label(`${st.goal}%`, 288, 862, 40);
+      rs.forEach((r, i) => { const w = Math.min(100, 330 / rs.length), x = 385 + w * i + (330 - w * rs.length) / 2 - 10; face(ctx, r.id, x + w / 2 - 20, 842, Math.min(78, w * 0.95)); if (rs.length < 5) label(KINDS[r.kind], x + w / 2 - 20, 902, 21, INK, null); });
+      const beat = 1 + Math.sin(T * 5) * 0.02; ctx.save(); ctx.translate(W / 2, 1024); ctx.scale(beat, beat); button('', -190, -54, 380, 108, () => {}, '#ff9f43'); btns.pop(); label('시작', 0, 2, 60); ctx.restore(); btns.push({ x: W / 2 - 190, y: oy + 970, w: 380, h: 116, fn: goPlay });
+      // Controls, drawn: drag, or the arrow keys
+      ctx.globalAlpha = 0.9; blob(ctx, 196, 1172, 34, '#fff8ea'); pawMark(ctx, 196 + Math.cos(T * 2) * 16, 1172 + Math.sin(T * 2) * 16, 22, INK); ctx.globalAlpha = 1; label('끌기: 방향', 250, 1172, 28, '#fff', INK, 'left');
+      [[0, -1], [-1, 0], [0, 0], [1, 0]].forEach(([i, j], n) => { const x = 478 + i * 34, y = 1188 + j * 34; ctx.fillStyle = '#fff8ea'; rr(ctx, x - 15, y - 15, 30, 30, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); ctx.save(); ctx.translate(x, y); ctx.rotate([-Math.PI / 2, Math.PI, Math.PI / 2, 0][n]); ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -7); ctx.lineTo(-5, 7); ctx.closePath(); ctx.fill(); ctx.restore(); });
+      label('방향키', 540, 1172, 28, '#fff', INK, 'left');
+      ctx.restore(); iconButton('sound', 676, 46, toggleSound); drawAccount();
+      for (const b of btns) if (b.y >= 400 && b.y < 420 && b.w === 76) b.y += oy;
+    },
+  },
+  play: {
+    update(dt) {
+      if (state.ending) { state.ending -= dt; fade(dt); state.t += dt; if (state.ending <= 0) scene = state.won ? 'results' : 'over'; return; }
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      state.t += dt; fade(dt);
+      state.itemT -= dt;
+      if (state.itemT <= 0) {
+        state.itemT = tune.itemEvery;
+        if (state.items.length < tune.items) for (let n = 0; n < 20; n++) {
+          const x = 2 + Math.floor(rng() * (N - 4)), y = 2 + Math.floor(rng() * (N - 4));
+          if (owner[at(x, y)] !== -1 || state.items.some(i => Math.hypot(i.x - x, i.y - y) < 7)) continue;
+          state.items.push({ k: ['fish', 'box', 'churu'][Math.floor(rng() * 3)], x, y }); break;
+        }
+      }
+      for (const c of state.cats) {
+        if (state.ending) break;
+        c.fish = Math.max(0, c.fish - dt); c.box = Math.max(0, c.box - dt); c.squash = Math.max(0, c.squash - dt * 4);
+        if (c.out > 0) { c.out -= dt; if (c.out <= 0) comeBack(c); continue; }
+        let sp = tune.speed * (c.fish > 0 ? tune.fishBoost : 1);
+        if (c.i === 0) { const w = playerWant(); if (w !== null) c.want = w; if (c.want === null) { c.px = c.x; c.py = c.y; continue; } }
+        else sp *= state.st.speed * think(c, dt);
+        move(c, dt, sp);
+      }
+    },
+    draw() { btns = []; drawWorld(); drawHud(); },
+  },
+  pause: {
+    update() { if (pressed('KeyP') || pressed('Escape') || pressed('Enter')) scene = 'play'; },
+    draw() {
+      scenes.play.draw(); veil(); panel(110, H / 2 - 230, 500, 440, 40); face(ctx, save.cat, W / 2, H / 2 - 236, 150); label('일시정지', W / 2, H / 2 - 110, 56);
+      button('계속', 190, H / 2 - 50, 340, 92, () => { scene = 'play'; }); button('처음으로', 190, H / 2 + 74, 340, 84, goHome, '#a9d6f5', 34);
+    },
+  },
+  over: {
+    update(dt) { T += dt; if (pressed('KeyR') || pressed('Enter') || pressed('Space')) goPlay(); },
+    draw() {
+      scenes.play.draw(); veil(); const y = H / 2, r = catOf(state.reason); panel(80, y - 300, 560, 620, 44);
+      if (r) { face(ctx, r.id, W / 2, y - 190, 190); crown(ctx, W / 2, y - 300, 34); label(`${r.name} 먼저 달성`, W / 2, y - 60, 50); } else { face(ctx, save.cat, W / 2, y - 190, 190, 0.3); [0, 1, 2].forEach(i => heart(ctx, W / 2 - 60 + i * 60, y - 60, 20, '#8f9a86')); }
+      flag(ctx, W / 2 - 150, y + 30, 24); label(`${state.share.toFixed(1)}% / ${state.st.goal}%`, W / 2 + 22, y + 30, 40);
+      button('다시', 190, y + 92, 340, 96, goPlay); button('처음으로', 190, y + 214, 340, 76, goHome, '#a9d6f5', 32);
+    },
+  },
+  results: {
+    update(dt) { T += dt; if (pressed('Enter') || pressed('Space')) goPlay(); },
+    draw() {
+      scenes.play.draw(); veil(); const y = H / 2, id = state.opened || save.cat;
+      ctx.save(); ctx.translate(W / 2, y - 170); ctx.rotate(T * 0.3); for (let i = 0; i < 12; i++) { ctx.rotate(TAU / 12); ctx.fillStyle = 'rgba(255,226,122,.35)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-46, -420); ctx.lineTo(46, -420); ctx.closePath(); ctx.fill(); } ctx.restore();
+      panel(80, y - 330, 560, 660, 44); label(`${state.st.n}판 승리`, W / 2, y - 330, 76, '#ffe27a');
+      const s = 1 + Math.sin(T * 4) * 0.03; face(ctx, id, W / 2, y - 150, 250, Math.sin(T * 2) * 0.08, s, 2 - s); if (!state.opened) crown(ctx, W / 2, y - 262, 36);
+      if (state.opened) label(`새 고양이 · ${catOf(id).name}`, W / 2, y - 6, 44, '#fff27a');
+      flag(ctx, W / 2 - 150, y + 60, 22); label(`${state.share.toFixed(1)}% / ${state.st.goal}%`, W / 2 + 22, y + 60, 38);
+      button('다음 판', 190, y + 110, 340, 96, goPlay); button('처음으로', 190, y + 230, 340, 76, goHome, '#a9d6f5', 32);
+    },
+  },
+};
+function fade(dt) { // the lights and words that pass, and the race bar catching up
+  state.shake = Math.max(0, state.shake - dt);
+  for (const f of state.fx) f.t += dt; state.fx = state.fx.filter(f => f.t < f.d + (f.wait || 0));
+  for (const n of state.notes) n.t += dt; state.notes = state.notes.filter(n => n.t < 1.3);
+  for (const c of state.cats) c.showShare += (c.share - c.showShare) * Math.min(1, dt * 6);
+}
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { toggleSound(); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP; // draw between steps, so the view never judders
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+// A headless browser on a time budget runs timers but almost no animation frames: a timer
+// ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; }, // the loop steps; a check empties it
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+startAccount();
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
