@@ -30,7 +30,7 @@
     try { return decodeURIComponent(m[1]); } catch (e) { return null; }
   })();
 
-  var hooks, A, F, auth, db;
+  var hooks, A, F, app, auth, db;
   var account = null; // { uid, name }
   var pending = null, timer = null;
   var status = 'ok'; // ok | sync | err
@@ -109,7 +109,7 @@
     Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js')])
       .then(function (m) {
         A = m[1]; F = m[2];
-        var app = m[0].initializeApp(firebaseConfig);
+        app = m[0].initializeApp(firebaseConfig);
         auth = A.getAuth(app); db = F.getFirestore(app);
         var t = hubToken; hubToken = null;
         // 허브 아이디로 로그인 (토큰이 끝났으면 지난 로그인 그대로)
@@ -123,6 +123,8 @@
   window.NyangAccount = {
     start: start,
     push: push,
+    /** 멀티플레이(net.js)용: 로그인했으면 { app, uid } */
+    get fb() { return account ? { app: app, uid: account.uid } : null; },
     /** 화면 표시용: 로그인 안 했으면 null, 했으면 { name, status } */
     get info() { return account ? { name: account.name, status: status } : null; },
   };

@@ -49,4 +49,14 @@ window.CONFIG = {
   fishTime: { value: 6, min: 1, max: 20, step: 0.5 },
   boxTime: { value: 9, min: 1, max: 30, step: 0.5 },
   churuRings: { value: 2, min: 1, max: 5, step: 1 },
+
+  // Playing together
+  mpSeats: { value: 4, min: 2, max: 4, step: 1 },           // people and AI cats in one match
+  mpWait: { value: 5, min: 1, max: 30, step: 1 },           // seconds from the start button to the match
+  mpStage: { value: 5, min: 1, max: 20, step: 1 },          // the AI cats are as fast and sharp as on this stage
+  mpYard: { value: 46, min: 24, max: 72, step: 1 },
+  mpGoal: { value: 45, min: 10, max: 90, step: 1 },         // % of the yard
+  mpRespawn: { value: 2.5, min: 0.5, max: 15, step: 0.5 },
+  mpSend: { value: 0.1, min: 0.05, max: 1, step: 0.05 },    // seconds between messages
+  mpLost: { value: 4, min: 1, max: 20, step: 0.5 },         // seconds of silence before a player counts as gone
 };

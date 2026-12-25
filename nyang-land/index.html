@@ -17,6 +17,7 @@
 <canvas id="game"></canvas>
 <script src="config.js"></script>
 <script src="account.js"></script>
+<script src="net.js"></script>
 <script>
 'use strict';
 // 냥따먹기: cat faces draw their tails around the yard; what a tail closes in becomes their land.
@@ -166,21 +167,24 @@ function rivalsOf(n, mine) {
 }
 
 let scene, state;
+let match = null; // a multiplayer match: { seats, me, seed, yard, goal }; null: the stages played alone
 let N = 40, owner, trail, visited; // the yard: owner and trail hold a cat's index, or -1
 const at = (x, y) => y * N + x;
 const inYard = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
 
+/** What a multiplayer match is made of: the rivals' speed and wits are those of stage mpStage. */
+function matchStage(m) { return { ...stageOf(tune.mpStage), n: 0, yard: m.yard, goal: m.goal }; }
 function reset() {
-  const st = stageOf(save.stage);
-  seed = (Number(params.get('seed')) || CONFIG.seed) + save.stage * 101 + (params.get('seed') ? 0 : save.plays * 7919);
+  const st = match ? matchStage(match) : stageOf(save.stage);
+  seed = match ? match.seed : (Number(params.get('seed')) || CONFIG.seed) + save.stage * 101 + (params.get('seed') ? 0 : save.plays * 7919);
   N = st.yard; owner = new Int8Array(N * N).fill(-1); trail = new Int8Array(N * N).fill(-1); visited = new Uint8Array(N * N);
-  state = { t: 0, st, cats: [], items: [], itemT: 1.5, lives: tune.lives, fx: [], notes: [], captures: 0, shake: 0, ending: 0, won: false, reason: '', opened: '', share: 0 };
-  const list = [{ id: save.cat, kind: 'me' }, ...rivalsOf(save.stage, save.cat)];
+  const list = match ? match.seats.map(q => ({ id: q.c, kind: q.k || 'me', s: q.s || '' })) : [{ id: save.cat, kind: 'me', s: 'me' }, ...rivalsOf(save.stage, save.cat)];
+  state = { t: 0, st, me: match ? match.me : 0, cats: [], items: [], itemT: 1.5, lives: tune.lives, fx: [], notes: [], captures: 0, shake: 0, ending: 0, won: false, winner: -1, reason: '', opened: '', share: 0, log: [] };
   list.forEach((r, i) => {
-    const a = Math.PI / 2 + i / list.length * TAU, R = N * 0.32;
-    const c = { i, id: r.id, kind: r.kind, look: catOf(r.id), x: 0, y: 0, px: 0, py: 0, a: -Math.PI / 2, want: null, cells: [], pts: [], out: 0,
-      fish: 0, box: 0, count: 0, share: 0, showShare: 0, plan: [], mode: 'rest', wait: 0.5 + rng(), lookT: rng(), chase: 0, squash: 0 };
-    state.cats.push(c); settle(c, Math.round(N / 2 + Math.cos(a) * R), Math.round(N / 2 + Math.sin(a) * R));
+    const a = Math.PI / 2 + (i - state.me) / list.length * TAU * (match ? 0 : 1) + (match ? Math.PI / 4 + i / list.length * TAU : 0), R = N * 0.32;
+    const c = { i, id: r.id, kind: r.kind, ai: r.kind === 'me' ? 'greedy' : r.kind, s: r.s, bot: r.kind !== 'me', look: catOf(r.id), x: 0, y: 0, px: 0, py: 0, a: -Math.PI / 2, want: null, cells: [], pts: [], out: 0, still: true,
+      fish: 0, box: 0, count: 0, share: 0, showShare: 0, plan: [], mode: 'rest', wait: 0.5 + rng(), lookT: rng(), chase: 0, squash: 0, ep: 0, path: [], heard: 0, tx: 0, ty: 0, tailOn: false };
+    state.cats.push(c); settle(c, Math.round(N / 2 + Math.cos(a) * R), Math.round(N / 2 + Math.sin(a) * R)); c.tx = c.x; c.ty = c.y;
   });
   recount(); state.cats.forEach(c => { c.showShare = c.share; });
   makeYard(); bake(0, 0, N, N); mapDirty = true;
@@ -195,7 +199,7 @@ function recount() {
   const n = new Array(state.cats.length).fill(0);
   for (let i = 0; i < owner.length; i++) if (owner[i] >= 0) n[owner[i]]++;
   state.cats.forEach((c, i) => { c.count = n[i]; c.share = n[i] / (N * N) * 100; });
-  state.share = state.cats[0].share;
+  state.share = state.cats[state.me].share;
 }
 
 // ---- The rules --------------------------------------------------------------------------------
@@ -211,16 +215,18 @@ function knock(c, by) {
   }
   dropTrail(c); recount();
   if (x1 >= x0) bake(x0, y0, x1 + 1, y1 + 1);
-  state.fx.push({ k: 'puff', x: c.x, y: c.y, t: 0, d: 0.9, id: c.id });
-  c.fish = c.box = 0; c.plan = [];
-  if (c.i === 0) {
-    state.lives--; state.shake = 0.35; c.out = tune.respawn; sfx.hurt(); buzz([60, 40, 60]); note('꼬리 밟힘!', c.x, c.y, '#ff6b6b');
-    if (state.lives <= 0) finish(false, '목숨 끝');
-  } else {
-    c.out = tune.rivalRespawn;
-    if (by && by.i === 0) { sfx.stomp(); buzz(30); note('꼬리 밟기!', c.x, c.y, '#fff27a'); }
-  }
+  c.fish = c.box = 0; c.plan = []; c.path = []; c.ep++; c.still = true;
+  const mine = c.i === state.me;
+  c.out = match ? tune.mpRespawn : mine ? tune.respawn : tune.rivalRespawn;
+  showKnock(c, by ? by.i : -1); state.log.push([++net.logN, c.i, by ? by.i : -1]); if (state.log.length > 6) state.log.shift();
+  if (mine && !match) { state.lives--; if (state.lives <= 0) finish(false, '목숨 끝'); }
   events.push({ knock: c.i, by: by ? by.i : -1 });
+}
+/** What everyone sees and hears when cat c is knocked out by cat number `by`. */
+function showKnock(c, by) {
+  state.fx.push({ k: 'puff', x: c.x, y: c.y, t: 0, d: 0.9, id: c.id });
+  if (c.i === state.me) { state.shake = 0.35; sfx.hurt(); buzz([60, 40, 60]); note('꼬리 밟힘!', c.x, c.y, '#ff6b6b'); }
+  else if (by === state.me) { sfx.stomp(); buzz(30); note('꼬리 밟기!', c.x, c.y, '#fff27a'); }
 }
 
 /** The tail came home: its cells and everything they close in become c's land. */
@@ -245,23 +251,24 @@ function landed(c, got, before) {
   let x0 = N, y0 = N, x1 = 0, y1 = 0;
   for (const k of got) {
     const x = k % N, y = (k / N) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-    if (c.i === 0) state.fx.push({ k: 'cell', x, y, t: 0, d: 0.45, wait: Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) * 0.022 });
+    if (c.i === state.me) state.fx.push({ k: 'cell', x, y, t: 0, d: 0.45, wait: Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) * 0.022 });
   }
   recount(); bake(x0, y0, x1 + 1, y1 + 1); c.squash = 1;
-  if (c.i === 0) {
+  if (c.i === state.me) {
     const gain = (c.count - before) / (N * N) * 100; state.captures++;
     if (gain >= 0.3) sfx.claim(gain), buzz(gain > 3 ? 30 : 12), note('+' + gain.toFixed(1) + '%', c.x, c.y, '#ffffff', gain > 3 ? 54 : 40);
   }
   const taken = state.items.filter(it => owner[at(it.x, it.y)] === c.i);
   state.items = state.items.filter(it => !taken.includes(it));
   for (const it of taken) give(c, it);
+  if (net.role === 'guest') { net.held = 0.5; return; } // the host judges the rest
   for (const o of state.cats) if (o !== c && o.count === 0 && !(o.out > 0)) knock(o, c);
-  if (!state.ending && c.share >= state.st.goal) finish(c.i === 0, c.i === 0 ? '' : c.id);
+  if (!state.ending && c.share >= state.st.goal) { if (match) finishMatch(c.i); else finish(c.i === 0, c.i === 0 ? '' : c.id); }
 }
 const ITEM = { fish: '생선 · 빨라짐', box: '상자 · 꼬리 보호', churu: '츄르 · 땅 넓어짐' };
 function give(c, it) {
   events.push({ item: it.k, cat: c.i });
-  if (c.i === 0) { sfx.item(); note(ITEM[it.k], it.x + 0.5, it.y - 0.6, '#fff27a', 34); }
+  if (c.i === state.me) { sfx.item(); note(ITEM[it.k], it.x + 0.5, it.y - 0.6, '#fff27a', 34); }
   if (it.k === 'fish') c.fish = tune.fishTime;
   if (it.k === 'box') c.box = tune.boxTime;
   if (it.k === 'churu') {
@@ -277,6 +284,11 @@ function give(c, it) {
     landed(c, got, before);
   }
 }
+function finishMatch(i) {
+  if (state.ending) return;
+  state.ending = 1.3; state.winner = i; state.won = i === state.me;
+  if (state.won) { sfx.win(); buzz([30, 40, 30, 40, 90]); } else sfx.lose();
+}
 function finish(won, reason) {
   if (state.ending) return;
   state.ending = 1.3; state.won = won; state.reason = reason; save.best = Math.max(save.best, Math.round(state.share * 10) / 10);
@@ -290,17 +302,21 @@ function finish(won, reason) {
 /** Cat c stands on cell k: tails stepped on, home reached, or its own tail one cell longer. */
 function visit(c, k) {
   const t = trail[k];
-  if (t >= 0 && t !== c.i && !(state.cats[t].box > 0)) knock(state.cats[t], c);
+  if (t >= 0 && t !== c.i && !(state.cats[t].box > 0) && net.role !== 'guest') knock(state.cats[t], c);
   if (owner[k] === c.i) { if (c.cells.length) capture(c); return; }
   if (trail[k] === c.i) return;
-  if (!c.cells.length) { c.pts = [{ x: c.px, y: c.py }]; if (c.i === 0) sfx.leave(); }
+  if (!c.cells.length) { c.pts = [{ x: c.px, y: c.py }]; if (c.i === state.me) sfx.leave(); }
   c.cells.push(k); if (trail[k] === -1) trail[k] = c.i;
 }
 function move(c, dt, speed) {
-  c.px = c.x; c.py = c.y;
+  c.px = c.x; c.py = c.y; c.still = false;
   if (c.want !== null) c.a = turnTo(c.a, c.want, tune.turn * dt);
+  stepTo(c, c.x + Math.cos(c.a) * speed * dt, c.y + Math.sin(c.a) * speed * dt);
+}
+/** Cat c goes to x, y, less than a cell away: the cells on the way are visited. */
+function stepTo(c, x, y) {
   const ox = Math.floor(c.x), oy = Math.floor(c.y);
-  c.x = clamp(c.x + Math.cos(c.a) * speed * dt, 0.35, N - 0.35); c.y = clamp(c.y + Math.sin(c.a) * speed * dt, 0.35, N - 0.35);
+  c.x = clamp(x, 0.35, N - 0.35); c.y = clamp(y, 0.35, N - 0.35);
   const nx = Math.floor(c.x), ny = Math.floor(c.y);
   if (nx !== ox && ny !== oy) visit(c, at(nx, oy)); // a corner crossed: the tail stays joined side to side
   if (c.out > 0 || state.ending) return;
@@ -324,7 +340,7 @@ function comeBack(c) {
     const x = 3 + Math.floor(rng() * (N - 6)), y = 3 + Math.floor(rng() * (N - 6)); let free = 0;
     for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (owner[at(x + i, y + j)] === -1) free++;
     const far = Math.min(...state.cats.filter(o => o !== c && !(o.out > 0)).map(o => Math.hypot(o.x - x, o.y - y)), 12);
-    const s = free * 2 + far; if (free === 25 || c.i === 0) if (s > score) { score = s; best = at(x, y); }
+    const s = free * 2 + far; if (free === 25 || c.kind === 'me') if (s > score) { score = s; best = at(x, y); }
   }
   if (best < 0) { c.out = 2; return; } // the yard is full: a rival waits
   const x = best % N, y = (best / N) | 0; settle(c, x, y); recount(); bake(x - 2, y - 2, x + 3, y + 3);
@@ -341,7 +357,7 @@ function nearestHome(c) {
 }
 /** A loop out of the land and back: the best of a few tries, by how much new ground it closes in. */
 function planLoop(c) {
-  const reach = tune[c.kind + 'Reach'] * (0.7 + rng() * 0.6); let best = null, bs = 0;
+  const reach = tune[c.ai + 'Reach'] * (0.7 + rng() * 0.6); let best = null, bs = 0;
   for (let n = 0; n < 9; n++) {
     const a = rng() * TAU, side = rng() < 0.5 ? 1 : -1, w = reach * (0.8 + rng() * 0.5), dx = Math.cos(a), dy = Math.sin(a);
     let ex = c.x, ey = c.y, walk = 0;
@@ -365,7 +381,7 @@ function think(c, dt) {
     if (outside && c.box <= 0 && c.mode !== 'home') {
       for (const o of state.cats) if (o !== c && !(o.out > 0) && c.pts.some((p, i) => i % 3 === 0 && Math.hypot(p.x - o.x, p.y - o.y) < tune.fear)) { c.mode = 'home'; break; }
     }
-    if (c.kind === 'hunter' && c.mode !== 'home' && c.chase <= 0 && rng() < tune.huntChance) {
+    if (c.ai === 'hunter' && c.mode !== 'home' && c.chase <= 0 && rng() < tune.huntChance) {
       let b = null, bd = tune.huntRange;
       for (const o of state.cats) if (o !== c && !(o.out > 0) && o.box <= 0) for (let i = 0; i < o.pts.length; i += 2) { const d = Math.hypot(o.pts[i].x - c.x, o.pts[i].y - c.y); if (d < bd) { bd = d; b = { o, x: o.pts[i].x, y: o.pts[i].y }; } }
       if (b) { c.mode = 'chase'; c.prey = b; c.chase = 2.5; }
@@ -375,7 +391,7 @@ function think(c, dt) {
   if (c.mode === 'chase') {
     if (c.chase <= 0 || !c.prey.o.pts.length || Math.hypot(c.prey.x - c.x, c.prey.y - c.y) < 0.6) { c.mode = 'home'; } else goal = c.prey;
   }
-  if (c.mode === 'home') { if (!outside) { c.mode = 'rest'; c.wait = tune[c.kind + 'Rest']; } else goal = nearestHome(c); }
+  if (c.mode === 'home') { if (!outside) { c.mode = 'rest'; c.wait = tune[c.ai + 'Rest']; } else goal = nearestHome(c); }
   if (c.mode === 'rest') {
     if (c.wait <= 0) { c.plan = planLoop(c) || []; if (c.plan.length) { c.mode = 'loop'; c.left = false; } else c.wait = 0.4; }
     if (c.mode === 'rest') { // strolls a small circle inside its land
@@ -385,12 +401,123 @@ function think(c, dt) {
     }
   }
   if (c.mode === 'loop') {
-    if (outside) c.left = true; else if (c.left) { c.mode = 'rest'; c.wait = tune[c.kind + 'Rest'] * (0.5 + rng()); c.nap = null; return 0.6; }
+    if (outside) c.left = true; else if (c.left) { c.mode = 'rest'; c.wait = tune[c.ai + 'Rest'] * (0.5 + rng()); c.nap = null; return 0.6; }
     while (c.plan.length && Math.hypot(c.plan[0].x - c.x, c.plan[0].y - c.y) < 1.3) c.plan.shift();
     if (c.plan.length) goal = c.plan[0]; else { c.mode = 'home'; goal = nearestHome(c); }
   }
   if (goal) c.want = Math.atan2(goal.y - c.y, goal.x - c.x);
   return 1;
+}
+
+// ---- Multiplayer: one player's device (the host) judges, the others send where they are ------------
+// Everyone moves their own cat at once on their own screen. The host follows the others' paths, plays the
+// AI cats, and sends everyone's place (snap) and the land (land). When the host goes quiet, another takes over.
+const NET = window.NyangNet;
+const net = { role: 'off', sid: '', host: '', solo: true, logN: 0, sendT: 0, landT: 0, landDirty: true, held: 0, land: null, quiet: 0, n: 0, moved: 0, sent: '', tried: 0 };
+let lobby = null; // the waiting room as last heard: { seats, me, startAt, online, why }
+const alike = (a, b) => a === b || LOOKALIKE[a] === b;
+/** The wanted cat, or, when it (or its lookalike) is taken, the first one that is not. */
+function pickSeatCat(want, taken) { const ok = id => !taken.some(t => alike(t, id)); return ok(want) ? want : (CATS.find(c => ok(c.id)) || CATS[0]).id; }
+function makeInfo(people, me) {
+  const seats = people.map(p => ({ s: p.s, c: p.c })), kinds = ['hunter', 'greedy', 'greedy'];
+  for (let i = 0; seats.length < tune.mpSeats; i++) seats.push({ c: pickSeatCat(CATS[(i * 4 + 5) % CATS.length].id, seats.map(q => q.c)), k: kinds[i % 3] });
+  return { host: me, seats, seed: Math.floor(NET.now()) % 1000000007, yard: tune.mpYard, goal: tune.mpGoal };
+}
+function goLobby() {
+  leaveMatch(); applyIncoming(); reset(); scene = 'lobby'; lobby = null; T = 0;
+  NET.join(save.cat, { seats: tune.mpSeats, wait: tune.mpWait * 1000, pickCat: pickSeatCat, makeInfo,
+    lobby: v => { if (lobby && v.seats.length > lobby.seats.length) sfx.item(); lobby = v; },
+    info: startMatch,
+    host: sid => { net.host = sid; net.quiet = 0; net.tried = 0; if (sid === net.sid) becomeHost(); else if (net.role === 'host') net.role = 'guest'; },
+    snap: takeSnap, land: v => { net.land = v; }, pos: takePos });
+}
+function startMatch(info, sid, solo) {
+  match = { seats: info.seats, me: info.seats.findIndex(q => q.s === sid), seed: info.seed, yard: info.yard, goal: info.goal };
+  Object.assign(net, { role: info.host === sid ? 'host' : 'guest', sid, host: info.host, solo, logN: 0, sendT: 0, landT: 0, landDirty: true, held: 0, land: null, quiet: 0, n: 0, moved: 0, sent: '', tried: 0 });
+  reset(); stick = null; cam.tx = undefined; cam.t = 0; scene = 'play'; sfx.win();
+}
+function leaveMatch() { NET.leave(); match = null; lobby = null; net.role = 'off'; net.solo = true; }
+const packLand = () => { let out = '', k = 0; while (k < owner.length) { let e = k; while (e < owner.length && owner[e] === owner[k]) e++; out += 'abcdefghi'[owner[k] + 1] + (e - k); k = e; } return JSON.stringify({ h: net.sid, g: out, i: state.items.map(i => [i.k, i.x, i.y]) }); };
+/** The host's land takes the place of ours; only what differs is repainted. */
+function takeLand(v) {
+  const d = JSON.parse(v); if (d.h !== net.host) return;
+  let k = 0, x0 = N, y0 = N, x1 = -1, y1 = -1;
+  for (const m of d.g.matchAll(/([a-i])(\d+)/g)) { const o = 'abcdefghi'.indexOf(m[1]) - 1; for (let e = Math.min(owner.length, k + Number(m[2])); k < e; k++) if (owner[k] !== o) { owner[k] = o; const x = k % N, y = (k / N) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } }
+  state.items = d.i.map(([kind, x, y]) => ({ k: kind, x, y }));
+  if (x1 >= 0) { recount(); bake(x0, y0, x1 + 1, y1 + 1); }
+}
+const packSnap = () => JSON.stringify({ h: net.sid, n: ++net.n, w: state.winner, e: state.log, c: state.cats.map(c => [Math.round(c.x * 100), Math.round(c.y * 100), Math.round(c.a * 100), Math.round(Math.max(0, c.out) * 10), Math.round(c.fish * 10), Math.round(c.box * 10), c.ep, (c.cells.length ? 1 : 0) + (c.still ? 2 : 0) + (c.bot ? 4 : 0)]) });
+function takeSnap(v) {
+  if (net.role !== 'guest' || !match) return;
+  const d = JSON.parse(v); if (d.h !== net.host || d.n <= net.n) return;
+  net.n = d.n; net.quiet = 0; net.tried = 0;
+  for (const [id, c, by] of d.e) if (id > net.logN) { net.logN = id; showKnock(state.cats[c], by); dropTrail(state.cats[c]); }
+  d.c.forEach(([x, y, a, out, fish, box, ep, bits], i) => {
+    const c = state.cats[i], me = i === state.me; x /= 100; y /= 100;
+    c.fish = fish / 10; c.box = box / 10; c.bot = !!(bits & 4);
+    if (ep !== c.ep) { c.ep = ep; dropTrail(c); if (!out) { c.x = c.px = c.tx = x; c.y = c.py = c.ty = y; c.a = a / 100; } }
+    c.out = out / 10;
+    if (!me) { c.tx = x; c.ty = y; c.ta = a / 100; c.tailOn = !!(bits & 1); c.still = !!(bits & 2); }
+  });
+  if (d.w >= 0) finishMatch(d.w);
+}
+function takePos(all) {
+  if (net.role !== 'host' || !match) return;
+  for (const c of state.cats) {
+    const v = c.kind === 'me' && c.i !== state.me && all[c.s]; if (!v || v === c.last) continue;
+    c.last = v; const [x, y, a, ep, still] = v.split(',').map(Number); if (ep !== c.ep) continue; // from before a knock
+    if (!(x >= 0 && x <= N && y >= 0 && y <= N)) continue;
+    c.heard = 0; c.bot = false; c.path.push({ x, y, a, still: !!still });
+  }
+}
+/** On the host: another player's cat walks the path that player sent. */
+function follow(c, dt) {
+  c.px = c.x; c.py = c.y; c.heard += dt;
+  if (c.heard > tune.mpLost && !c.bot) { c.bot = true; c.ep++; c.path = []; c.mode = c.cells.length ? 'home' : 'rest'; c.wait = 0.5; return; } // gone quiet: the AI plays on
+  if (!c.path.length) { c.still = true; return; }
+  let left = tune.speed * (c.fish > 0 ? tune.fishBoost : 1) * dt * (c.path.length > 3 ? 1.8 : 1.15);
+  const p0 = c.path[0]; if (Math.hypot(p0.x - c.x, p0.y - c.y) > 8) { c.ep++; c.path = []; return; } // too far to have walked: put back
+  while (c.path.length && left > 0 && !(c.out > 0)) {
+    const p = c.path[0], d = Math.hypot(p.x - c.x, p.y - c.y), go = Math.min(d, left, 0.7); c.a = p.a; c.still = p.still && c.path.length === 1;
+    if (d > 0.001) stepTo(c, c.x + (p.x - c.x) / d * go, c.y + (p.y - c.y) / d * go);
+    left -= go; if (go >= d - 0.001) c.path.shift();
+  }
+}
+/** On the others' screens: a cat glides to where the host last said it was, its tail drawn behind it. */
+function ghost(c, dt) {
+  c.px = c.x; c.py = c.y; if (c.out > 0) return;
+  const k = 1 - Math.exp(-11 * dt); c.x += (c.tx - c.x) * k; c.y += (c.ty - c.y) * k; if (c.ta !== undefined) c.a = turnTo(c.a, c.ta, 12 * dt);
+  if (!c.tailOn) c.pts = []; else { const p = c.pts[c.pts.length - 1]; if (!p || Math.hypot(p.x - c.x, p.y - c.y) > 0.3) c.pts.push({ x: c.x, y: c.y }); }
+}
+/** This device judges from now on: tails become cells again from what was on screen. */
+function becomeHost() {
+  if (net.role === 'host' || !match) return;
+  net.role = 'host'; net.landDirty = true; trail.fill(-1); if (net.land) takeLandNow();
+  for (const c of state.cats) {
+    c.heard = 0; c.path = []; c.last = ''; c.plan = []; c.mode = c.pts.length ? 'home' : 'rest'; c.wait = 0.5;
+    c.cells = []; for (const p of c.pts) { const k = at(clamp(Math.floor(p.x), 0, N - 1), clamp(Math.floor(p.y), 0, N - 1)); if (owner[k] !== c.i && !c.cells.includes(k)) { c.cells.push(k); if (trail[k] === -1) trail[k] = c.i; } }
+    if (!c.cells.length) c.pts = [];
+  }
+}
+function takeLandNow() { const v = net.land; net.land = null; net.held = 0; takeLand(v); }
+/** Once a step: send what is due, take the land that waited, watch for a host gone quiet. */
+function netStep(dt) {
+  if (net.solo || net.role === 'off') return;
+  net.sendT -= dt; net.landT -= dt;
+  if (net.role === 'host') {
+    if (net.sendT <= 0) { net.sendT = tune.mpSend; NET.send('snap', packSnap()); }
+    if (net.landDirty && net.landT <= 0) { net.landT = tune.mpSend * 2; net.landDirty = false; NET.send('land', packLand()); }
+    return;
+  }
+  net.held -= dt; if (net.land && net.held <= 0) takeLandNow();
+  net.quiet += dt; net.moved += dt;
+  const c = state.cats[state.me];
+  if (net.sendT <= 0 && !(c.out > 0)) {
+    const v = [c.x.toFixed(2), c.y.toFixed(2), c.a.toFixed(2), c.ep, c.still ? 1 : 0].join(',');
+    if (v !== net.sent || net.moved > 1) { net.sendT = tune.mpSend; net.sent = v; NET.send('pos', v + ',' + (net.beat = (net.beat || 0) + 1)); net.moved = 0; }
+  }
+  const order = state.cats.filter(o => o.kind === 'me' && !o.bot && o.s !== net.host).findIndex(o => o.i === state.me);
+  if (net.quiet > tune.mpLost + Math.max(0, order) * 2 && net.quiet - net.tried > 3) { net.tried = net.quiet; NET.takeOver(net.host); }
 }
 
 // ---- Input for the player: drag anywhere, or keys ---------------------------------------------------
@@ -416,7 +543,7 @@ canvas.addEventListener('pointermove', e => {
   if (d > R) { stick.x += stick.dx * (1 - R / d); stick.y += stick.dy * (1 - R / d); stick.dx *= R / d; stick.dy *= R / d; }
 });
 for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { if (stick && e.pointerId === stick.id) stick = null; });
-document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'play' && !state.ending) scene = 'pause'; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'play' && !state.ending && !match) scene = 'pause'; if (!document.hidden) net.quiet = 0; });
 function buzz(p) { if (!muted && navigator.vibrate) try { navigator.vibrate(p); } catch (e) { /* not allowed */ } }
 
 // ---- Sound: all made here ------------------------------------------------------------------------
@@ -479,7 +606,7 @@ function makeYard() {
 }
 /** Repaint the land in cells x0..x1, y0..y1 (and a little around them, for the edges). */
 function bake(x0, y0, x1, y1) {
-  mapDirty = true;
+  mapDirty = net.landDirty = true;
   x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(N, x1 + 2); y1 = Math.min(N, y1 + 2);
   lc.save(); lc.beginPath(); lc.rect(PAD + x0 * C, PAD + y0 * C, (x1 - x0) * C, (y1 - y0) * C + 8); lc.clip();
   lc.clearRect(PAD + x0 * C, PAD + y0 * C, (x1 - x0) * C, (y1 - y0) * C + 8);
@@ -572,7 +699,7 @@ function tail(c, hx, hy) {
   ctx.lineCap = 'butt'; ctx.setLineDash([9, 17]); ctx.strokeStyle = L.mark; ctx.lineWidth = 16; ctx.stroke(); ctx.setLineDash([]);
 }
 function drawWorld() {
-  const me = state.cats[0], h = headPos(me), span = N * C, top = 200;
+  const me = state.cats[state.me], h = headPos(me), span = N * C, top = 200;
   if (!(me.out > 0)) { cam.tx = h.x * C; cam.ty = h.y * C; }
   if (cam.tx === undefined || state.t < 0.05) { cam.x = cam.tx = h.x * C; cam.y = cam.ty = h.y * C; }
   const now = state.t + ALPHA * STEP, ck = 1 - Math.exp(-12 * Math.max(0, now - (cam.t || 0))); cam.t = now; // the same at any frame rate
@@ -596,13 +723,13 @@ function drawWorld() {
   const lead = state.cats.reduce((a, b) => (b.share > a.share + 0.01 ? b : a));
   for (const c of [...state.cats].sort((a, b) => a.y - b.y)) {
     if (c.out > 0) continue;
-    const p = headPos(c), x = p.x * C, y = p.y * C, bob = Math.sin(state.t * 13 + c.i) * 0.05, q = c.squash * 0.25, size = c.i === 0 ? 82 : 74;
+    const p = headPos(c), x = p.x * C, y = p.y * C, bob = Math.sin(state.t * (c.still ? 4 : 13) + c.i) * (c.still ? 0.02 : 0.05), q = c.squash * 0.25, size = c.i === state.me ? 82 : 74;
     blob(ctx, x, y + 26, size * 0.4, 'rgba(40,60,30,.32)', 0.35);
     if (c.fish > 0) { ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 5; ctx.lineCap = 'round'; for (const s of [-18, 0, 18]) { const nx = -Math.sin(c.a) * s, ny = Math.cos(c.a) * s, d = 40 + ((state.t * 200 + s * 3) % 22); ctx.beginPath(); ctx.moveTo(x - Math.cos(c.a) * d + nx, y - Math.sin(c.a) * d + ny); ctx.lineTo(x - Math.cos(c.a) * (d + 20) + nx, y - Math.sin(c.a) * (d + 20) + ny); ctx.stroke(); } }
     face(ctx, c.id, x, y - 8, size, Math.cos(c.a) * 0.16, 1 + bob + q, 1 - bob - q * 0.6);
     if (c.box > 0) { ctx.globalAlpha = c.box < 2 ? 0.5 + Math.sin(state.t * 20) * 0.4 : 1; thing(ctx, 'box', x, y - 52, 17); ctx.globalAlpha = 1; }
     else if (c === lead && state.t > 3) crown(ctx, x, y - 50 + Math.sin(state.t * 5) * 2, 15);
-    if (c.i === 0 && state.t < 3) { ctx.fillStyle = '#fff27a'; ctx.strokeStyle = INK; ctx.lineWidth = 4; const ay = y - 74 + Math.sin(state.t * 9) * 6; ctx.beginPath(); ctx.moveTo(x, ay + 16); ctx.lineTo(x - 17, ay - 8); ctx.lineTo(x + 17, ay - 8); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    if (c.i === state.me && state.t < (match ? 5 : 3)) { ctx.fillStyle = '#fff27a'; ctx.strokeStyle = INK; ctx.lineWidth = 4; const ay = y - 74 + Math.sin(state.t * 9) * 6; ctx.beginPath(); ctx.moveTo(x, ay + 16); ctx.lineTo(x - 17, ay - 8); ctx.lineTo(x + 17, ay - 8); ctx.closePath(); ctx.fill(); ctx.stroke(); }
     if (c.mode === 'chase') label('!', x + 40, y - 40, 40, '#ff5a4f', '#fff');
   }
   for (const f of state.fx) if (f.k === 'puff') {
@@ -616,12 +743,13 @@ function drawHud() {
   const S = state.st, x0 = 74, x1 = 588;
   panel(14, 14, W - 28, 104);
   ctx.fillStyle = '#d9cbb2'; rr(ctx, x0 - 14, 74, x1 - x0 + 28, 18, 9); ctx.fill();
-  const me = state.cats[0]; ctx.fillStyle = me.look.land; ctx.strokeStyle = me.look.dark; ctx.lineWidth = 3; rr(ctx, x0 - 14, 74, 14 + (x1 - x0) * clamp(me.showShare / S.goal, 0, 1), 18, 9); ctx.fill(); ctx.stroke();
+  const me = state.cats[state.me]; ctx.fillStyle = me.look.land; ctx.strokeStyle = me.look.dark; ctx.lineWidth = 3; rr(ctx, x0 - 14, 74, 14 + (x1 - x0) * clamp(me.showShare / S.goal, 0, 1), 18, 9); ctx.fill(); ctx.stroke();
   flag(ctx, x1 + 14, 66, 28); label(`${S.goal}%`, 664, 70, 34, INK, null);
-  for (const c of [...state.cats].sort((a, b) => (a.i === 0) - (b.i === 0) || a.showShare - b.showShare)) { ctx.globalAlpha = c.out > 0 ? 0.35 : 1; face(ctx, c.id, x0 + (x1 - x0) * clamp(c.showShare / S.goal, 0, 1), c.i === 0 ? 62 : 68, c.i === 0 ? 74 : 50); ctx.globalAlpha = 1; }
-  for (let i = 0; i < tune.lives; i++) heart(ctx, 46 + i * 50, 164, 20, i < state.lives ? '#ff6f7d' : '#8f9a86');
+  for (const c of [...state.cats].sort((a, b) => (a.i === state.me) - (b.i === state.me) || a.showShare - b.showShare)) { ctx.globalAlpha = c.out > 0 ? 0.35 : 1; face(ctx, c.id, x0 + (x1 - x0) * clamp(c.showShare / S.goal, 0, 1), c.i === state.me ? 62 : 68, c.i === state.me ? 74 : 50); ctx.globalAlpha = 1; }
+  if (!match) for (let i = 0; i < tune.lives; i++) heart(ctx, 46 + i * 50, 164, 20, i < state.lives ? '#ff6f7d' : '#8f9a86');
   label(`${me.showShare.toFixed(1)}%`, W / 2, 166, 56, '#fff');
-  label(`${S.n}판`, 46, 214, 30, '#fff', INK, 'left');
+  if (match) label('멀티', 34, 164, 36, '#fff', INK, 'left'); else label(`${S.n}판`, 46, 214, 30, '#fff', INK, 'left');
+  if (net.role === 'guest' && net.quiet > 1.5) label('연결 중', W / 2, 250, 34, '#ffd0b0');
   iconButton('sound', 604, 164, toggleSound); iconButton('pause', 676, 164, () => { if (!state.ending) scene = 'pause'; });
   let ex = 50; for (const [k, v, m] of [['fish', me.fish, tune.fishTime], ['box', me.box, tune.boxTime]]) if (v > 0) { blob(ctx, ex, 276, 32, '#fff8ea'); ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(ex, 276, 32, -Math.PI / 2, -Math.PI / 2 + TAU * v / m); ctx.stroke(); thing(ctx, k, ex, 276, 17); ex += 78; }
   // The small map
@@ -629,14 +757,29 @@ function drawHud() {
   if (mapDirty) { mapDirty = false; const im = mc.createImageData(N, N); for (let k = 0; k < owner.length; k++) { const c = owner[k] < 0 ? '#b5dd8f' : state.cats[owner[k]].look.land, v = parseInt(c.slice(1), 16); im.data[k * 4] = v >> 16; im.data[k * 4 + 1] = v >> 8 & 255; im.data[k * 4 + 2] = v & 255; im.data[k * 4 + 3] = 255; } mc.putImageData(im, 0, 0); }
   ctx.globalAlpha = 0.92; ctx.fillStyle = INK; rr(ctx, mx - 6, my - 6, M + 12, M + 12, 12); ctx.fill(); ctx.imageSmoothingEnabled = false; ctx.drawImage(miniPic, mx, my, M, M); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 1;
   for (const it of state.items) blob(ctx, mx + (it.x + 0.5) / N * M, my + (it.y + 0.5) / N * M, 4, '#fff');
-  for (const c of state.cats) if (!(c.out > 0)) { const x = mx + c.x / N * M, y = my + c.y / N * M; blob(ctx, x, y, c.i ? 6 : 9, INK); blob(ctx, x, y, c.i ? 4 : 6, c.i ? c.look.land : '#fff27a'); }
+  for (const c of state.cats) if (!(c.out > 0)) { const x = mx + c.x / N * M, y = my + c.y / N * M; const m = c.i === state.me; blob(ctx, x, y, m ? 9 : 6, INK); blob(ctx, x, y, m ? 6 : 4, m ? '#fff27a' : c.look.land); }
   if (stick) { ctx.globalAlpha = 0.4; blob(ctx, stick.x, stick.y, 70, '#fff'); ctx.globalAlpha = 0.85; pawMark(ctx, stick.x + stick.dx, stick.y + stick.dy, 44, INK); ctx.globalAlpha = 1; }
 }
 function veil(a = 0.55) { ctx.fillStyle = `rgba(38,48,30,${a})`; ctx.fillRect(0, 0, W, H); btns = []; }
-function goHome() { applyIncoming(); scene = 'title'; reset(); }
-function goPlay() { applyIncoming(); reset(); stick = null; cam.tx = undefined; cam.t = 0; scene = 'play'; }
+function goHome() { leaveMatch(); applyIncoming(); scene = 'title'; reset(); }
+function goPlay() { leaveMatch(); applyIncoming(); reset(); stick = null; cam.tx = undefined; cam.t = 0; scene = 'play'; }
 
 let T = 0; // the menus' clock
+function lawn() {
+  ctx.fillStyle = '#b5dd8f'; ctx.fillRect(0, 0, W, H);
+  for (let y = 0; y < H / 90; y++) for (let x = 0; x < 8; x++) if ((x + y) % 2) { ctx.fillStyle = '#aed787'; ctx.fillRect(x * 90, y * 90, 90, 90); }
+}
+/** The end of a match together: everyone in order of land. */
+function drawRanks() {
+  scenes.play.draw(); veil(); const y = H / 2, list = [...state.cats].sort((a, b) => (b.i === state.winner) - (a.i === state.winner) || b.share - a.share), h = 104;
+  panel(70, y - 330, 580, 660, 44); label(state.won ? '승리!' : `${list.findIndex(c => c.i === state.me) + 1}등`, W / 2, y - 330, 84, state.won ? '#ffe27a' : '#fff');
+  list.forEach((c, i) => {
+    const ry = y - 206 + i * h; if (c.i === state.me) { ctx.fillStyle = '#ffe9b8'; rr(ctx, 90, ry - 46, 540, 92, 24); ctx.fill(); }
+    label(String(i + 1), 132, ry, 44, i ? '#fff' : '#ffd23f'); face(ctx, c.id, 224, ry, 92); if (!i) crown(ctx, 224, ry - 46, 17);
+    label(c.i === state.me ? '나' : c.kind === 'me' ? c.look.name : 'AI', 300, ry, 34, INK, null, 'left'); label(`${c.share.toFixed(1)}%`, 610, ry, 40, INK, null, 'right');
+  });
+  button('한 번 더', 190, y + 194, 340, 92, goLobby); button('처음으로', 230, y + 352, 260, 72, goHome, '#a9d6f5', 32);
+}
 function pickCat(d) { const n = save.open; const i = CATS.findIndex(c => c.id === save.cat); save.cat = CATS[(i + d + n) % n].id; writeSave(); reset(); }
 const scenes = {
   figures: { // every cat, and every thing in the yard, with its name
@@ -653,11 +796,11 @@ const scenes = {
       if (pressed('ArrowLeft') || pressed('KeyA')) pickCat(-1);
       if (pressed('ArrowRight') || pressed('KeyD')) pickCat(1);
       if (pressed('Enter') || pressed('Space')) goPlay();
+      if (pressed('Digit2')) goLobby();
     },
     draw() {
       btns = []; const oy = (H - 1280) / 2, my = catOf(save.cat);
-      ctx.fillStyle = '#b5dd8f'; ctx.fillRect(0, 0, W, H);
-      for (let y = 0; y < H / 90; y++) for (let x = 0; x < 8; x++) if ((x + y) % 2) { ctx.fillStyle = '#aed787'; ctx.fillRect(x * 90, y * 90, 90, 90); }
+      lawn();
       ctx.save(); ctx.translate(0, oy);
       [...'냥따먹기'].forEach((s, i) => { ctx.save(); ctx.translate(156 + i * 136, 150 + Math.sin(T * 2.4 + i * 0.8) * 8); ctx.rotate((i % 2 ? 1 : -1) * 0.06); label(s, 0, 8, 138, INK, INK); label(s, 0, 0, 138, ['#ffb347', '#ff8fab', '#8fd0f7', '#ffe27a'][i]); ctx.restore(); });
       // The picked cat on its own land, a tail around it
@@ -669,7 +812,7 @@ const scenes = {
       const st = stageOf(save.stage), rs = rivalsOf(save.stage, save.cat);
       panel(24, 786, W - 48, 150); label(`${st.n}판`, 112, 860, 54); flag(ctx, 208, 862, 26); label(`${st.goal}%`, 288, 862, 40);
       rs.forEach((r, i) => { const w = Math.min(100, 330 / rs.length), x = 385 + w * i + (330 - w * rs.length) / 2 - 10; face(ctx, r.id, x + w / 2 - 20, 842, Math.min(78, w * 0.95)); if (rs.length < 5) label(KINDS[r.kind], x + w / 2 - 20, 902, 21, INK, null); });
-      const beat = 1 + Math.sin(T * 5) * 0.02; ctx.save(); ctx.translate(W / 2, 1024); ctx.scale(beat, beat); button('', -190, -54, 380, 108, () => {}, '#ff9f43'); btns.pop(); label('시작', 0, 2, 60); ctx.restore(); btns.push({ x: W / 2 - 190, y: oy + 970, w: 380, h: 116, fn: goPlay });
+      const beat = 1 + Math.sin(T * 5) * 0.02; for (const [x, s, c, fn, z] of [[196, '시작', '#ff9f43', goPlay, 60], [524, '멀티플레이', '#7cc4f2', goLobby, 46]]) { ctx.save(); ctx.translate(x, 1024); ctx.scale(beat, beat); button('', -156, -54, 312, 108, () => {}, c); btns.pop(); label(s, 0, 2, z); ctx.restore(); btns.push({ x: x - 156, y: oy + 970, w: 312, h: 116, fn }); }
       // Controls, drawn: drag, or the arrow keys
       ctx.globalAlpha = 0.9; blob(ctx, 196, 1172, 34, '#fff8ea'); pawMark(ctx, 196 + Math.cos(T * 2) * 16, 1172 + Math.sin(T * 2) * 16, 22, INK); ctx.globalAlpha = 1; label('끌기: 방향', 250, 1172, 28, '#fff', INK, 'left');
       [[0, -1], [-1, 0], [0, 0], [1, 0]].forEach(([i, j], n) => { const x = 478 + i * 34, y = 1188 + j * 34; ctx.fillStyle = '#fff8ea'; rr(ctx, x - 15, y - 15, 30, 30, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); ctx.save(); ctx.translate(x, y); ctx.rotate([-Math.PI / 2, Math.PI, Math.PI / 2, 0][n]); ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -7); ctx.lineTo(-5, 7); ctx.closePath(); ctx.fill(); ctx.restore(); });
@@ -678,37 +821,38 @@ const scenes = {
       for (const b of btns) if (b.y >= 400 && b.y < 420 && b.w === 76) b.y += oy;
     },
   },
+  lobby: { // the waiting room: who is here, start, and the count down
+    update(dt) { T += dt; if (pressed('Enter') || pressed('Space')) NET.start(); if (pressed('Escape')) goHome(); },
+    draw() {
+      btns = []; lawn(); const oy = (H - 1280) / 2, v = lobby, n = v ? v.seats.length : 0, left = v && v.startAt ? Math.max(0, (v.startAt - NET.now()) / 1000) : -1;
+      ctx.save(); ctx.translate(0, oy); label('멀티플레이', W / 2, 120, 84, '#8fd0f7');
+      const st = !v ? ['연결 중' + '.'.repeat(1 + Math.floor(T * 2) % 3), '#d9cbb2'] : v.online ? [n > 1 ? `온라인 · ${n}명` : '온라인 · 대기 중', '#a8e08a'] : [v.why === 'login' ? '허브 로그인 필요 · AI 대결' : '연결 안 됨 · AI 대결', '#ffcf8a'];
+      panel(150, 200, 420, 64, 32, st[1]); label(st[0], W / 2, 233, 30, INK, null);
+      for (let i = 0; i < tune.mpSeats; i++) {
+        const x = 40 + i % 2 * 330, y = 310 + ((i / 2) | 0) * 290, q = v && v.seats[i], look = q && catOf(q.c);
+        panel(x, y, 310, 262, 36, q ? look.land : '#e6e2cf'); if (q) { ctx.save(); rr(ctx, x + 3, y + 3, 304, 256, 33); ctx.clip(); ctx.fillStyle = fur(look); ctx.fill(); ctx.restore(); }
+        if (q) { face(ctx, q.c, x + 155, y + 112 + Math.sin(T * 3 + i) * 5, 178); label(q.s === v.me ? '나' : '참가', x + 155, y + 222, 38, q.s === v.me ? '#fff27a' : '#fff'); }
+        else { ctx.globalAlpha = 0.45; shade(ctx, 'orange', x + 155, y + 112, 150); ctx.globalAlpha = 1; label(left >= 0 ? 'AI' : '빈자리', x + 155, y + 222, 34, '#fff'); }
+      }
+      if (left >= 0) { const k = 1 + (left % 1) * 0.25; ctx.save(); ctx.translate(W / 2, 1000); ctx.scale(k, k); label(String(Math.max(1, Math.ceil(left))), 0, 0, 170, '#fff27a'); ctx.restore(); label(n < tune.mpSeats ? '빈자리 · AI 참가' : '곧 시작', W / 2, 1120, 34); }
+      ctx.restore();
+      if (v && left < 0) button('시작', W / 2 - 200, oy + 936, 400, 112, () => NET.start(), '#ff9f43', 60);
+      button('나가기', W / 2 - 130, oy + 1170, 260, 72, goHome, '#a9d6f5', 32);
+      iconButton('sound', 676, 46, toggleSound);
+    },
+  },
   play: {
     update(dt) {
-      if (state.ending) { state.ending -= dt; fade(dt); state.t += dt; if (state.ending <= 0) scene = state.won ? 'results' : 'over'; return; }
-      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
-      state.t += dt; fade(dt);
-      state.itemT -= dt;
-      if (state.itemT <= 0) {
-        state.itemT = tune.itemEvery;
-        if (state.items.length < tune.items) for (let n = 0; n < 20; n++) {
-          const x = 2 + Math.floor(rng() * (N - 4)), y = 2 + Math.floor(rng() * (N - 4));
-          if (owner[at(x, y)] !== -1 || state.items.some(i => Math.hypot(i.x - x, i.y - y) < 7)) continue;
-          state.items.push({ k: ['fish', 'box', 'churu'][Math.floor(rng() * 3)], x, y }); break;
-        }
-      }
-      for (const c of state.cats) {
-        if (state.ending) break;
-        c.fish = Math.max(0, c.fish - dt); c.box = Math.max(0, c.box - dt); c.squash = Math.max(0, c.squash - dt * 4);
-        if (c.out > 0) { c.out -= dt; if (c.out <= 0) comeBack(c); continue; }
-        let sp = tune.speed * (c.fish > 0 ? tune.fishBoost : 1);
-        if (c.i === 0) { const w = playerWant(); if (w !== null) c.want = w; if (c.want === null) { c.px = c.x; c.py = c.y; continue; } }
-        else sp *= state.st.speed * think(c, dt);
-        move(c, dt, sp);
-      }
+      if (!state.ending && (pressed('KeyP') || pressed('Escape'))) { scene = 'pause'; return; }
+      sim(dt);
     },
     draw() { btns = []; drawWorld(); drawHud(); },
   },
   pause: {
-    update() { if (pressed('KeyP') || pressed('Escape') || pressed('Enter')) scene = 'play'; },
+    update(dt) { if (pressed('KeyP') || pressed('Escape') || pressed('Enter')) scene = 'play'; if (match) sim(dt); }, // together, the match goes on
     draw() {
-      scenes.play.draw(); veil(); panel(110, H / 2 - 230, 500, 440, 40); face(ctx, save.cat, W / 2, H / 2 - 236, 150); label('일시정지', W / 2, H / 2 - 110, 56);
-      button('계속', 190, H / 2 - 50, 340, 92, () => { scene = 'play'; }); button('처음으로', 190, H / 2 + 74, 340, 84, goHome, '#a9d6f5', 34);
+      scenes.play.draw(); veil(); panel(110, H / 2 - 230, 500, 440, 40); face(ctx, save.cat, W / 2, H / 2 - 236, 150); label(match ? '진행 중' : '일시정지', W / 2, H / 2 - 110, 56);
+      button('계속', 190, H / 2 - 50, 340, 92, () => { scene = 'play'; }); button(match ? '나가기' : '처음으로', 190, H / 2 + 74, 340, 84, goHome, '#a9d6f5', 34);
     },
   },
   over: {
@@ -721,8 +865,9 @@ const scenes = {
     },
   },
   results: {
-    update(dt) { T += dt; if (pressed('Enter') || pressed('Space')) goPlay(); },
+    update(dt) { T += dt; if (pressed('Enter') || pressed('Space')) (match ? goLobby : goPlay)(); },
     draw() {
+      if (match) { drawRanks(); return; }
       scenes.play.draw(); veil(); const y = H / 2, id = state.opened || save.cat;
       ctx.save(); ctx.translate(W / 2, y - 170); ctx.rotate(T * 0.3); for (let i = 0; i < 12; i++) { ctx.rotate(TAU / 12); ctx.fillStyle = 'rgba(255,226,122,.35)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-46, -420); ctx.lineTo(46, -420); ctx.closePath(); ctx.fill(); } ctx.restore();
       panel(80, y - 330, 560, 660, 44); label(`${state.st.n}판 승리`, W / 2, y - 330, 76, '#ffe27a');
@@ -733,6 +878,34 @@ const scenes = {
     },
   },
 };
+/** One step of a match, alone or together. */
+function sim(dt) {
+  state.t += dt; fade(dt); netStep(dt);
+  if (state.ending) { state.ending -= dt; if (state.ending <= 0) scene = match || state.won ? 'results' : 'over'; return; }
+  const guest = net.role === 'guest';
+  if (!guest) {
+    state.itemT -= dt;
+    if (state.itemT <= 0) {
+      state.itemT = tune.itemEvery;
+      if (state.items.length < tune.items) for (let n = 0; n < 20; n++) {
+        const x = 2 + Math.floor(rng() * (N - 4)), y = 2 + Math.floor(rng() * (N - 4));
+        if (owner[at(x, y)] !== -1 || state.items.some(i => Math.hypot(i.x - x, i.y - y) < 7)) continue;
+        state.items.push({ k: ['fish', 'box', 'churu'][Math.floor(rng() * 3)], x, y }); net.landDirty = true; break;
+      }
+    }
+  }
+  for (const c of state.cats) {
+    if (state.ending) break;
+    c.fish = Math.max(0, c.fish - dt); c.box = Math.max(0, c.box - dt); c.squash = Math.max(0, c.squash - dt * 4);
+    if (guest && c.i !== state.me) { ghost(c, dt); continue; }
+    if (c.out > 0) { if (guest) { c.px = c.x; c.py = c.y; continue; } c.out -= dt; if (c.out <= 0) { comeBack(c); c.ep++; c.path = []; } continue; }
+    const sp = tune.speed * (c.fish > 0 ? tune.fishBoost : 1);
+    if (c.i === state.me) { // no key, no drag: the cat stands where it is
+      c.want = playerWant(); if (c.want === null) { c.px = c.x; c.py = c.y; c.still = true; } else move(c, dt, sp);
+    } else if (c.kind === 'me') { follow(c, dt); if (c.bot && !(c.out > 0)) move(c, dt, sp * state.st.speed * think(c, dt)); }
+    else move(c, dt, sp * state.st.speed * think(c, dt));
+  }
+}
 function fade(dt) { // the lights and words that pass, and the race bar catching up
   state.shake = Math.max(0, state.shake - dt);
   for (const f of state.fx) f.t += dt; state.fx = state.fx.filter(f => f.t < f.d + (f.wait || 0));
