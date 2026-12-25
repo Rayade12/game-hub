@@ -10,6 +10,7 @@
   'use strict';
   var SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DB_URL = 'https://circle-link-ab58a-default-rtdb.asia-southeast1.firebasedatabase.app';
+  var LOGIN_WAIT = 12000, RETRY = 5000; // 로그인 확인을 기다리는 시간, 연결이 안 됐을 때 다시 해 보는 간격
   var CONNECT_WAIT = 7000, CLAIM_NEXT = 2500, STALE_LOBBY = 9000;
 
   /** 데이터베이스 다리. 시험할 때는 window.NYANG_DB 로 가짜를 넣습니다. */
@@ -51,7 +52,7 @@
   function alone(x, why) {
     if (x.dead) return;
     x.offs.forEach(function (f) { f(); }); x.offs = [];
-    x.d = null; x.sid = 'me'; x.why = why; x.startAt = 0; x.seats = [{ s: 'me', c: x.cat }]; show(x);
+    x.d = null; x.rid = null; x.sitting = false; clearTimeout(x.again); x.retryAt = Date.now() + RETRY; x.sid = 'me'; x.why = why; x.startAt = 0; x.seats = [{ s: 'me', c: x.cat }]; show(x);
   }
   function now(x) { return x.d ? x.d.now() : Date.now(); }
   function show(x) { x.h.lobby({ seats: x.seats, me: x.sid, startAt: x.startAt, online: !!x.d, why: x.why || '' }); }
@@ -86,7 +87,7 @@
       if (x.dead) { if (r.ok) quietly(d.set('landLobby/seats/' + x.sid, null)); return; }
       if (!r.ok) { x.again = setTimeout(function () { sit(x); }, 1200); return; }
       x.rid = r.val.rid; x.why = ''; d.gone('landLobby/seats/' + x.sid);
-      read(x, r.val); show(x);
+      read(x, r.val); show(x); if (x.want) { x.want = false; window.NyangNet.start(); }
       x.offs.push(d.on('landRooms/' + x.rid + '/info', function (info) {
         if (x.dead || !info) return;
         if (x.info) { if (info.host !== x.info.host) { x.info.host = info.host; x.h.host(info.host); } return; }
@@ -94,6 +95,20 @@
         enterRoom(x, info, false);
       }));
     }).catch(function (e) { console.warn('멀티 연결 실패:', e.code || e.message); alone(x, 'offline'); });
+  }
+
+  /** 아직 온라인이 아니면: 로그인을 기다리고, 되는 대로 온라인 대기실로 옮깁니다. 초읽기가 시작됐으면 그대로 둡니다. */
+  function watch(x) {
+    if (x.dead || x.d || x.info || x.startAt || x.connecting) return;
+    var acc = window.NyangAccount, state = window.NYANG_DB || (acc && acc.fb) ? 'in' : acc ? acc.login : 'out';
+    if (state === 'wait' && (x.why === 'login' || Date.now() - x.t0 < LOGIN_WAIT)) return;
+    if (state !== 'in') { var why = state === 'out' ? 'login' : 'offline'; if (x.why !== why) alone(x, why); return; }
+    if (Date.now() < (x.why === 'offline' ? x.retryAt : 0)) return;
+    x.connecting = true;
+    driver().then(function (d) {
+      x.connecting = false; if (x.dead || x.info || x.startAt) return;
+      x.d = d; x.sid = d.uid + '_' + rnd(); enterLobby(x);
+    }).catch(function () { x.connecting = false; if (!x.info && !x.startAt) alone(x, 'offline'); });
   }
 
   /** 시간이 되면 먼저 들어온 사람부터 대기실을 방으로 바꿉니다. */
@@ -132,15 +147,14 @@
      */
     join: function (cat, h) {
       this.leave();
-      var x = s = { cat: cat, h: h, offs: [], seats: [], startAt: 0, dead: false };
-      x.poll = setInterval(function () { poll(x); }, 150);
-      driver().then(function (d) { if (x.dead) return; x.d = d; x.sid = d.uid + '_' + rnd(); enterLobby(x); })
-        .catch(function (e) { alone(x, e.message === 'login' ? 'login' : 'offline'); });
+      var x = s = { cat: cat, h: h, offs: [], seats: [], startAt: 0, dead: false, t0: Date.now(), retryAt: 0 };
+      x.poll = setInterval(function () { watch(x); poll(x); }, 150); watch(x);
     },
     /** 시작 누름: 모두에게 같은 초읽기를 겁니다. */
     start: function () {
       var x = s; if (!x || x.startAt || !x.seats.length) return;
       if (!x.d) { x.startAt = Date.now() + x.h.wait; show(x); return; }
+      if (!x.rid) { x.want = true; return; } // 온라인 대기실에 앉는 중: 앉으면 바로 시작
       quietly(x.d.tx('landLobby', function (cur) { if (!cur) return cur; if (cur.rid !== x.rid || cur.startAt) return undefined; cur.startAt = x.d.now() + x.h.wait; return cur; }));
     },
     /** 대기실이나 방에서 나갑니다. 방장이면 남은 사람에게 넘깁니다. */

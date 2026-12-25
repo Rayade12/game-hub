@@ -29,12 +29,17 @@
     if (!m) return null;
     try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 주소는 그대로 */ }
     try { return decodeURIComponent(m[1]); } catch (e) { return null; }
+  })() || (function () { // 주소에 없으면, 같은 사이트인 허브가 보관한 아직 쓸 수 있는 토큰
+    try { var s = JSON.parse(localStorage.getItem('hub_session')); return s && s.exp - 60000 > Date.now() ? s.token : null; } catch (e) { return null; }
   })();
 
   var hooks, A, F, app, auth, db;
   var account = null; // { uid, name }
   var pending = null, timer = null;
   var status = 'ok'; // ok | sync | err
+  var signed = null; // 로그인한 Firebase 유저 (기록을 아직 못 읽었어도)
+  var login = 'out'; // wait: 확인 중 | in | out: 로그인 안 함 | fail: 로그인 기능을 못 불러옴
+  var GOOGLE_CLIENT = '312597021862-upe1hmvfi8h5aqpe074j8l9k2tkifm7u.apps.googleusercontent.com'; // 허브와 같은 것
   var loadT = 0; // 게임을 열었을 때 이 브라우저 기록의 저장 시각
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -94,6 +99,7 @@
   }
 
   function onUser(u) {
+    signed = u; login = u ? 'in' : 'out';
     if (!u) { account = null; pending = null; return; }
     if (account && account.uid === u.uid) return;
     F.getDoc(docRef(u.uid)).then(function (snap) {
@@ -104,6 +110,7 @@
       // 기록을 못 읽었으면 덮어쓰지 않도록 저장하지 않습니다 (브라우저 저장만).
       console.warn('기록 불러오기 실패:', e.code || e.message);
       status = 'err';
+      setTimeout(function () { if (signed === u && !account) onUser(u); }, 8000); // 잠시 뒤 다시
     });
   }
 
@@ -117,6 +124,7 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden' && pending) flush();
     });
+    login = 'wait';
     Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js')])
       .then(function (m) {
         A = m[1]; F = m[2];
@@ -128,15 +136,37 @@
           .catch(function (e) { console.warn('허브 로그인 실패:', e.code || e.message); }) : Promise.resolve();
         return signIn.then(function () { A.onAuthStateChanged(auth, onUser); });
       })
-      .catch(function (e) { console.warn('로그인 기능을 불러오지 못했습니다 (이 브라우저에만 저장):', e.message); });
+      .catch(function (e) { login = 'fail'; console.warn('로그인 기능을 불러오지 못했습니다 (이 브라우저에만 저장):', e.message); });
+  }
+
+  /** 구글 로그인 버튼을 el 안에 그립니다. 로그인하면 onUser 로 이어집니다. */
+  function loginButton(el) {
+    function draw() {
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT,
+        callback: function (r) {
+          login = 'wait';
+          A.signInWithCredential(auth, A.GoogleAuthProvider.credential(r.credential))
+            .catch(function (e) { login = signed ? 'in' : 'out'; console.warn('로그인 실패:', e.code || e.message); });
+        },
+      });
+      window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with', locale: 'ko' });
+    }
+    if (window.google && window.google.accounts) { draw(); return; }
+    var s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = draw;
+    document.head.appendChild(s);
   }
 
   window.NyangAccount = {
+    loginButton: loginButton,
+    /** 로그인 확인이 어디까지 왔는지: wait | in | out | fail */
+    get login() { return login; },
     start: start,
     push: push,
     took: took,
     /** 멀티플레이(net.js)용: 로그인했으면 { app, uid } */
-    get fb() { return account ? { app: app, uid: account.uid } : null; },
+    get fb() { return signed ? { app: app, uid: signed.uid } : null; },
     /** 화면 표시용: 로그인 안 했으면 null, 했으면 { name, status } */
     get info() { return account ? { name: account.name, status: status } : null; },
   };

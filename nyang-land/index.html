@@ -10,11 +10,13 @@
 <style>
   html, body { margin: 0; height: 100%; background: #5a994f; overflow: hidden; overscroll-behavior: none; }
   body { font-variant-numeric: tabular-nums; }
+  #login { position: fixed; transform: translate(-50%, -50%); z-index: 2; color-scheme: light; }
   canvas { display: block; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="login" hidden></div>
 <script src="config.js"></script>
 <script src="account.js"></script>
 <script src="net.js"></script>
@@ -777,6 +779,15 @@ function veil(a = 0.55) { ctx.fillStyle = `rgba(38,48,30,${a})`; ctx.fillRect(0,
 function goHome() { leaveMatch(); applyIncoming(); scene = 'title'; reset(); }
 function goPlay() { leaveMatch(); applyIncoming(); reset(); stick = null; cam.tx = undefined; cam.t = 0; scene = 'play'; }
 
+/** Google's own sign-in button, over the canvas: in the waiting room, while not signed in. */
+const loginBox = document.getElementById('login'); let loginMade = false;
+function placeLogin() {
+  const on = scene === 'lobby' && !!ACCOUNT && ACCOUNT.login === 'out' && !!lobby && lobby.why === 'login' && !lobby.startAt;
+  if (loginBox.hidden === on) loginBox.hidden = !on;
+  if (!on) return;
+  if (!loginMade) { loginMade = true; ACCOUNT.loginButton(loginBox); }
+  const r = canvas.getBoundingClientRect(); loginBox.style.left = r.left + r.width / 2 + 'px'; loginBox.style.top = r.top + ((H - 1280) / 2 + 1108) * r.height / H + 'px';
+}
 let T = 0; // the menus' clock
 function lawn() {
   ctx.fillStyle = '#b5dd8f'; ctx.fillRect(0, 0, W, H);
@@ -839,7 +850,7 @@ const scenes = {
     draw() {
       btns = []; lawn(); const oy = (H - 1280) / 2, v = lobby, n = v ? v.seats.length : 0, left = v && v.startAt ? Math.max(0, (v.startAt - NET.now()) / 1000) : -1;
       ctx.save(); ctx.translate(0, oy); label('멀티플레이', W / 2, 120, 84, '#8fd0f7');
-      const st = !v ? ['연결 중' + '.'.repeat(1 + Math.floor(T * 2) % 3), '#d9cbb2'] : v.online ? [n > 1 ? `온라인 · ${n}명` : '온라인 · 대기 중', '#a8e08a'] : [v.why === 'login' ? '허브 로그인 필요 · AI 대결' : '연결 안 됨 · AI 대결', '#ffcf8a'];
+      const st = !v ? ['연결 중' + '.'.repeat(1 + Math.floor(T * 2) % 3), '#d9cbb2'] : v.online ? [n > 1 ? `온라인 · ${n}명` : '온라인 · 대기 중', '#a8e08a'] : [v.why === 'login' ? '로그인 필요 · AI 대결' : '연결 안 됨 · AI 대결', '#ffcf8a'];
       panel(150, 200, 420, 64, 32, st[1]); label(st[0], W / 2, 233, 30, INK, null);
       for (let i = 0; i < tune.mpSeats; i++) {
         const x = 40 + i % 2 * 330, y = 310 + ((i / 2) | 0) * 290, q = v && v.seats[i], look = q && catOf(q.c);
@@ -939,7 +950,7 @@ function tick() {
   ALPHA = acc / STEP; // draw between steps, so the view never judders
   drawFrame();
 }
-function drawFrame() { scenes[scene].draw(); }
+function drawFrame() { scenes[scene].draw(); placeLogin(); }
 function frame() { tick(); requestAnimationFrame(frame); }
 // A headless browser on a time budget runs timers but almost no animation frames: a timer
 // ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
