@@ -101,6 +101,9 @@ window.CONFIG = {
   twCard10: { value: 4, min: 1, max: 6, step: 1 },                 // 10층마다 카드 등급 (4 = 다이아)
   twCard50: { value: 5, min: 1, max: 6, step: 1 },                 // 50층마다 카드 등급 (5 = 레전드)
 
+  fx_size: { value: 2.5, min: 1, max: 4, step: 0.5 },              // 스킬 이펙트 크기
+  fx_shield: { value: 1.6, min: 0.5, max: 5, step: 0.1 },          // 기사 보호막이 보이는 시간 (초)
+
   // ---- 장비 ----------------------------------------------------------------------------
   gear_1: { value: 0.08, min: 0, max: 3, step: 0.01 },             // 등급별 능력치 (무기 = 공격력, 방어구 = 체력)
   gear_2: { value: 0.14, min: 0, max: 3, step: 0.01 }, gear_3: { value: 0.22, min: 0, max: 3, step: 0.01 }, gear_4: { value: 0.32, min: 0, max: 3, step: 0.01 },

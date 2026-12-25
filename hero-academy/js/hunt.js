@@ -39,18 +39,18 @@ function makeHunt(gi, rand, floor = 0) {
     if (f.wave === end) f.mobs.push(mob(floor ? guardOf(floor) : G.boss, true, 2));
     f.mobs.forEach(u => { u.hp = u.max; }); f.log.push({ k: 'wave', n: f.wave, last: f.wave === end });
   }
-  function hurt(u, n, by, big) {
+  function hurt(u, n, by, big, sk) { // sk: which blow of a skill (from 1)
     n *= (0.9 + rand() * 0.2) * (1 - (u.guard || 0));
     if (u.shield > 0) { const s = Math.min(u.shield, n); u.shield -= s; n -= s; }
-    u.hp = Math.max(0, u.hp - n); f.log.push({ k: 'hit', u, by, n: Math.max(1, Math.round(n)), big });
+    u.hp = Math.max(0, u.hp - n); f.log.push({ k: 'hit', u, by, n: Math.max(1, Math.round(n)), big, sk });
     if (u.hp <= 0) { f.log.push({ k: 'die', u }); if (!u.cat) f.earned += (u.boss ? tune.htBossShare : 1) / total; }
   }
   function skill(u) {
     const foes = alive(f.mobs), pals = alive(f.cats); u.sk = 0; u.want = false; f.log.push({ k: 'skill', u });
     if (u.cls === 'knight') { u.taunt = tune.sk_taunt; pals.forEach(p => { p.shield = u.max * tune.sk_knight; }); }
-    else if (u.cls === 'mage') foes.forEach(e => hurt(e, u.atk * tune.sk_mage, u, true));
-    else if (u.cls === 'archer') for (let i = 0; i < 6; i++) { const l = alive(f.mobs); if (l.length) hurt(l[Math.floor(rand() * l.length)], u.atk * tune.sk_archer, u, false); }
-    else if (u.cls === 'assassin') { const e = foes.sort((a, b) => b.hp - a.hp)[0]; hurt(e, u.atk * tune.sk_assassin, u, true); }
+    else if (u.cls === 'mage') foes.forEach(e => hurt(e, u.atk * tune.sk_mage, u, true, 1));
+    else if (u.cls === 'archer') for (let i = 0; i < 6; i++) { const l = alive(f.mobs); if (l.length) hurt(l[Math.floor(rand() * l.length)], u.atk * tune.sk_archer, u, false, i + 1); }
+    else if (u.cls === 'assassin') { const e = foes.sort((a, b) => b.hp - a.hp)[0]; hurt(e, u.atk * tune.sk_assassin, u, true, 1); }
     else pals.forEach(p => { const n = Math.min(p.max - p.hp, u.atk * tune.sk_priest); p.hp += n; if (n > 0) f.log.push({ k: 'heal', u: p, n: Math.round(n) }); });
   }
   f.step = dt => {

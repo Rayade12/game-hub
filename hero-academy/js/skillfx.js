@@ -1,0 +1,45 @@
+// PROTOTYPE - NOT FOR PRODUCTION
+// The pictures of the five skills: sprite sheets of pixelfx (assets/fx, js/fxsheets.js) played over the
+// hunt. Drawing only; js/hunt.js decides what a skill does.
+'use strict';
+for (const k of Object.keys(FX_SHEETS)) { const im = new Image(); im.src = `assets/fx/${k}.webp`; ART['fx-' + k] = im; }
+const SKILLFX = {
+  list: [], waits: [],
+  clear() { this.list = []; this.waits = []; },
+  /** Plays a sheet at (x, y). o: back (behind the units), wait, size (times fx_size), life (seconds, repeats the sheet), to {x, y} (flies there), on (a cat it moves with), rate, fade, alpha */
+  play(k, x, y, o = {}) { this.list.push({ k, x, y, t: -(o.wait || 0), size: 1, rate: 1, fade: 0.2, ...o, life: o.life || FX_SHEETS[k].n / FX_FPS / (o.rate || 1) }); },
+  /** Runs something later, in the time of the fight. */
+  after(s, fn) { this.waits.push({ s, fn }); },
+  update(dt) {
+    for (const e of this.list) e.t += dt; this.list = this.list.filter(e => e.t < e.life);
+    const due = []; this.waits = this.waits.filter(w => (w.s -= dt) > 0 || (due.push(w), false)); for (const w of due) w.fn();
+  },
+  draw(back) {
+    ctx.save(); ctx.imageSmoothingEnabled = false;
+    for (const e of this.list) {
+      if (e.t < 0 || !!e.back !== back || !artReady(ART['fx-' + e.k])) continue;
+      const S = FX_SHEETS[e.k], i = Math.floor(e.t * e.rate * FX_FPS) % S.n, s = tune.fx_size * e.size, p = e.to ? Math.min(1, e.t / e.life) : 0;
+      ctx.globalAlpha = Math.min(1, (e.life - e.t) / e.fade) * (e.alpha || 1);
+      ctx.save(); if (e.on) ctx.translate(...HUNT.dashAt(e.on)); ctx.translate(e.x + (e.to ? (e.to.x - e.x) * p : 0), e.y + (e.to ? (e.to.y - e.y) * p : 0)); if (e.to) ctx.rotate(Math.atan2(e.to.y - e.y, e.to.x - e.x));
+      ctx.drawImage(ART['fx-' + e.k], (i % S.cols) * S.w, Math.floor(i / S.cols) * S.h, S.w, S.h, -S.ox * s, -S.oy * s, S.w * s, S.h * s); ctx.restore();
+    }
+    ctx.restore();
+  },
+  /** A cat uses its skill. */
+  cast(u, f) {
+    const p = HUNT.at(u), pals = f.cats.filter(c => c.hp > 0);
+    if (u.cls === 'knight') for (const c of pals) { const q = HUNT.at(c); this.play('shield', q.x, q.y - 4, { life: tune.fx_shield, size: 0.87, fade: 0.4, on: c }); }
+    else if (u.cls === 'archer') { this.play('leaf', p.x, p.y + 8, { size: 0.8 }); }
+    else if (u.cls === 'mage') { this.play('rune', p.x, p.y, { back: true, size: 1.25 }); this.play('stars', 975, 515, { rate: 1.5, size: 1.1 }); }
+    else if (u.cls === 'priest') { this.play('heal', 312, 480, { back: true, rate: 1.4 }); }
+    else HUNT.look(u).dash = 1;
+  },
+  /** Seconds until the blow of a skill is seen: number i of that skill. */
+  delay(cls, i) { return cls === 'archer' ? 0.12 + i * 0.09 : cls === 'mage' ? 0.4 : cls === 'assassin' ? 0.42 : 0; },
+  /** What flies to the target before that. */
+  strike(e, m, i) {
+    const a = HUNT.mid(e.by), p = HUNT.at(e.u), d = this.delay(e.by.cls, i);
+    if (e.by.cls === 'archer') { const y = a.y + (i % 3 - 1) * 14, t = 0.2; this.play('arrow', a.x + 40, y, { wait: Math.max(0, d - t), life: t, to: m, size: 0.8, fade: 0.01 }); this.play('spark', m.x, m.y + 75, { wait: d, size: 0.9 }); }
+    else if (e.by.cls === 'assassin') { this.play('flurry', p.x - (e.u.boss ? 150 : 125), p.y - (e.u.boss ? 30 : 0), { rate: 1.3, size: e.u.boss ? 1.15 : 0.9 }); this.play('crit', m.x, m.y + 30, { wait: d, size: 0.75 }); }
+  },
+};

@@ -5,23 +5,28 @@ const HUNT = {
   f: null, pay: null, gi: 0, floor: 0, speed: 1, auto: true, again: false, seen: null,
   /** Starts a ground, or a floor of the tower (then the ground gives the monsters). */
   start(gi, floor = 0) {
-    this.gi = gi; this.floor = floor; this.f = makeHunt(gi, rng, floor); this.pay = null; this.payT = 0; this.seen = new Map(); this.shots = [];
+    this.gi = gi; this.floor = floor; this.f = makeHunt(gi, rng, floor); this.pay = null; this.payT = 0; this.seen = new Map(); this.shots = []; SKILLFX.clear();
     fx.parts = []; fx.floats = []; fx.banner = null; state.mode = 'hunt'; events.push({ type: 'hunt', ground: gi, floor });
   },
   /** What the screen remembers of a unit: lunge, flash, how long it is down. */
   look(u) { if (!this.seen.has(u)) this.seen.set(u, { lunge: 0, flash: 0, gone: 0, glow: 0, inT: 0 }); return this.seen.get(u); },
   at(u) { const [x, y] = u.cat ? CAT_SLOTS[u.cls] : MOB_SLOTS[u.slot]; return { x, y }; },
   mid(u) { const p = this.at(u); return { x: p.x, y: p.y - (u.boss ? 105 : 60) }; },
+  /** How far the assassin is from its place while its skill runs. */
+  dashAt(u) {
+    const v = this.look(u); if (!(v.dash > 0) || !v.foe) return [0, 0];
+    const p = this.at(u), q = this.at(v.foe), k = Math.min(1, (1 - v.dash) * 8, v.dash * 6); return [(q.x - (v.foe.boss ? 150 : 105) - p.x) * k, (q.y - p.y) * k];
+  },
   leave() { if (!this.pay) { this.f.over = 'lose'; this.finish(); } },
   finish() {
-    this.pay = this.floor ? payTower(this.f) : payHunt(this.f); this.payT = 0; fx.floats = []; const p = this.pay;
+    this.pay = this.floor ? payTower(this.f) : payHunt(this.f); this.payT = 0; fx.floats = []; SKILLFX.waits = []; const p = this.pay;
     events.push({ type: 'huntEnd', win: p.win, gold: p.gold }); p.win ? sfx.win() : sfx.lose();
     if (p.win) { burst(W / 2, 260, '#ffd76a', 60, 420, 6); fx.flash = 0.2; fx.flashColor = '#fff3c0'; }
   },
   update(dt) {
     const f = this.f;
     if (this.pay) {
-      this.payT += dt;
+      this.payT += dt; SKILLFX.update(dt);
       if (this.payT < 0.5) return;
       const p = this.pay, more = p.win && this.gi < 9;
       if (this.floor) {
@@ -44,7 +49,8 @@ const HUNT = {
     f.auto = this.auto;
     for (let i = 0; i < this.speed; i++) f.step(dt);
     for (const [, v] of this.seen) { v.lunge = Math.max(0, v.lunge - dt * 4); v.flash = Math.max(0, v.flash - dt * 5); v.glow = Math.max(0, v.glow - dt * 1.5); v.inT += dt; }
-    for (const u of [...f.cats, ...f.mobs]) if (u.hp <= 0) this.look(u).gone += dt;
+    for (const u of [...f.cats, ...f.mobs]) { const v = this.look(u); v.hold = Math.max(0, (v.hold || 0) - dt * this.speed); if (u.hp <= 0 && !v.hold) v.gone += dt; }
+    for (const u of f.cats) { const v = this.look(u); v.dash = Math.max(0, (v.dash || 0) - dt * this.speed * 1.4); } SKILLFX.update(dt * this.speed);
     this.shots = this.shots.filter(s => (s.t += dt * 5) < 1);
     for (const e of f.log.splice(0)) this.show(e);
     if (f.over && (this.endT = (this.endT || 0) + dt) > 0.7) { this.endT = 0; this.finish(); }
@@ -52,37 +58,45 @@ const HUNT = {
   show(e) {
     if (e.k === 'wave') { fx.banner = null; this.waveT = state.t; this.f.mobs.forEach(m => this.look(m)); if (e.last) { shake(0.4); sfx.hurt(); } return; }
     const m = this.mid(e.u), v = this.look(e.u);
+    if (e.k === 'hit' && e.sk && !e.seen) { // a skill's blow: its picture first, then the number
+      SKILLFX.strike(e, m, e.sk - 1); e.seen = true; if (e.by.cls === 'assassin') this.look(e.by).foe = e.u;
+      const d = SKILLFX.delay(e.by.cls, e.sk - 1); v.hold = Math.max(v.hold || 0, d); SKILLFX.after(d, () => this.show(e)); return;
+    }
+    if (e.k === 'die' && v.hold > 0 && !e.seen) { e.seen = true; SKILLFX.after(v.hold, () => this.show(e)); return; } // it falls when the blow is seen
     if (e.k === 'hit') {
-      const far = e.by.cat && e.by.cls !== 'knight' && e.by.cls !== 'assassin';
-      this.look(e.by).lunge = 1; v.flash = 1;
+      const far = e.by.cat && !e.sk && e.by.cls !== 'knight' && e.by.cls !== 'assassin';
+      if (!e.sk || e.by.cls === 'archer') this.look(e.by).lunge = 1; v.flash = 1;
       if (far) this.shots.push({ a: this.mid(e.by), b: m, t: 0, color: HERO[e.by.cls].color });
       floatText(shortNum(e.n), m.x + (vr() - 0.5) * 50, m.y - 10, e.u.cat ? '#ff8a8a' : e.big ? '#ffd76a' : '#fff', e.big ? 32 : 22);
       if (e.big) { burst(m.x, m.y, '#ffd76a', 7, 220, 4); shake(0.12); }
       if (vr() < 0.35) sfx.hit(e.by.cat ? 6 : 0);
-    } else if (e.k === 'heal') { floatText('+' + shortNum(e.n), m.x, m.y - 20, '#8dffa8', 24); burst(m.x, m.y, '#8dffa8', 6, 140, 4); }
-    else if (e.k === 'skill') { v.glow = 1; burst(m.x, m.y, HERO[e.u.cls].color, 18, 260, 5); e.u.cls === 'priest' ? sfx.heal() : sfx.combo(3); }
+    } else if (e.k === 'heal') { floatText('+' + shortNum(e.n), m.x, m.y - 20, '#8dffa8', 24); const p = this.at(e.u); SKILLFX.play('bless', p.x, p.y + 6, { size: 0.75, rate: 1.4, alpha: 0.85, fade: 0.4 }); }
+    else if (e.k === 'skill') { v.glow = 0.5; SKILLFX.cast(e.u, this.f); e.u.cls === 'priest' ? sfx.heal() : sfx.combo(3); }
     else if (e.k === 'smash') { v.lunge = 1; shake(0.5); }
     else if (e.k === 'die') { burst(m.x, m.y, e.u.cat ? '#8d86a0' : '#c58cff', e.u.boss ? 40 : 14, 280, 5); if (!e.u.cat) sfx.coin(); else sfx.hurt(); }
   },
   draw() {
-    const f = this.f, G = GROUNDS[this.gi]; if (this.floor) drawHall(this.floor); else drawField(this.gi);
+    const f = this.f, G = GROUNDS[this.gi]; if (this.floor) drawHall(this.floor); else drawField(this.gi); SKILLFX.draw(true);
     const units = [...f.cats, ...f.mobs].sort((a, b) => this.at(a).y - this.at(b).y);
     for (const u of units) {
-      const p = this.at(u), v = this.look(u), dead = u.hp <= 0; if (dead && v.gone > 0.5) continue;
+      const p = this.at(u), v = this.look(u), dead = u.hp <= 0 && !v.hold; if (dead && v.gone > 0.5) continue;
       const a = dead ? 1 - v.gone * 2 : 1, step = Math.sin(v.lunge * Math.PI) * 26;
       if (u.cat) {
         const walk = f.mobs.some(m => m.hp > 0) ? 0 : Math.abs(Math.sin(state.t * 9 + p.x)) * 10;
         if (v.glow > 0) { ctx.save(); ctx.globalAlpha = v.glow * 0.6; ellipse(p.x, p.y - 60, 80, 90); ctx.fillStyle = HERO[u.cls].color; ctx.fill(); ctx.restore(); }
-        drawCat(u.id, starsOf(u.id), p.x + step, p.y - walk + Math.sin(state.t * 3 + p.x) * 2, 150, { alpha: a, flash: v.flash * 0.6, rot: dead ? -v.gone : 0 });
-        if (!dead && u.shield > 0) { ellipse(p.x, p.y - 68, 74, 82); ctx.fillStyle = 'rgba(159,214,255,0.14)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(159,214,255,0.7)'; ctx.stroke(); }
+        // the assassin's skill: over to the enemy and back
+        const [dx, dy] = this.dashAt(u);
+        drawCat(u.id, starsOf(u.id), p.x + step + dx, p.y + dy - walk + Math.sin(state.t * 3 + p.x) * 2, 150, { alpha: a, flash: v.flash * 0.6, rot: dead ? -v.gone : 0 });
+        if (!dead && u.shield > 0) { ellipse(p.x + dx, p.y - 68 + dy, 74, 82); ctx.fillStyle = 'rgba(159,214,255,0.14)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(159,214,255,0.7)'; ctx.stroke(); }
       } else {
         const come = Math.max(0, 1 - v.inT * 2) * 260, s = u.boss ? 210 : 112;
         ctx.save(); ctx.globalAlpha = a; drawMonster(u.kind, p.x - step + come, p.y, s, state.t, { flash: v.flash * 0.5 }); ctx.restore();
         if (!dead) bar(p.x + come - (u.boss ? 75 : 40), p.y + 12, u.boss ? 150 : 80, u.boss ? 13 : 9, u.hp / u.max, '#ff5a5a', '');
       }
     }
-    for (const u of f.cats) if (u.hp > 0) { const p = this.at(u); bar(p.x - 46, p.y + 12, 92, 10, u.hp / u.max, u.hp / u.max < 0.3 ? '#ff5a5a' : '#5fe07a', ''); }
+    for (const u of f.cats) if (u.hp > 0) { const p = this.at(u), [dx, dy] = this.dashAt(u); bar(p.x - 46 + dx, p.y + 12 + dy, 92, 10, u.hp / u.max, u.hp / u.max < 0.3 ? '#ff5a5a' : '#5fe07a', ''); }
     for (const s of this.shots) { const x = s.a.x + (s.b.x - s.a.x) * s.t, y = s.a.y + (s.b.y - s.a.y) * s.t - Math.sin(s.t * Math.PI) * 30; ctx.save(); ctx.shadowColor = s.color; ctx.shadowBlur = 12; ellipse(x, y, 13, 6); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+    SKILLFX.draw(false);
     // top: the ground, the waves, the time
     panel(20, 12, 300, 52, { r: 24 }); text(this.floor ? `탑 ${this.floor}층` : `${this.gi + 1}. ${G.name}`, 170, 39, 25, '#ffe08a');
     const end = f.waves.length - 1; for (let i = 0; i <= end; i++) { const x = W / 2 - 100 + i * 50, on = i <= f.wave; if (i < end) { ctx.fillStyle = i < f.wave ? '#ffcf3a' : 'rgba(20,10,40,0.6)'; ctx.fillRect(x + 12, 34, 26, 8); } ellipse(x, 38, 12, 12); if (i < end || !on) { ctx.fillStyle = on ? '#ffcf3a' : '#3a2c58'; ctx.fill(); } else { ctx.fillStyle = '#ff5a5a'; ctx.fill(); } ctx.lineWidth = 3; ctx.strokeStyle = OUT; ctx.stroke(); }
