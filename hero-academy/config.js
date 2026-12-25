@@ -41,10 +41,10 @@ window.CONFIG = {
   gradePower: { value: 1.6, min: 1, max: 3, step: 0.05 },          // 등급마다 능력치 배율 (사냥)
   levelPower: { value: 0.06, min: 0, max: 0.3, step: 0.01 },       // 레벨마다 능력치 증가 (사냥)
   levelShare: { value: 0.5, min: 0, max: 1, step: 0.05 },          // 다섯 게임에서 최고 레벨이 등급의 몇 분의 몇인가
-  goldRate: { value: 10, min: 1, max: 100, step: 1 },              // 다섯 게임의 보상 1점당 골드
+  goldRate: { value: 8, min: 1, max: 100, step: 1 },              // 다섯 게임의 보상 1점당 골드
 
   // ---- 보상: 방치 · 출석 · 임무 · 각성 --------------------------------------------------
-  idHunts: { value: 5, min: 0, max: 60, step: 1 },                 // 방치 1시간 = 가장 높은 사냥터를 몇 번 깬 만큼인가
+  idHunts: { value: 3, min: 0, max: 60, step: 1 },                 // 방치 1시간 = 가장 높은 사냥터를 몇 번 깬 만큼인가
   idCap: { value: 8, min: 1, max: 48, step: 1 },                   // 방치 보상이 쌓이는 시간 (최대)
   atHunts: { value: 5, min: 0, max: 50, step: 1 },                 // 출석 1일째 골드 = 사냥 몇 번 몫 (날마다 +1)
   atCard: { value: 4, min: 1, max: 6, step: 1 },                   // 출석 7일째 카드 등급 (4 = 다이아)
@@ -55,7 +55,7 @@ window.CONFIG = {
   msHunts: { value: 3, min: 0, max: 50, step: 1 },                 // 임무 하나의 골드 = 사냥 몇 번 몫
   msCard: { value: 3, min: 1, max: 6, step: 1 },                   // 임무를 모두 하면 받는 카드 등급 (3 = 골드)
   awMax: { value: 10, min: 1, max: 30, step: 1 },                  // 각성 최대 단계
-  awGold: { value: 5000, min: 0, max: 100000, step: 500 },         // 각성 비용 = 이 값 × 다음 단계
+  awGold: { value: 2000, min: 0, max: 100000, step: 500 },         // 각성 비용 = 이 값 × 다음 단계
   awPower: { value: 0.05, min: 0, max: 0.5, step: 0.01 },          // 각성 한 단계의 능력치 증가 (사냥)
   awShare: { value: 0.01, min: 0, max: 0.2, step: 0.01 },          // 각성 한 단계의 능력치 증가 (다섯 게임)
 
@@ -70,8 +70,8 @@ window.CONFIG = {
   htKnightAim: { value: 0.5, min: 0, max: 1, step: 0.05 },         // 몬스터가 기사를 노리는 비율
   htGap: { value: 1, min: 0, max: 5, step: 0.1 },                  // 무리 사이 쉬는 시간 (초)
   htLimit: { value: 90, min: 20, max: 300, step: 5 },              // 제한 시간 (초)
-  htGold: { value: 200, min: 0, max: 5000, step: 10 },             // 첫 사냥터를 다 잡았을 때 골드
-  htGoldGrowth: { value: 1.35, min: 1, max: 3, step: 0.05 },
+  htGold: { value: 150, min: 0, max: 5000, step: 10 },             // 첫 사냥터를 다 잡았을 때 골드
+  htGoldGrowth: { value: 1.1, min: 1, max: 3, step: 0.05 },
   htXp: { value: 60, min: 0, max: 5000, step: 5 },
   htXpGrowth: { value: 1.6, min: 1, max: 3, step: 0.05 },
   htBossShare: { value: 6, min: 1, max: 30, step: 1 },             // 우두머리의 보상 몫 (몬스터 하나 = 1)
@@ -89,6 +89,17 @@ window.CONFIG = {
   sk_archer: { value: 0.9, min: 0, max: 20, step: 0.1 },           // 화살 하나 (공격력 배율), 6발
   sk_assassin: { value: 5, min: 0, max: 30, step: 0.5 },           // 체력이 가장 많은 적에게 한 방
   sk_priest: { value: 5, min: 0, max: 30, step: 0.5 },             // 모두 회복 (공격력 배율)
+
+  // ---- 끝없는 탑 ------------------------------------------------------------------------
+  twPower: { value: 500, min: 50, max: 5000, step: 50 },           // 1층 권장 전투력
+  twGrowth: { value: 1.05, min: 1.01, max: 1.5, step: 0.01 },      // 한 층마다 배율 (각성 한 단계 = 한 층)
+  twBig: { value: 1.1, min: 1, max: 3, step: 0.05 },               // 10층마다 더 강한 수호자
+  twHard: { value: 1.6, min: 0.5, max: 4, step: 0.05 },            // 권장 전투력에 맞춘 몬스터 세기
+  twLimit: { value: 60, min: 10, max: 300, step: 5 },              // 제한 시간 (초)
+  twGold: { value: 50, min: 0, max: 5000, step: 10 },              // 처음 깬 층의 골드 = 이 값 + twGoldUp × 층
+  twGoldUp: { value: 2, min: 0, max: 100, step: 1 },
+  twCard10: { value: 4, min: 1, max: 6, step: 1 },                 // 10층마다 카드 등급 (4 = 다이아)
+  twCard50: { value: 5, min: 1, max: 6, step: 1 },                 // 50층마다 카드 등급 (5 = 레전드)
 
   // ---- 공통 콤보 연출 ------------------------------------------------------------------
   shakeAmount: { value: 7, min: 0, max: 20, step: 1 },             // 콤보 화면 흔들림 (px)

@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// The hub's five tabs: 사냥 (grounds), 고양이 (cards, team, merge, awakening), 뽑기 (draw), 게임 (the five
+// The hub's six tabs: 사냥 (grounds), 탑 (the tower), 고양이 (cards, team, merge, awakening), 뽑기 (draw), 게임 (the five
 // games) and 보상 (while away, attendance, missions).
 'use strict';
 const GAME_INFO = {
@@ -9,7 +9,7 @@ const GAME_INFO = {
   duel: { name: '결투장', kind: '카드 대전', desc: 'AI 상대 3명' },
   fest: { name: '고양이 축제', kind: '미니게임', desc: '경기 4종 · 봇 3명' },
 };
-const TABS = [['hunt', '사냥'], ['cats', '고양이'], ['draw', '뽑기'], ['games', '게임'], ['gift', '보상']];
+const TABS = [['hunt', '사냥'], ['tower', '탑'], ['cats', '고양이'], ['draw', '뽑기'], ['games', '게임'], ['gift', '보상']];
 const HUB = {
   tab: 'hunt', ground: 0, cat: 'orange', sel: 2, diff: 0, resetArm: 0, chain: false, note: '', noteOk: true, show: null,
   reset() { this.resetArm = 0; this.show = null; this.ground = save.open; },
@@ -22,8 +22,8 @@ const HUB = {
   draw() {
     text('영웅 아카데미', 24, 37, 27, '#ffe08a', 'left', { stroke: '#3b1166', lw: 6 });
     TABS.forEach(([id, label], i) => {
-      const x = 222 + i * 136; button('tab-' + id, x, 12, 128, 50, label, { size: 22, selected: this.tab === id, color: this.tab === id ? '#7a3cff' : '#33235c' });
-      if ((id === 'cats' && CATS.some(c => anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id)))) || (id === 'gift' && giftReady()) || (id === 'draw' && save.gold >= tune.drawCost11)) dot(x + 120, 17);
+      const x = 218 + i * 114; button('tab-' + id, x, 12, 107, 50, label, { size: 21, selected: this.tab === id, color: this.tab === id ? '#7a3cff' : '#33235c' });
+      if ((id === 'cats' && CATS.some(c => anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id)))) || (id === 'gift' && giftReady()) || (id === 'draw' && save.gold >= tune.drawCost11)) dot(x + 99, 17);
     });
     if (ACCOUNT && ACCOUNT.info) cloudIcon(921, 38, 12, ACCOUNT.info.status);
     panel(950, 14, 240, 46, { r: 23 }); coinIcon(978, 37, 15); text(save.gold.toLocaleString(), 1172, 38, 25, '#ffd76a', 'right');
@@ -60,6 +60,28 @@ const HUB = {
       text(`${i + 1}. ${G.name}`, x + 12, y + h - 16, 18, lock ? '#8d86a0' : '#fff', 'left');
       if (lock) lockIcon(x + w / 2, y + 64, 20); else { text(groundPower(i).toLocaleString(), x + w - 12, y + h - 16, 17, mine >= groundPower(i) ? '#8dffa8' : '#ff9a8a', 'right'); if (save.wins[i]) starIcon(x + w - 20, y + 20, 12); buttons.push({ id: 'g-' + i, x, y, w, h }); }
     });
+  },
+
+  // ---- 탑 ------------------------------------------------------------------------------
+  towerUpdate() { if (btnClicked('tower-go') || pressed('Enter')) { const n = save.tower + 1; sfx.click(); HUNT.start(zoneOf(n), n); } },
+  towerDraw() {
+    const n = save.tower + 1, need = floorPower(n), mine = teamPower(), ok = mine >= need, low = Math.max(1, n - 1);
+    panel(40, 84, 470, 618); ctx.save(); rr(52, 96, 446, 594, 12); ctx.clip();
+    for (let r = 0; r < 6; r++) { // the floors: the one below, this one, and those above
+      const k = low + 5 - r, y = 96 + r * 99, now = k === n, big = floorCard(k); drawHall(k, 52, y, 446, 99);
+      ctx.fillStyle = now ? 'rgba(12,6,30,0.15)' : k < n ? 'rgba(8,30,20,0.6)' : 'rgba(8,4,24,0.62)'; ctx.fillRect(52, y, 446, 99); drawMonster(guardOf(k), 400, y + 90, bigFloor(k) ? 74 : 68, state.t); if (!now) { ctx.fillStyle = k < n ? 'rgba(8,30,20,0.45)' : 'rgba(8,4,24,0.5)'; ctx.fillRect(330, y, 168, 99); }
+      ctx.fillStyle = '#160c30'; ctx.fillRect(52, y + 95, 446, 5); text(k + '층', 74, y + 50, now ? 38 : 28, now ? '#ffe08a' : k < n ? '#9fd8b0' : '#b8accf', 'left', { stroke: OUT, lw: 5 });
+      if (k < n) checkIcon(210, y + 50, 26); else if (big) { cardBack(196, y + 14, 48); text(GRADES[big].name, 256, y + 50, 20, GRADES[big].color, 'left', { stroke: OUT, lw: 4 }); }
+      if (now) { rr(55, y + 3, 440, 92, 10); ctx.lineWidth = 5; ctx.strokeStyle = '#ffd76a'; ctx.stroke(); }
+    }
+    ctx.restore();
+    panel(530, 84, 710, 618); ctx.save(); rr(552, 106, 666, 236, 14); ctx.clip(); drawHall(n, 552, 106, 666, 236); const b = GROUNDS[zoneOf(n)];
+    HEROES.forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 600 + i * 58, 306 + (i % 2) * 22, 104)); drawMonster(b.mobs[0], 960, 304, 70, state.t); drawMonster(guardOf(n), 1100, 322, 150, state.t); ctx.restore();
+    text(`${n}층`, 552, 376, 34, '#ffe08a', 'left'); if (bigFloor(n)) text(GUARDS[zoneOf(n)][1], 674, 377, 24, '#fff', 'left'); text(`최고 ${save.tower}층`, 1218, 376, 21, '#cdbbf0', 'right');
+    text('권장 전투력', 552, 428, 21, '#cdbbf0', 'left'); text(need.toLocaleString(), 868, 428, 27, '#fff', 'right'); text('우리 팀', 552, 470, 21, '#cdbbf0', 'left'); text(mine.toLocaleString(), 868, 470, 30, ok ? '#8dffa8' : '#ff9a8a', 'right');
+    text('첫 돌파', 912, 428, 21, '#cdbbf0', 'left'); coinIcon(1110, 427, 13); text(floorGold(n).toLocaleString(), 1218, 428, 27, '#ffd76a', 'right'); const c = nextCardFloor(n), g = floorCard(c); text(`${c}층`, 912, 470, 21, '#cdbbf0', 'left'); text(GRADES[g].name + ' 카드', 1218, 470, 24, GRADES[g].color, 'right');
+    HEROES.forEach((h, i) => { const id = save.team[h.id], x = 552 + i * 136; drawPortrait(id, x, 504, 62, 62, starsOf(id)); text(h.cls, x + 72, 522, 17, h.color, 'left'); text('Lv ' + levelOf(id), x + 72, 548, 17, '#fff', 'left'); });
+    button('tower-go', 552, 604, 666, 76, `${n}층 도전`, { color: ok ? '#2e8a4a' : '#a87a10', size: 32 });
   },
 
   // ---- 고양이: cards, team, merge -------------------------------------------------------

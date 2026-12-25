@@ -2,10 +2,11 @@
 // 사냥, on the screen: the field, the cats and monsters, the five skill buttons and the result.
 'use strict';
 const HUNT = {
-  f: null, pay: null, gi: 0, speed: 1, auto: true, again: false, seen: null,
-  start(gi) {
-    this.gi = gi; this.f = makeHunt(gi, rng); this.pay = null; this.payT = 0; this.seen = new Map(); this.shots = [];
-    fx.parts = []; fx.floats = []; fx.banner = null; state.mode = 'hunt'; events.push({ type: 'hunt', ground: gi });
+  f: null, pay: null, gi: 0, floor: 0, speed: 1, auto: true, again: false, seen: null,
+  /** Starts a ground, or a floor of the tower (then the ground gives the monsters). */
+  start(gi, floor = 0) {
+    this.gi = gi; this.floor = floor; this.f = makeHunt(gi, rng, floor); this.pay = null; this.payT = 0; this.seen = new Map(); this.shots = [];
+    fx.parts = []; fx.floats = []; fx.banner = null; state.mode = 'hunt'; events.push({ type: 'hunt', ground: gi, floor });
   },
   /** What the screen remembers of a unit: lunge, flash, how long it is down. */
   look(u) { if (!this.seen.has(u)) this.seen.set(u, { lunge: 0, flash: 0, gone: 0, glow: 0, inT: 0 }); return this.seen.get(u); },
@@ -13,7 +14,7 @@ const HUNT = {
   mid(u) { const p = this.at(u); return { x: p.x, y: p.y - (u.boss ? 105 : 60) }; },
   leave() { if (!this.pay) { this.f.over = 'lose'; this.finish(); } },
   finish() {
-    this.pay = payHunt(this.f); this.payT = 0; const p = this.pay;
+    this.pay = this.floor ? payTower(this.f) : payHunt(this.f); this.payT = 0; fx.floats = []; const p = this.pay;
     events.push({ type: 'huntEnd', win: p.win, gold: p.gold }); p.win ? sfx.win() : sfx.lose();
     if (p.win) { burst(W / 2, 260, '#ffd76a', 60, 420, 6); fx.flash = 0.2; fx.flashColor = '#fff3c0'; }
   },
@@ -23,6 +24,13 @@ const HUNT = {
       this.payT += dt;
       if (this.payT < 0.5) return;
       const p = this.pay, more = p.win && this.gi < 9;
+      if (this.floor) {
+        const go = p.win ? p.floor + 1 : p.floor;
+        if (btnClicked('hunt-back') || pressed('Backspace')) { sfx.click(); backToHub(); }
+        else if (btnClicked('hunt-next') || pressed('Enter')) { sfx.click(); this.start(zoneOf(go), go); }
+        else if (this.again && p.win && this.payT > (p.card ? 3 : 1.5)) this.start(zoneOf(go), go);
+        return;
+      }
       if (btnClicked('hunt-back') || pressed('Backspace')) { sfx.click(); backToHub(); }
       else if (more && btnClicked('hunt-next')) { sfx.click(); HUB.ground = this.gi + 1; this.start(this.gi + 1); }
       else if (btnClicked('hunt-again') || pressed('Enter')) { sfx.click(); this.start(this.gi); }
@@ -42,7 +50,7 @@ const HUNT = {
     if (f.over && (this.endT = (this.endT || 0) + dt) > 0.7) { this.endT = 0; this.finish(); }
   },
   show(e) {
-    if (e.k === 'wave') { fx.banner = null; this.waveT = state.t; this.f.mobs.forEach(m => this.look(m)); if (e.n === 4) { shake(0.4); sfx.hurt(); } return; }
+    if (e.k === 'wave') { fx.banner = null; this.waveT = state.t; this.f.mobs.forEach(m => this.look(m)); if (e.last) { shake(0.4); sfx.hurt(); } return; }
     const m = this.mid(e.u), v = this.look(e.u);
     if (e.k === 'hit') {
       const far = e.by.cat && e.by.cls !== 'knight' && e.by.cls !== 'assassin';
@@ -57,7 +65,7 @@ const HUNT = {
     else if (e.k === 'die') { burst(m.x, m.y, e.u.cat ? '#8d86a0' : '#c58cff', e.u.boss ? 40 : 14, 280, 5); if (!e.u.cat) sfx.coin(); else sfx.hurt(); }
   },
   draw() {
-    const f = this.f, G = GROUNDS[this.gi]; drawField(this.gi);
+    const f = this.f, G = GROUNDS[this.gi]; if (this.floor) drawHall(this.floor); else drawField(this.gi);
     const units = [...f.cats, ...f.mobs].sort((a, b) => this.at(a).y - this.at(b).y);
     for (const u of units) {
       const p = this.at(u), v = this.look(u), dead = u.hp <= 0; if (dead && v.gone > 0.5) continue;
@@ -76,10 +84,10 @@ const HUNT = {
     for (const u of f.cats) if (u.hp > 0) { const p = this.at(u); bar(p.x - 46, p.y + 12, 92, 10, u.hp / u.max, u.hp / u.max < 0.3 ? '#ff5a5a' : '#5fe07a', ''); }
     for (const s of this.shots) { const x = s.a.x + (s.b.x - s.a.x) * s.t, y = s.a.y + (s.b.y - s.a.y) * s.t - Math.sin(s.t * Math.PI) * 30; ctx.save(); ctx.shadowColor = s.color; ctx.shadowBlur = 12; ellipse(x, y, 13, 6); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
     // top: the ground, the waves, the time
-    panel(20, 12, 300, 52, { r: 24 }); text(`${this.gi + 1}. ${G.name}`, 170, 39, 25, '#ffe08a');
-    for (let i = 0; i < 5; i++) { const x = W / 2 - 100 + i * 50, on = i <= f.wave; if (i < 4) { ctx.fillStyle = i < f.wave ? '#ffcf3a' : 'rgba(20,10,40,0.6)'; ctx.fillRect(x + 12, 34, 26, 8); } ellipse(x, 38, 12, 12); if (i < 4 || !on) { ctx.fillStyle = on ? '#ffcf3a' : '#3a2c58'; ctx.fill(); } else { ctx.fillStyle = '#ff5a5a'; ctx.fill(); } ctx.lineWidth = 3; ctx.strokeStyle = OUT; ctx.stroke(); }
-    text(`${Math.max(0, Math.ceil(tune.htLimit - f.t))}초`, 470, 39, 25, '#fff', 'center', { stroke: OUT });
-    button('hunt-loop', 770, 14, 118, 48, '반복', { size: 21, selected: this.again, color: this.again ? '#2e8a4a' : '#4a3a6a' });
+    panel(20, 12, 300, 52, { r: 24 }); text(this.floor ? `탑 ${this.floor}층` : `${this.gi + 1}. ${G.name}`, 170, 39, 25, '#ffe08a');
+    const end = f.waves.length - 1; for (let i = 0; i <= end; i++) { const x = W / 2 - 100 + i * 50, on = i <= f.wave; if (i < end) { ctx.fillStyle = i < f.wave ? '#ffcf3a' : 'rgba(20,10,40,0.6)'; ctx.fillRect(x + 12, 34, 26, 8); } ellipse(x, 38, 12, 12); if (i < end || !on) { ctx.fillStyle = on ? '#ffcf3a' : '#3a2c58'; ctx.fill(); } else { ctx.fillStyle = '#ff5a5a'; ctx.fill(); } ctx.lineWidth = 3; ctx.strokeStyle = OUT; ctx.stroke(); }
+    text(`${Math.max(0, Math.ceil(f.limit - f.t))}초`, 470, 39, 25, '#fff', 'center', { stroke: OUT });
+    button('hunt-loop', 770, 14, 118, 48, this.floor ? '연속' : '반복', { size: 21, selected: this.again, color: this.again ? '#2e8a4a' : '#4a3a6a' });
     button('hunt-auto', 898, 14, 118, 48, '자동', { size: 21, selected: this.auto, color: this.auto ? '#2e8a4a' : '#4a3a6a' });
     button('hunt-speed', 1026, 14, 100, 48, '×' + this.speed, { size: 24, color: '#7a3cff' });
     // bottom: the five skills
@@ -91,10 +99,21 @@ const HUNT = {
       text(CAT[u.id].name, x + 120, y + 28, 18, '#fff'); text(h.role, x + 120, y + 56, h.role.length > 4 ? 14 : 16, h.color);
       bar(x + 10, y + 88, 145, 14, u.sk, ready ? '#ffcf3a' : '#8a5cff', '');
     });
-    if (state.t - this.waveT < 1.1) { const last = f.wave === 4; text(last ? '우두머리!' : `${f.wave + 1} / 5`, W / 2, 170, last ? 60 : 46, last ? '#ff7a6a' : '#fff', 'center', { stroke: OUT, lw: 9 }); }
+    if (state.t - this.waveT < 1.1) { const last = f.wave === end; text(last ? (this.floor ? (bigFloor(this.floor) ? GUARDS[this.gi][1] : '수호자!') : '우두머리!') : `${f.wave + 1} / ${end + 1}`, W / 2, 170, last ? 60 : 46, last ? '#ff7a6a' : '#fff', 'center', { stroke: OUT, lw: 9 }); }
     if (this.pay) this.drawPay();
   },
+  drawTowerPay() {
+    const p = this.pay, y = 130; ctx.fillStyle = 'rgba(8,4,24,0.72)'; ctx.fillRect(-20, -20, W + 40, H + 40); panel(W / 2 - 320, y, 640, 450, { glow: p.win ? '#ffd76a' : '#ff6a6a' });
+    text(p.win ? `${p.floor}층 돌파` : p.late ? '시간 초과' : `${p.floor}층 실패`, W / 2, y + 58, 50, p.win ? '#ffd76a' : '#ff8080', 'center', { stroke: '#2a0c46', lw: 7 });
+    const go = p.win ? p.floor + 1 : p.floor;
+    if (p.card) { drawHeroCard(p.card.id, W / 2 - 190, y + 100, 140, p.card.g, { glow: GRADES[p.card.g].color }); text(GRADES[p.card.g].name + ' 카드', W / 2 + 90, y + 160, 28, GRADES[p.card.g].color); coinIcon(W / 2 + 40, y + 222, 19); text('+' + p.gold.toLocaleString(), W / 2 + 68, y + 223, 32, '#ffd76a', 'left'); }
+    else if (p.win) { coinIcon(W / 2 - 50, y + 180, 26); text('+' + p.gold.toLocaleString(), W / 2 - 14, y + 181, 42, '#ffd76a', 'left'); }
+    else { text('권장 전투력', W / 2 - 150, y + 160, 22, '#cdbbf0', 'left'); text(floorPower(p.floor).toLocaleString(), W / 2 + 150, y + 160, 26, '#fff', 'right'); text('우리 팀', W / 2 - 150, y + 204, 22, '#cdbbf0', 'left'); text(teamPower().toLocaleString(), W / 2 + 150, y + 204, 28, teamPower() >= floorPower(p.floor) ? '#8dffa8' : '#ff9a8a', 'right'); }
+    button('hunt-back', W / 2 - 230, y + 366, 220, 60, '돌아가기', { color: '#4a3a6a', size: 23 }); const left = Math.max(0, Math.ceil((p.card ? 3 : 1.5) - this.payT));
+    button('hunt-next', W / 2 + 10, y + 366, 220, 60, p.win ? `${go}층` + (this.again ? ` (${left})` : '') : '다시', { color: p.win ? '#2e8a4a' : '#7a3cff', size: 23 });
+  },
   drawPay() {
+    if (this.floor) { this.drawTowerPay(); return; }
     const p = this.pay, y = 120; ctx.fillStyle = 'rgba(8,4,24,0.72)'; ctx.fillRect(-20, -20, W + 40, H + 40);
     panel(W / 2 - 400, y, 800, 470, { glow: p.win ? '#ffd76a' : '#ff6a6a' });
     text(p.win ? '사냥 성공' : p.late ? '시간 초과' : '사냥 실패', W / 2, y + 54, 48, p.win ? '#ffd76a' : '#ff8080', 'center', { stroke: '#2a0c46', lw: 7 });

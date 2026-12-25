@@ -22,10 +22,10 @@ const groundPower = i => Math.round(500 * groundMult(i) / 10) * 10;
 const CAT_SLOTS = { knight: [500, 440], assassin: [410, 535], mage: [300, 425], archer: [235, 535], priest: [125, 450] };
 const MOB_SLOTS = [[760, 450], [860, 545], [960, 440], [1060, 540], [1125, 455]];
 
-/** One fight. step(dt) moves it on; log collects what happened for the screen; over: null, 'win' or 'lose'. */
-function makeHunt(gi, rand) {
-  const f = { gi, t: 0, wave: -1, gap: 0.6, cats: [], mobs: [], log: [], over: null, earned: 0, auto: true };
-  const total = WAVES.reduce((a, b) => a + b, 0) + tune.htBossShare;
+/** One fight, on a ground or (floor > 0) in the tower. step(dt) moves it on; log collects what happened for the screen; over: null, 'win' or 'lose'. */
+function makeHunt(gi, rand, floor = 0) {
+  const waves = floor ? TOWER_WAVES : WAVES, end = waves.length - 1, f = { gi, floor, waves, limit: floor ? tune.twLimit : tune.htLimit, t: 0, wave: -1, gap: 0.6, cats: [], mobs: [], log: [], over: null, earned: 0, auto: true };
+  const total = waves.reduce((a, b) => a + b, 0) + tune.htBossShare;
   f.cats = HEROES.map((h, i) => {
     const id = save.team[h.id], c = CAT[id], p = huntPower(id), s = 1 + tune.typeBonus;
     const max = tune['hp_' + h.id] * p * (c.type === 'hp' ? s : 1);
@@ -33,11 +33,11 @@ function makeHunt(gi, rand) {
   });
   const alive = l => l.filter(u => u.hp > 0);
   function next() {
-    f.wave++; const m = groundMult(gi), w = 1 + tune.htWaveGrowth * f.wave, G = GROUNDS[gi];
+    f.wave++; const m = floor ? floorPower(floor) / 500 * tune.twHard : groundMult(gi), w = 1 + tune.htWaveGrowth * f.wave, G = GROUNDS[gi];
     const mob = (kind, boss, i) => ({ kind, boss, slot: i, max: tune.htHp * m * w * (boss ? tune.htBossHp : 1), atk: tune.htAtk * m * w * (boss ? tune.htBossAtk : 1), every: boss ? 1.5 : 1.3 + rand() * 0.4, cd: 1 + rand() * 0.8, hits: 0 });
-    f.mobs = Array.from({ length: WAVES[f.wave] }, (_, i) => mob(G.mobs[Math.floor(rand() * G.mobs.length)], false, f.wave === 4 ? i * 2 + 1 : i));
-    if (f.wave === 4) f.mobs.push(mob(G.boss, true, 2));
-    f.mobs.forEach(u => { u.hp = u.max; }); f.log.push({ k: 'wave', n: f.wave });
+    f.mobs = Array.from({ length: waves[f.wave] }, (_, i) => mob(G.mobs[Math.floor(rand() * G.mobs.length)], false, f.wave === end ? i * 2 + 1 : i));
+    if (f.wave === end) f.mobs.push(mob(floor ? guardOf(floor) : G.boss, true, 2));
+    f.mobs.forEach(u => { u.hp = u.max; }); f.log.push({ k: 'wave', n: f.wave, last: f.wave === end });
   }
   function hurt(u, n, by, big) {
     n *= 0.9 + rand() * 0.2;
@@ -56,8 +56,8 @@ function makeHunt(gi, rand) {
   f.step = dt => {
     if (f.over) return;
     f.t += dt;
-    if (!alive(f.mobs).length) { if (f.wave === 4) { f.over = 'win'; return; } f.gap -= dt; if (f.gap <= 0) { f.gap = tune.htGap; next(); } return; }
-    if (f.t > tune.htLimit) { f.over = 'lose'; f.late = true; return; }
+    if (!alive(f.mobs).length) { if (f.wave === end) { f.over = 'win'; return; } f.gap -= dt; if (f.gap <= 0) { f.gap = tune.htGap; next(); } return; }
+    if (f.t > f.limit) { f.over = 'lose'; f.late = true; return; }
     for (const u of f.cats) {
       if (u.hp <= 0) continue;
       u.taunt = Math.max(0, u.taunt - dt); u.sk = Math.min(1, u.sk + dt / tune.sk_time); u.cd -= dt;

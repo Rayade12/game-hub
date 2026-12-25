@@ -216,7 +216,9 @@ function glowEye(x, y, r, c) { ctx.save(); ctx.shadowColor = c; ctx.shadowBlur =
 
 // The user's monster pictures (assets/monsters), all facing left; size: height for s = 1, up: how far it floats.
 const MONSTER_ART = { slime: { size: 0.92 }, bat: { size: 0.86, up: 0.16 }, goblin: { size: 1.05 }, skeleton: { size: 1.08 }, wolf: { size: 1 }, golem: { size: 1.08 },
-  darkknight: { size: 1.14 }, lich: { size: 1.2 }, kraken: { size: 1.1 }, dragon: { size: 1.2 } };
+  darkknight: { size: 1.14 }, lich: { size: 1.2 }, kraken: { size: 1.1 }, dragon: { size: 1.2 },
+  treant: { size: 1.25 }, spider: { size: 0.95 }, orc: { size: 1.25 }, mummy: { size: 1.18 }, yeti: { size: 1.15 }, // the tower's guardians
+  clockwork: { size: 1.12 }, vampire: { size: 1.18 }, witch: { size: 1.2, up: 0.1 }, serpent: { size: 1.2 }, lion: { size: 1.2 } };
 for (const k in MONSTER_ART) { const im = new Image(); im.src = `assets/monsters/${k}.webp`; ART['mon-' + k] = im; }
 /** A monster standing at (x, y), about s px tall, facing left (opts.right: mirrored). Until its picture is loaded, the drawn shape. */
 function drawMonster(kind, x, y, s, t = 0, opts = {}) {
