@@ -1,0 +1,131 @@
+// PROTOTYPE - NOT FOR PRODUCTION
+// 사냥, on the screen: the field, the cats and monsters, the five skill buttons and the result.
+'use strict';
+const HUNT = {
+  f: null, pay: null, gi: 0, speed: 1, auto: true, again: false, seen: null,
+  start(gi) {
+    this.gi = gi; this.f = makeHunt(gi, rng); this.pay = null; this.payT = 0; this.seen = new Map(); this.shots = [];
+    fx.parts = []; fx.floats = []; fx.banner = null; state.mode = 'hunt'; events.push({ type: 'hunt', ground: gi });
+  },
+  /** What the screen remembers of a unit: lunge, flash, how long it is down. */
+  look(u) { if (!this.seen.has(u)) this.seen.set(u, { lunge: 0, flash: 0, gone: 0, glow: 0, inT: 0 }); return this.seen.get(u); },
+  at(u) { const [x, y] = u.cat ? CAT_SLOTS[u.cls] : MOB_SLOTS[u.slot]; return { x, y }; },
+  mid(u) { const p = this.at(u); return { x: p.x, y: p.y - (u.boss ? 105 : 60) }; },
+  leave() { if (!this.pay) { this.f.over = 'lose'; this.finish(); } },
+  finish() {
+    this.pay = payHunt(this.f); this.payT = 0; const p = this.pay;
+    events.push({ type: 'huntEnd', win: p.win, gold: p.gold }); p.win ? sfx.win() : sfx.lose();
+    if (p.win) { burst(W / 2, 260, '#ffd76a', 60, 420, 6); fx.flash = 0.2; fx.flashColor = '#fff3c0'; }
+  },
+  update(dt) {
+    const f = this.f;
+    if (this.pay) {
+      this.payT += dt;
+      if (this.payT < 0.5) return;
+      const p = this.pay, more = p.win && this.gi < 9;
+      if (btnClicked('hunt-back') || pressed('Backspace')) { sfx.click(); backToHub(); }
+      else if (more && btnClicked('hunt-next')) { sfx.click(); HUB.ground = this.gi + 1; this.start(this.gi + 1); }
+      else if (btnClicked('hunt-again') || pressed('Enter')) { sfx.click(); this.start(this.gi); }
+      else if (this.again && p.win && this.payT > 2.5) this.start(this.gi);
+      return;
+    }
+    if (btnClicked('hunt-speed')) { this.speed = this.speed % 3 + 1; sfx.click(); }
+    if (btnClicked('hunt-auto')) { this.auto = !this.auto; sfx.click(); }
+    if (btnClicked('hunt-loop')) { this.again = !this.again; sfx.click(); }
+    f.cats.forEach((u, i) => { if ((btnClicked('sk-' + i) || pressed('Digit' + (i + 1))) && u.hp > 0 && u.sk >= 1) u.want = true; });
+    f.auto = this.auto;
+    for (let i = 0; i < this.speed; i++) f.step(dt);
+    for (const [, v] of this.seen) { v.lunge = Math.max(0, v.lunge - dt * 4); v.flash = Math.max(0, v.flash - dt * 5); v.glow = Math.max(0, v.glow - dt * 1.5); v.inT += dt; }
+    for (const u of [...f.cats, ...f.mobs]) if (u.hp <= 0) this.look(u).gone += dt;
+    this.shots = this.shots.filter(s => (s.t += dt * 5) < 1);
+    for (const e of f.log.splice(0)) this.show(e);
+    if (f.over && (this.endT = (this.endT || 0) + dt) > 0.7) { this.endT = 0; this.finish(); }
+  },
+  show(e) {
+    if (e.k === 'wave') { fx.banner = null; this.waveT = state.t; this.f.mobs.forEach(m => this.look(m)); if (e.n === 4) { shake(0.4); sfx.hurt(); } return; }
+    const m = this.mid(e.u), v = this.look(e.u);
+    if (e.k === 'hit') {
+      const far = e.by.cat && e.by.cls !== 'knight' && e.by.cls !== 'assassin';
+      this.look(e.by).lunge = 1; v.flash = 1;
+      if (far) this.shots.push({ a: this.mid(e.by), b: m, t: 0, color: HERO[e.by.cls].color });
+      floatText(shortNum(e.n), m.x + (vr() - 0.5) * 50, m.y - 10, e.u.cat ? '#ff8a8a' : e.big ? '#ffd76a' : '#fff', e.big ? 32 : 22);
+      if (e.big) { burst(m.x, m.y, '#ffd76a', 7, 220, 4); shake(0.12); }
+      if (vr() < 0.35) sfx.hit(e.by.cat ? 6 : 0);
+    } else if (e.k === 'heal') { floatText('+' + shortNum(e.n), m.x, m.y - 20, '#8dffa8', 24); burst(m.x, m.y, '#8dffa8', 6, 140, 4); }
+    else if (e.k === 'skill') { v.glow = 1; burst(m.x, m.y, HERO[e.u.cls].color, 18, 260, 5); e.u.cls === 'priest' ? sfx.heal() : sfx.combo(3); }
+    else if (e.k === 'smash') { v.lunge = 1; shake(0.5); }
+    else if (e.k === 'die') { burst(m.x, m.y, e.u.cat ? '#8d86a0' : '#c58cff', e.u.boss ? 40 : 14, 280, 5); if (!e.u.cat) sfx.coin(); else sfx.hurt(); }
+  },
+  draw() {
+    const f = this.f, G = GROUNDS[this.gi]; drawField(this.gi);
+    const units = [...f.cats, ...f.mobs].sort((a, b) => this.at(a).y - this.at(b).y);
+    for (const u of units) {
+      const p = this.at(u), v = this.look(u), dead = u.hp <= 0; if (dead && v.gone > 0.5) continue;
+      const a = dead ? 1 - v.gone * 2 : 1, step = Math.sin(v.lunge * Math.PI) * 26;
+      if (u.cat) {
+        const walk = f.mobs.some(m => m.hp > 0) ? 0 : Math.abs(Math.sin(state.t * 9 + p.x)) * 10;
+        if (v.glow > 0) { ctx.save(); ctx.globalAlpha = v.glow * 0.6; ellipse(p.x, p.y - 60, 80, 90); ctx.fillStyle = HERO[u.cls].color; ctx.fill(); ctx.restore(); }
+        drawCat(u.id, starsOf(u.id), p.x + step, p.y - walk + Math.sin(state.t * 3 + p.x) * 2, 150, { alpha: a, flash: v.flash * 0.6, rot: dead ? -v.gone : 0 });
+        if (!dead && u.shield > 0) { ellipse(p.x, p.y - 68, 74, 82); ctx.fillStyle = 'rgba(159,214,255,0.14)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(159,214,255,0.7)'; ctx.stroke(); }
+      } else {
+        const come = Math.max(0, 1 - v.inT * 2) * 260, s = u.boss ? 210 : 112;
+        ctx.save(); ctx.globalAlpha = a; drawMonster(u.kind, p.x - step + come, p.y, s, state.t, { flash: v.flash * 0.5 }); ctx.restore();
+        if (!dead) bar(p.x + come - (u.boss ? 75 : 40), p.y + 12, u.boss ? 150 : 80, u.boss ? 13 : 9, u.hp / u.max, '#ff5a5a', '');
+      }
+    }
+    for (const u of f.cats) if (u.hp > 0) { const p = this.at(u); bar(p.x - 46, p.y + 12, 92, 10, u.hp / u.max, u.hp / u.max < 0.3 ? '#ff5a5a' : '#5fe07a', ''); }
+    for (const s of this.shots) { const x = s.a.x + (s.b.x - s.a.x) * s.t, y = s.a.y + (s.b.y - s.a.y) * s.t - Math.sin(s.t * Math.PI) * 30; ctx.save(); ctx.shadowColor = s.color; ctx.shadowBlur = 12; ellipse(x, y, 13, 6); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+    // top: the ground, the waves, the time
+    panel(20, 12, 300, 52, { r: 24 }); text(`${this.gi + 1}. ${G.name}`, 170, 39, 25, '#ffe08a');
+    for (let i = 0; i < 5; i++) { const x = W / 2 - 100 + i * 50, on = i <= f.wave; if (i < 4) { ctx.fillStyle = i < f.wave ? '#ffcf3a' : 'rgba(20,10,40,0.6)'; ctx.fillRect(x + 12, 34, 26, 8); } ellipse(x, 38, 12, 12); if (i < 4 || !on) { ctx.fillStyle = on ? '#ffcf3a' : '#3a2c58'; ctx.fill(); } else { ctx.fillStyle = '#ff5a5a'; ctx.fill(); } ctx.lineWidth = 3; ctx.strokeStyle = OUT; ctx.stroke(); }
+    text(`${Math.max(0, Math.ceil(tune.htLimit - f.t))}초`, 470, 39, 25, '#fff', 'center', { stroke: OUT });
+    button('hunt-loop', 770, 14, 118, 48, '반복', { size: 21, selected: this.again, color: this.again ? '#2e8a4a' : '#4a3a6a' });
+    button('hunt-auto', 898, 14, 118, 48, '자동', { size: 21, selected: this.auto, color: this.auto ? '#2e8a4a' : '#4a3a6a' });
+    button('hunt-speed', 1026, 14, 100, 48, '×' + this.speed, { size: 24, color: '#7a3cff' });
+    // bottom: the five skills
+    f.cats.forEach((u, i) => {
+      const x = 190 + i * 185, y = 594, ready = u.sk >= 1 && u.hp > 0, h = HERO[u.cls];
+      if (ready) buttons.push({ id: 'sk-' + i, x, y, w: 165, h: 112 });
+      panel(x, y, 165, 112, { glow: ready ? h.color : null, border: ready ? h.color : '#5a4a78' });
+      drawPortrait(u.id, x + 10, y + 12, 66, 66, starsOf(u.id), { dim: u.hp <= 0 ? 0.7 : 0 });
+      text(CAT[u.id].name, x + 120, y + 28, 18, '#fff'); text(h.role, x + 120, y + 56, h.role.length > 4 ? 14 : 16, h.color);
+      bar(x + 10, y + 88, 145, 14, u.sk, ready ? '#ffcf3a' : '#8a5cff', '');
+    });
+    if (state.t - this.waveT < 1.1) { const last = f.wave === 4; text(last ? '우두머리!' : `${f.wave + 1} / 5`, W / 2, 170, last ? 60 : 46, last ? '#ff7a6a' : '#fff', 'center', { stroke: OUT, lw: 9 }); }
+    if (this.pay) this.drawPay();
+  },
+  drawPay() {
+    const p = this.pay, y = 120; ctx.fillStyle = 'rgba(8,4,24,0.72)'; ctx.fillRect(-20, -20, W + 40, H + 40);
+    panel(W / 2 - 400, y, 800, 470, { glow: p.win ? '#ffd76a' : '#ff6a6a' });
+    text(p.win ? '사냥 성공' : p.late ? '시간 초과' : '사냥 실패', W / 2, y + 54, 48, p.win ? '#ffd76a' : '#ff8080', 'center', { stroke: '#2a0c46', lw: 7 });
+    coinIcon(W / 2 - 170, y + 118, 19); text('+' + p.gold.toLocaleString(), W / 2 - 142, y + 119, 32, '#ffd76a', 'left');
+    text('EXP', W / 2 + 60, y + 119, 22, '#9fd6ff', 'left'); text('+' + p.xp.toLocaleString(), W / 2 + 116, y + 119, 32, '#9fd6ff', 'left');
+    p.ups.forEach((u, i) => {
+      const x = W / 2 - 350 + i * 145, c = save.cats[u.id]; drawPortrait(u.id, x, y + 160, 120, 120, starsOf(u.id));
+      text('Lv ' + levelOf(u.id), x + 60, y + 302, 22, u.up ? '#9fffb0' : '#fff'); if (u.up) text('▲' + u.up, x + 60, y + 178, 22, '#9fffb0', 'center', { stroke: OUT });
+      bar(x, y + 320, 120, 16, u.full ? 1 : c.xp / xpNeed(c.lv), u.full ? '#ffcf3a' : '#5ab0ff', u.full ? '최고' : '');
+    });
+    if (p.opened) text('새 사냥터 열림 · ' + GROUNDS[this.gi + 1].name, W / 2, y + 366, 23, '#9fffb0');
+    const more = p.win && this.gi < 9, n = more ? 3 : 2, w = 220, x0 = W / 2 - (n * w + (n - 1) * 20) / 2;
+    button('hunt-back', x0, y + 394, w, 58, '돌아가기', { color: '#4a3a6a', size: 22 });
+    button('hunt-again', x0 + w + 20, y + 394, w, 58, this.again && p.win ? `다시 ${Math.max(0, Math.ceil(2.5 - this.payT))}` : '다시', { color: '#7a3cff', size: 22 });
+    if (more) button('hunt-next', x0 + 2 * (w + 20), y + 394, w, 58, '다음 사냥터', { color: '#2e8a4a', size: 22 });
+  },
+};
+const shortNum = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n));
+/** A hunting ground's scenery: sky, two rows of far shapes, and the land the units stand on. */
+function drawField(gi, x = 0, y = 0, w = W, h = H) {
+  const G = GROUNDS[gi]; ctx.save(); ctx.beginPath(); ctx.rect(x - (w === W ? 20 : 0), y - (w === W ? 20 : 0), w + (w === W ? 40 : 0), h + (w === W ? 40 : 0)); ctx.clip();
+  ctx.translate(x, y); ctx.scale(w / W, w / W); const hh = h * W / w, hz = hh * 0.48;
+  const s = ctx.createLinearGradient(0, 0, 0, hz); s.addColorStop(0, G.sky[0]); s.addColorStop(1, G.sky[1]); ctx.fillStyle = s; ctx.fillRect(-20, -20, W + 40, hh + 40);
+  ellipse(980, hz * 0.4, 52, 52); ctx.fillStyle = 'rgba(255,250,215,0.75)'; ctx.fill();
+  const sharp = [1, 3, 5, 6, 7, 8, 9].includes(gi);
+  for (const [k, dy, al] of [[0, -60, 0.45], [1, 0, 1]]) {
+    ctx.globalAlpha = al; ctx.fillStyle = G.far; ctx.beginPath(); ctx.moveTo(-20, hz + 30);
+    for (let i = 0; i <= 14; i++) { const px = i * 100 - 60 + k * 45, top = hz + dy - 30 - ((i * 53 + k * 31 + gi * 17) % 70); if (sharp) { ctx.lineTo(px, hz + dy + 10); ctx.lineTo(px + 50, top); } else ctx.quadraticCurveTo(px, top - 20, px + 50, hz + dy); }
+    ctx.lineTo(W + 20, hz + 30); ctx.closePath(); ctx.fill();
+  }
+  ctx.globalAlpha = 1; const l = ctx.createLinearGradient(0, hz, 0, hh); l.addColorStop(0, G.land); l.addColorStop(1, '#140a24'); ctx.fillStyle = l; ctx.fillRect(-20, hz + 10, W + 40, hh);
+  ctx.fillStyle = 'rgba(255,255,255,0.09)'; for (let i = 0; i < 46; i++) { const px = (i * 197 + gi * 61) % 1300, py = hz + 30 + (i * 83) % Math.max(40, hh * 0.35); ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 5, py - 13); ctx.lineTo(px + 10, py); ctx.lineTo(px + 17, py - 9); ctx.lineTo(px + 21, py); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+}

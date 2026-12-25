@@ -74,9 +74,10 @@ window.GAMES = [
   },
   {
     title: "영웅 아카데미",
-    url: "",
+    url: "./hero-academy/",
     icon: "🎓",
-    tags: ["덱빌딩", "로그라이크"],
+    tags: ["고양이 카드", "사냥"],
     color: "#6fcf7f",
+    login: true, // 허브 아이디로 저장 (Firebase heroacademy)
   },
 ];

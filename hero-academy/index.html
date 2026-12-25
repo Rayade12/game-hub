@@ -1,0 +1,419 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: 다섯 게임 중 어느 것이 가장 재미있고, 별 성장 연계가 한 판 더를 만드는가? -->
+<!-- Date: 2026-11-22 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>영웅 아카데미</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #07051a; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script src="config.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+</script>
+<script src="account.js"></script>
+<script src="js/cats.js"></script>
+<script src="js/art.js"></script>
+<script src="js/hunt.js"></script>
+<script src="js/huntview.js"></script>
+<script src="js/hub.js"></script>
+
+<script src="js/match3.js"></script>
+<script src="js/deck.js"></script>
+<script src="js/auto.js"></script>
+<script src="js/duel.js"></script>
+<script src="js/fest.js"></script>
+<script>
+'use strict';
+// The one-shot's starter, grown into the hub of five games. The fixed step, the clock hook,
+// window.game and the play and figures scenes are kept for the checks.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const STEP = 1 / 60;
+const W = 1280, H = 720;
+const PIXEL = false;
+const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif';
+const TITLE = '영웅 아카데미';
+const CONTROLS = ['사냥 → 골드 · 경험치', '뽑기 → 고양이 카드 10종 · 6등급', '합성 → 같은 카드 3장 확률 · 5장 100%', '게임 5종 → 골드'];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 };
+const CHEAP = params.get('render') === 'cheap';
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const rint = (a, b) => a + Math.floor(rng() * (b - a + 1)); // gameplay integer in [a, b]
+let vseed = 777; // looks only (sparkles, shake): kept apart so it never changes gameplay
+function vr() { vseed = (Math.imul(vseed, 1664525) + 1013904223) >>> 0; return vseed / 4294967296; }
+const events = [];
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let viewScale = 1;
+function fit() {
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
+  const r = PIXEL ? 1 : s * (devicePixelRatio || 1);
+  viewScale = r;
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = true;
+}
+addEventListener('resize', fit); fit();
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+/** Draws text; size in logical px. opts: bold, stroke (outline colour), baseline. */
+function text(s, x, y, size, c, align = 'center', opts = {}) {
+  ctx.font = `${opts.bold === false ? '' : 'bold '}${size}px ${FONT}`; ctx.textAlign = align;
+  ctx.textBaseline = opts.baseline || 'middle';
+  if (opts.stroke) { ctx.lineWidth = opts.lw || Math.max(2, size / 7); ctx.strokeStyle = opts.stroke; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = c; ctx.fillText(s, x, y);
+}
+/** Wraps text into lines no wider than maxW; returns the lines. */
+function wrapLines(s, maxW, size) {
+  ctx.font = `bold ${size}px ${FONT}`;
+  const out = []; let line = '';
+  for (const ch of String(s)) {
+    if (ch === '\n') { out.push(line); line = ''; continue; }
+    if (ctx.measureText(line + ch).width > maxW && line) { out.push(line); line = ch.trim() ? ch : ''; }
+    else line += ch;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function textBox(s, x, y, maxW, size, c, lineH = size * 1.25, align = 'center') {
+  wrapLines(s, maxW, size).forEach((l, i) => text(l, x, y + i * lineH, size, c, align));
+}
+
+// ---- Input: keys by position, plus the mouse in logical coordinates ----------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code);
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('blur', () => down.clear());
+const mouse = { x: -99, y: -99, down: false };
+let clicks = [], ups = [];
+function toLogical(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+}
+canvas.addEventListener('pointerdown', e => { startAudio(); const p = toLogical(e); if (canFull && inRect(p, FULL.x, FULL.y, FULL.w, FULL.h)) return; mouse.x = p.x; mouse.y = p.y; mouse.down = true; clicks.push(p); });
+addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; });
+addEventListener('pointerup', e => { const p = toLogical(e); mouse.down = false; ups.push(p); });
+const inRect = (p, x, y, w, h) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+const hover = (x, y, w, h) => inRect(mouse, x, y, w, h);
+/** The first click this step inside the rectangle, consumed; null when none. */
+function clickIn(x, y, w, h) {
+  const i = clicks.findIndex(p => inRect(p, x, y, w, h));
+  if (i < 0) return null;
+  return clicks.splice(i, 1)[0];
+}
+
+// ---- Audio --------------------------------------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)();
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.3, slide = 0) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  click: () => tone(660, 0.06, 'triangle', 0.15),
+  hit: (n = 0) => tone(220 * Math.pow(2, Math.min(n, 18) / 12), 0.12, 'square', 0.18),
+  combo: n => { const f = 330 * Math.pow(2, Math.min(n, 14) / 12); tone(f, 0.25, 'sawtooth', 0.2); tone(f * 1.5, 0.3, 'triangle', 0.15); },
+  heal: () => tone(880, 0.25, 'sine', 0.2, 1.5),
+  hurt: () => tone(140, 0.25, 'sawtooth', 0.25, 0.5),
+  win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.22), i * 110)),
+  lose: () => [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, 0.35, 'sawtooth', 0.18), i * 160)),
+  coin: () => { tone(1320, 0.08, 'square', 0.12); setTimeout(() => tone(1760, 0.12, 'square', 0.12), 60); },
+  up: () => [523, 784, 1046, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.2), i * 80)),
+};
+
+// ---- The five games' difficulty; the cats and the save are in js/cats.js ----------------
+loadSave();
+const DIFFS = ['easy', 'normal', 'hard'];
+const DIFF_LABEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const DIFF_COLOR = { easy: '#6fe08a', normal: '#ffd25a', hard: '#ff6a6a' };
+const enemyMult = diff => tune['enemyMult_' + diff];
+
+// ---- Shared effects: particles, floating numbers, shake, the combo banner ----------------
+const fx = { parts: [], floats: [], shake: 0, banner: null, flash: 0, flashColor: '#fff' };
+function burst(x, y, color, n = 14, speed = 220, size = 4) {
+  for (let i = 0; i < n; i++) {
+    const a = vr() * Math.PI * 2, v = speed * (0.4 + vr() * 0.8);
+    fx.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0.5 + vr() * 0.5, t: 0, color, size: size * (0.6 + vr() * 0.8), spin: vr() * 6 });
+  }
+}
+function floatText(s, x, y, color = '#fff', size = 26) { fx.floats.push({ s, x, y, color, size, t: 0 }); }
+/** The signature: a combo of n shakes the screen, bursts gold and calls "COMBO ×n" with a rising pitch. */
+function comboBanner(n, label = 'COMBO', small = false) {
+  if (n < 2) return;
+  fx.banner = { n, label, t: 0, small };
+  fx.shake = Math.max(fx.shake, Math.min(1, (small ? 0.15 : 0.35) + n * (small ? 0.04 : 0.12)));
+  sfx.combo(n);
+  if (small) { burst(W / 2 - 110, 150, '#ffd76a', 8 + n, 260, 4); return; }
+  burst(W / 2, H / 2 - 40, '#ffd76a', 16 + n * 4, 360, 5);
+  burst(W / 2, H / 2 - 40, '#c58cff', 10 + n * 3, 300, 4);
+  if (n >= 5) { fx.flash = 0.35; fx.flashColor = '#ffe9a8'; }
+}
+function shake(a) { fx.shake = Math.max(fx.shake, a); }
+function fxUpdate(dt) {
+  for (const p of fx.parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 380 * dt; p.vx *= 0.985; }
+  fx.parts = fx.parts.filter(p => p.t < p.life);
+  for (const f of fx.floats) f.t += dt;
+  fx.floats = fx.floats.filter(f => f.t < 1.1);
+  fx.shake = Math.max(0, fx.shake - dt * 1.6);
+  fx.flash = Math.max(0, fx.flash - dt);
+  if (fx.banner) { fx.banner.t += dt; if (fx.banner.t > tune.bannerTime) fx.banner = null; }
+}
+function fxDraw() {
+  for (const p of fx.parts) {
+    const k = 1 - p.t / p.life;
+    ctx.save(); ctx.globalAlpha = k; ctx.translate(p.x, p.y); ctx.rotate(p.spin * p.t);
+    ctx.fillStyle = p.color; const s = p.size;
+    ctx.beginPath(); ctx.moveTo(0, -s * 1.6); ctx.lineTo(s * 0.6, 0); ctx.lineTo(0, s * 1.6); ctx.lineTo(-s * 0.6, 0); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  for (const f of fx.floats) {
+    const k = f.t / 1.1;
+    ctx.globalAlpha = 1 - k * k;
+    text(f.s, f.x, f.y - k * 60, f.size * (f.t < 0.12 ? 1 + (0.12 - f.t) * 4 : 1), f.color, 'center', { stroke: '#1a0b2e' });
+    ctx.globalAlpha = 1;
+  }
+  if (fx.banner) {
+    const b = fx.banner, t = b.t, pop = t < 0.15 ? 0.6 + t / 0.15 * 0.6 : 1.2 - Math.min(0.2, (t - 0.15) * 0.6);
+    const a = t > tune.bannerTime - 0.3 ? (tune.bannerTime - t) / 0.3 : 1;
+    ctx.save(); ctx.globalAlpha = Math.max(0, a);
+    if (b.small) { ctx.translate(W / 2 - 110, 150); ctx.scale(pop * 0.55, pop * 0.55); } else { ctx.translate(W / 2, H / 2 - 40); ctx.scale(pop, pop); }
+    // rays behind the banner
+    ctx.save(); ctx.rotate(t * 1.5); if (b.small) ctx.globalAlpha *= 0.4;
+    for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.fillStyle = i % 2 ? 'rgba(255,215,106,0.18)' : 'rgba(197,140,255,0.16)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-30, -260); ctx.lineTo(30, -260); ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+    const g = ctx.createLinearGradient(0, -40, 0, 40); g.addColorStop(0, '#fff6c8'); g.addColorStop(0.5, '#ffc93a'); g.addColorStop(1, '#ff7b2e');
+    text(`${b.label} ×${b.n}`, 0, 0, 64 + Math.min(b.n, 12) * 3, g, 'center', { stroke: '#3a0f5c', lw: 9 });
+    if (b.n >= 4) text(b.n >= 8 ? 'LEGENDARY!' : b.n >= 6 ? 'AMAZING!' : 'GREAT!', 0, 58, 30, '#fff', 'center', { stroke: '#6a2bb0', lw: 6 });
+    ctx.restore();
+  }
+  if (fx.flash > 0) { ctx.globalAlpha = fx.flash; clear(fx.flashColor); ctx.globalAlpha = 1; }
+}
+
+// ---- A run: the game being played, its difficulty, and what it has earned -----------------
+let run = null;
+function startGame(id, diff) {
+  run = { game: id, diff, raw: 0 };
+  fx.parts = []; fx.floats = []; fx.banner = null;
+  state.mode = id; state.result = null;
+  GAMES[id].start(diff);
+  events.push({ type: 'start', game: id, diff });
+}
+/** Adds raw points to the run (gold at the end: x difficulty x goldRate). */
+function award(n, x, y) {
+  run.raw += n;
+  if (x !== undefined) { floatText(`+${Math.round(n * tune['rewardMult_' + run.diff] * tune.goldRate)}`, x, y, '#ffd76a', 24); sfx.coin(); }
+}
+function endRun(win, note) {
+  if (!run || state.result) return;
+  applyIncoming();
+  const mult = tune['rewardMult_' + run.diff] * tune.goldRate;
+  let gain = Math.round(run.raw * mult), bonus = 0;
+  if (win) {
+    if (!save.clears[run.game][run.diff]) bonus = Math.round(tune.firstClearBonus * mult);
+    save.clears[run.game][run.diff]++;
+    sfx.win();
+  } else { gain = Math.floor(gain * tune.lossKeep); sfx.lose(); }
+  save.gold += gain + bonus; writeSave();
+  state.result = { win, gain, bonus, note: note || '', t: 0 };
+  events.push({ type: 'end', game: run.game, win, gain: gain + bonus });
+  if (win) { burst(W / 2, H / 2 - 80, '#ffd76a', 60, 420, 6); fx.flash = 0.25; fx.flashColor = '#fff3c0'; }
+}
+function backToHub() { clicks = []; fx.floats = []; fx.parts = []; state.mode = 'hub'; state.result = null; run = null; fx.banner = null; }
+
+// ---- Scenes -------------------------------------------------------------------------
+let scene, state;
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  state = { t: 0, score: 0, gained: '', mode: 'hub', result: null, quitArm: 0 };
+  HUB.reset();
+}
+function drawResult() {
+  const r = state.result; if (!r) return;
+  r.t += STEP * 0; // timing advanced in update
+  ctx.fillStyle = 'rgba(8,4,24,0.72)'; ctx.fillRect(0, 0, W, H);
+  const x = W / 2 - 260, y = 170;
+  panel(x, y, 520, 330, { glow: r.win ? '#ffd76a' : '#ff6a6a' });
+  text(r.win ? '승리!' : '패배', W / 2, y + 60, 56, r.win ? '#ffd76a' : '#ff8080', 'center', { stroke: '#2a0c46', lw: 7 });
+  text(`${GAMES[run.game].name} · ${DIFF_LABEL[run.diff]}`, W / 2, y + 112, 22, '#e8dcff');
+  if (r.note) text(r.note, W / 2, y + 146, 20, '#cdbbf0');
+  coinIcon(W / 2 - 70, y + 200, 22);
+  text(`+${r.gain}`, W / 2 - 40, y + 200, 40, '#ffd76a', 'left', { stroke: '#2a0c46' });
+  if (r.bonus) text(`첫 클리어 보너스 +${r.bonus}`, W / 2, y + 240, 20, '#9fffb0');
+  if (!r.win) text(`패배 · 골드 ${Math.round(tune.lossKeep * 100)}%`, W / 2, y + 240, 18, '#cdbbf0');
+  button('result-hub', W / 2 - 110, y + 265, 220, 48, '돌아가기', { color: '#7a3cff' });
+}
+const scenes = {
+  figures: { // every enemy kind and unit side by side, each with its name, in play's look
+    update(dt) { state.t += dt; },
+    draw() {
+      drawBackground();
+      text('고양이 · 몬스터', W / 2, 26, 24, '#ffd76a');
+      const g = Number(params.get('grade')) || 6;
+      CATS.forEach((c, i) => { drawCat(c.id, g, 80 + i * 124, 190, 130); text(c.name, 80 + i * 124, 210, 15, '#fff'); });
+      MONSTER_KINDS.forEach((k, i) => {
+        const x = 90 + (i % 6) * 200, y = 390 + Math.floor(i / 6) * 200;
+        drawMonster(k, x, y, 120, state.t);
+        text(MONSTERS[k].name, x, y + 26, 16, '#fff');
+      });
+      
+    },
+  },
+  title: {
+    update(dt) {
+      state.t += dt;
+      if (pressed('Enter') || pressed('Space') || clicks.length) { clicks = []; reset(); scene = 'play'; sfx.click(); }
+    },
+    draw() {
+      drawBackground();
+      const t = clock.now(), who = ACCOUNT && ACCOUNT.info;
+      if (who) { cloudIcon(42, 38, 14, who.status); text(who.name, 68, 38, 20, '#fff', 'left'); }
+      HEROES.forEach((h, i) => {
+        const x = 150 + i * 205, y = 150 + Math.sin(t * 1.3 + i) * 6;
+        drawHeroCard(h.id, x, y, 160, starsOf(h.id));
+      });
+      text(TITLE, W / 2, 80, 72, '#ffe08a', 'center', { stroke: '#3b1166', lw: 10 });
+      text('사냥 · 뽑기 · 합성 · 게임 5종', W / 2, 132, 22, '#e8dcff');
+      panel(W / 2 - 330, 455, 660, 190);
+      CONTROLS.forEach((c, i) => text(c, W / 2, 488 + i * 34, 19, '#e8dcff'));
+      const blink = Math.sin(t * 4) > -0.3;
+      if (blink) text('시작', W / 2, 680, 26, '#fff', 'center', { stroke: '#3b1166' });
+    },
+  },
+  play: {
+    update(dt) {
+      state.t += dt;
+      if (pressed('KeyP') || pressed('Escape') || btnClicked('pause')) { if (state.mode !== 'hub' && !state.result && !(state.mode === 'hunt' && HUNT.pay)) { scene = 'pause'; state.quitArm = 0; return; } }
+      if (state.result) {
+        state.result.t += dt;
+        if (state.result.t > 0.6 && (pressed('Enter') || pressed('Space') || btnClicked('result-hub'))) { sfx.click(); backToHub(); }
+        clicks = [];
+      } else if (state.mode === 'hub') HUB.update(dt);
+      else (state.mode === 'hunt' ? HUNT : GAMES[state.mode]).update(dt);
+      fxUpdate(dt);
+    },
+    draw() {
+      const s = fx.shake * tune.shakeAmount;
+      ctx.save();
+      if (s > 0) ctx.translate((vr() - 0.5) * 2 * s, (vr() - 0.5) * 2 * s);
+      drawBackground();
+      if (state.mode === 'hub') HUB.draw(); else (state.mode === 'hunt' ? HUNT : GAMES[state.mode]).draw();
+      fxDraw();
+      ctx.restore();
+      if (state.mode !== 'hub' && !state.result && !(state.mode === 'hunt' && HUNT.pay)) {
+        button('pause', W - 124, 12, 50, 50, '', { color: '#33235c' }); ctx.fillStyle = '#fff'; ctx.fillRect(W - 108, 26, 6, 22); ctx.fillRect(W - 96, 26, 6, 22);
+      }
+      drawResult();
+    },
+  },
+  pause: {
+    update() {
+      if (pressed('KeyP') || pressed('Escape') || btnClicked('pause-go')) { scene = 'play'; sfx.click(); }
+      else if (pressed('KeyQ') || btnClicked('pause-quit')) {
+        scene = 'play'; sfx.click();
+        if (state.mode === 'hunt') { HUNT.leave(); clicks = []; return; }
+        if (GAMES[state.mode].forfeit) GAMES[state.mode].forfeit();
+        endRun(false, '포기');
+      }
+      clicks = [];
+    },
+    draw() {
+      scenes.play.draw();
+      ctx.fillStyle = 'rgba(8,4,24,0.7)'; ctx.fillRect(0, 0, W, H);
+      panel(W / 2 - 220, 220, 440, 260);
+      text('일시정지', W / 2, 270, 44, '#ffe08a', 'center', { stroke: '#3b1166' });
+      button('pause-go', W / 2 - 150, 320, 300, 54, '계속하기', { color: '#7a3cff' });
+      button('pause-quit', W / 2 - 150, 390, 300, 54, '나가기', { color: '#8a2a3a' });
+    },
+  },
+};
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear(); clicks = []; ups = [];
+}
+let last, acc = 0, ALPHA = 1;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now;
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP;
+  drawFrame();
+}
+// 전체화면: the top right corner of every screen. Browsers allow it only inside a real press.
+const FULL = { x: W - 64, y: 12, w: 50, h: 50 };
+const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+canvas.addEventListener('pointerup', e => {
+  const p = toLogical(e); if (!canFull || !inRect(p, FULL.x, FULL.y, FULL.w, FULL.h)) return;
+  (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+});
+document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
+function drawFull() {
+  if (!canFull) return;
+  rr(FULL.x, FULL.y, FULL.w, FULL.h, 12); ctx.fillStyle = 'rgba(24,12,56,0.85)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd76a'; ctx.stroke();
+  const cx = FULL.x + 25, cy = FULL.y + 25, on = !!document.fullscreenElement, d = on ? 5 : 13, l = on ? 8 : -8; ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.lineCap = 'round';
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.moveTo(cx + a * (d + l), cy + b * d); ctx.lineTo(cx + a * d, cy + b * d); ctx.lineTo(cx + a * d, cy + b * (d + l)); ctx.stroke(); }
+}
+function drawFrame() { buttons = []; scenes[scene].draw(); drawFull(); if (muted) text('소리 꺼짐 (M)', W - 12, H - 14, 14, '#bbb', 'right'); }
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  click(x, y) { clicks.push({ x, y }); mouse.x = x; mouse.y = y; },
+  get events() { return events; },
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+last = clock.now();
+startAccount();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
