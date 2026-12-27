@@ -14,18 +14,14 @@ window.CONFIG = {
   seats: { value: 10, min: 2, max: 10, step: 1 },               // 함께 할 수 있는 사람 수
   fill: { value: 6, min: 2, max: 10, step: 1 },                 // 사람이 이보다 적으면 AI 로 이만큼 채움
   arena: { value: 2100, min: 800, max: 4000, step: 50 },        // 10마리일 때 마당 반지름 (넓이는 마리 수에 비례)
-  // 순위 보상: 쉬움
+  // 순위 보상(3등까지): 쉬움
   gold1: { value: 100, min: 0, max: 1000, step: 5 },
   gold2: { value: 70, min: 0, max: 1000, step: 5 },
   gold3: { value: 50, min: 0, max: 1000, step: 5 },
-  gold4: { value: 30, min: 0, max: 1000, step: 5 },
-  gold5: { value: 20, min: 0, max: 1000, step: 5 },
   // 순위 보상: 어려움과 함께 하기
   hard1: { value: 200, min: 0, max: 1000, step: 5 },
   hard2: { value: 140, min: 0, max: 1000, step: 5 },
   hard3: { value: 100, min: 0, max: 1000, step: 5 },
-  hard4: { value: 60, min: 0, max: 1000, step: 5 },
-  hard5: { value: 40, min: 0, max: 1000, step: 5 },
 
   // 움직임
   speed: { value: 225, min: 80, max: 500, step: 5 },

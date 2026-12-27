@@ -49,7 +49,8 @@ const packSeat = (id, spd, siz) => `${id}.${spd}.${siz}`;
 function readSeat(c) { const [id, a, b] = String(c).split('.'); return { id: snakeOf(id).id, spd: clamp(a | 0, 0, 5), siz: clamp(b | 0, 0, 5) }; }
 
 const SP = 6; // 몸이 지나온 길에 점을 남기는 간격
-const rank5 = (i, easy = state.easy) => (i < 5 ? tune[(easy ? 'gold' : 'hard') + (i + 1)] : 0);
+const PAID = 3; // 골드를 받는 등수
+const prize = (i, easy = state.easy) => (i < PAID ? tune[(easy ? 'gold' : 'hard') + (i + 1)] : 0);
 /** 이 판의 난이도에 맞는 AI 값: ai('Speed') → easySpeed 또는 aiSpeed. */
 const ai = k => tune[(state.easy ? 'easy' : 'ai') + k];
 const thickOf = len => Math.min(tune.thickCap, tune.thick + Math.sqrt(len) * tune.thickUp);
@@ -296,7 +297,7 @@ function judgeStep(dt, follow) {
 }
 /** 지금 순위: 긴 순서. */
 function ranking() { return state.snakes.slice().sort((a, b) => (b.out > 0 ? 0 : b.len) - (a.out > 0 ? 0 : a.len) || a.i - b.i); }
-function finish(order) { if (state.over) return; state.over = true; state.order = order; state.gained = rank5(order.indexOf(state.me)); onEvent('finish', {}); }
+function finish(order) { if (state.over) return; state.over = true; state.order = order; state.gained = prize(order.indexOf(state.me)); onEvent('finish', {}); }
 
 // ---- AI ---------------------------------------------------------------------------------------------
 // hunter: 옆구리를 노림, greedy: 먹이가 많은 곳, careful: 센 뱀을 멀리함

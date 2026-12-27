@@ -124,11 +124,11 @@ function soloMatch() {
 }
 function endMatch() {
   if (paid) return; paid = true;
-  const me = state.snakes[state.me], place0 = state.order.indexOf(state.me), g = rank5(place0);
+  const me = state.snakes[state.me], place0 = state.order.indexOf(state.me), g = prize(place0);
   results = state.order.map(i => ({ i, len: power(state.snakes[i]), out: state.snakes[i].out > 0 }));
   save.gold += g; save.games++; goldHere += g; gamesHere++; if (place0 === 0) { save.wins++; winsHere++; } save.best = Math.max(save.best, Math.round(me.best / 10)); writeSave();
   if (net.role === 'host' && !net.solo) { NET.send('snap', packSnap()); net.endT = 1; }
-  T = 0; scene = 'results'; if (place0 < 5) sfx.win(); else sfx.end();
+  T = 0; scene = 'results'; if (place0 < PAID) sfx.win(); else sfx.end();
 }
 function goTitle() { leaveMatch(); applyIncoming(); scene = 'title'; T = 0; }
 
@@ -307,7 +307,7 @@ function hud() {
   // 순위: 5등까지와 나
   const rows = rank.slice(0, 5); if (mine > 4) rows.push(me); const F = tall() ? 25 : 19, rh = F * 1.62, w = F * 10.4, x = W - w - 16; box(ctx, x, 16, w, rows.length * rh + 14, 14, L.panel, L.edge, 2);
   rows.forEach((s, i) => { const y = 23 + rh * (i + 0.5), me2 = s === me, n = rank.indexOf(s) + 1; if (me2) box(ctx, x + 5, y - rh / 2 + 1, w - 10, rh - 2, 8, theme === 'night' ? '#2c5f55' : '#ffe2a0');
-    label(n, x + F * 1.1, y, F, n < 6 ? L.accent : L.sub); blob(ctx, x + F * 2.3, y, F * 0.42, L.line); blob(ctx, x + F * 2.3, y, F * 0.32, snakeOf(s.id).color); label(me2 ? '나' : s.name, x + F * 3.1, y, F, L.text, 'left', null, 700); label(s.out > 0 ? '-' : power(s), x + w - 14, y, F, L.text, 'right'); });
+    label(n, x + F * 1.1, y, F, n <= PAID ? L.accent : L.sub); blob(ctx, x + F * 2.3, y, F * 0.42, L.line); blob(ctx, x + F * 2.3, y, F * 0.32, snakeOf(s.id).color); label(me2 ? '나' : s.name, x + F * 3.1, y, F, L.text, 'left', null, 700); label(s.out > 0 ? '-' : power(s), x + w - 14, y, F, L.text, 'right'); });
   // 작은 지도
   const mr = 58, mx = 16 + mr, my = 84 + mr; ctx.globalAlpha = 0.85; blob(ctx, mx, my, mr, theme === 'night' ? '#0a1f22' : '#e4f5cf'); ctx.globalAlpha = 1; ctx.strokeStyle = L.edge; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(mx, my, mr, 0, TAU); ctx.stroke();
   const q = mr / state.R, p = { x: 0, y: 0 }; for (const s of state.snakes) if (!(s.out > 0)) { ctx.strokeStyle = s === me ? (theme === 'night' ? '#ffffff' : '#2a1a12') : snakeOf(s.id).color; ctx.lineWidth = s === me ? 4 : 2.5; ctx.lineCap = 'round'; ctx.beginPath(); for (let d = 0; d <= s.len; d += 90) { bodyAt(s, d, p); d ? ctx.lineTo(mx + p.x * q, my + p.y * q) : ctx.moveTo(mx + p.x * q, my + p.y * q); } ctx.stroke(); }
@@ -335,7 +335,7 @@ function title() {
   if (t) { const y = H * 0.6; button(mid - 230, y, 460, 96, '함께 하기', goLobby, { size: 38, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(mid - 230, y + 118, 226, 80, '혼자 하기', soloMatch, { size: 32 }); levels(mid + 6, y + 118, 112, 80, 26); button(mid - 230, y + 218, 460, 80, '상점', () => { scene = 'shop'; }, { size: 32 }); }
   else { const y = 464; button(mid - 410, y, 260, 84, '혼자 하기', soloMatch, { size: 30 }); levels(mid - 410, y + 92, 130, 38, 20); button(mid - 134, y, 268, 84, '함께 하기', goLobby, { size: 32, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(mid + 150, y, 260, 84, '상점', () => { scene = 'shop'; }, { size: 30 }); }
   const ky = t ? H - 100 : H - 112, keys = 'ontouchstart' in window ? ['끌기 방향', '버튼 가속·물기 / 능력'] : ['마우스 · 화살표 방향', '클릭 · 스페이스 가속·물기', '우클릭 · E 능력'];
-  const pay = easy => [0, 1, 2, 3, 4].map(i => rank5(i, easy)).join('·'), pays = `쉬움 ${pay(true)}    어려움·함께 ${pay(false)}`;
+  const pay = easy => [0, 1, 2].map(i => prize(i, easy)).join('·'), pays = `쉬움 ${pay(true)}    어려움·함께 ${pay(false)}`;
   if (t) { box(ctx, mid - 340, ky - 46, 680, 130, 14, L.panel); label(keys.join('   '), mid, ky - 14, keys.length > 2 ? 23 : 27, L.text, 'center', null, 700); coin(ctx, mid - 306, ky + 42, 14); label(pays, mid + 18, ky + 43, 23, L.accent, 'center', null, 700); }
   else { box(ctx, mid - 400, ky - 8, 800, 84, 14, L.panel); label(keys.join('    '), mid, ky + 18, 20, L.text, 'center', null, 700); coin(ctx, mid - 290, ky + 51, 11); label(pays, mid + 10, ky + 52, 20, L.accent, 'center', null, 700); }
 }
@@ -378,9 +378,9 @@ function lobbyScreen() {
 }
 function resultsScreen() {
   const L = look(); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, H); const w = Math.min(W - 32, 620), rh = tall() ? 62 : 44, x = (W - w) / 2, top = tall() ? H * 0.12 : 22, my = results.findIndex(r => r.i === state.me);
-  box(ctx, x, top, w, 112 + rh * results.length, 20, L.panel, L.edge, 3); label(`${my + 1}등`, x + 30, top + 48, 54, L.accent, 'left', null, 900); coin(ctx, x + w - 170, top + 48, 20); label(state.easy ? '쉬움' : '어려움', x + 150, top + 52, 24, L.sub, 'left', null, 700); label(`+${rank5(my)}`, x + w - 30, top + 50, 46, L.text, 'right', null, 900);
-  results.forEach((r, i) => { const s = state.snakes[r.i], y = top + 100 + i * rh + rh / 2, me = r.i === state.me; if (me) box(ctx, x + 10, y - rh / 2 + 2, w - 20, rh - 4, 10, theme === 'night' ? '#2c5f55' : '#ffe2a0'); label(i + 1, x + 40, y, 24, i < 5 ? L.accent : L.sub); blob(ctx, x + 80, y, 12, L.line); blob(ctx, x + 80, y, 9, snakeOf(s.id).color);
-    label(me ? '나' : s.name, x + 104, y, 23, L.text, 'left', null, 700); label(snakeOf(s.id).name, x + 210, y, 19, L.sub, 'left', null, 700); label(r.out ? '-' : r.len, x + w - 180, y, 24, L.text, 'right'); if (i < 5) { coin(ctx, x + w - 112, y, 11); label(rank5(i), x + w - 30, y, 23, L.text, 'right'); } });
+  box(ctx, x, top, w, 112 + rh * results.length, 20, L.panel, L.edge, 3); label(`${my + 1}등`, x + 30, top + 48, 54, L.accent, 'left', null, 900); coin(ctx, x + w - 170, top + 48, 20); label(state.easy ? '쉬움' : '어려움', x + 150, top + 52, 24, L.sub, 'left', null, 700); label(`+${prize(my)}`, x + w - 30, top + 50, 46, L.text, 'right', null, 900);
+  results.forEach((r, i) => { const s = state.snakes[r.i], y = top + 100 + i * rh + rh / 2, me = r.i === state.me; if (me) box(ctx, x + 10, y - rh / 2 + 2, w - 20, rh - 4, 10, theme === 'night' ? '#2c5f55' : '#ffe2a0'); label(i + 1, x + 40, y, 24, i < PAID ? L.accent : L.sub); blob(ctx, x + 80, y, 12, L.line); blob(ctx, x + 80, y, 9, snakeOf(s.id).color);
+    label(me ? '나' : s.name, x + 104, y, 23, L.text, 'left', null, 700); label(snakeOf(s.id).name, x + 210, y, 19, L.sub, 'left', null, 700); label(r.out ? '-' : r.len, x + w - 180, y, 24, L.text, 'right'); if (i < PAID) { coin(ctx, x + w - 112, y, 11); label(prize(i), x + w - 30, y, 23, L.text, 'right'); } });
   const by = top + 112 + rh * results.length + 18, again = net.solo && !lobby ? soloMatch : goLobby; if (T > 0.6) { button(x, by, w / 2 - 8, 74, '다시', again, { size: 30, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(x + w / 2 + 8, by, w / 2 - 8, 74, '처음으로', goTitle, { size: 28 }); }
 }
 function figures() {
