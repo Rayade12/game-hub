@@ -94,6 +94,29 @@ window.CONFIG = {
   specialStep: { value: 0.2, min: 0, max: 1, step: 0.05 },  // per tier of the riding special sled, its main power: launch ×(1+this·t), friction ÷(1+this·t), boost ×(1+this·t)
   specialSubShare: { value: 0.5, min: 0, max: 1, step: 0.05 }, // the other two powers rise this share of the main one (0.5: half)
 
+  bandWide: { value: 0.5, min: 0.1, max: 1.5, step: 0.05 },  // m: width of an elastic band's picture
+
+  // ---- 난이도 (1 기본 ~ 5 전설; the numbers "per step" count from 기본, which stays as it was) ----
+  diffFish2: { value: 1.4, min: 1, max: 10, step: 0.1 },     // fish counted per fish, difficulty 2
+  diffFish3: { value: 2.2, min: 1, max: 10, step: 0.1 },     // ... 3
+  diffFish4: { value: 3, min: 1, max: 10, step: 0.1 },       // ... 4
+  diffFish5: { value: 4, min: 1, max: 10, step: 0.1 },       // ... 5
+  diffFriction: { value: 0.3, min: 0, max: 2, step: 0.05 },  // slowing (snow and air) + this share per step
+  diffObs: { value: 0.04, min: 0, max: 0.3, step: 0.01 },    // chance of an obstacle + this per step
+  diffCrash: { value: 0.05, min: 0, max: 0.3, step: 0.01 },  // speed lost in a crash + this share per step
+  diffFishFrom: { value: 40, min: 0, max: 300, step: 10 },   // m without fish at the start, per step
+  diffFree: { value: 1, min: 0, max: 5, step: 1 },           // extra free part draws for an arrival, per step
+
+  // ---- 썰매 파츠 (생선 시장 도착 후) ----
+  partCost: { value: 50, min: 1, max: 5000, step: 10 },      // fish per part draw
+  partFree: { value: 2, min: 0, max: 10, step: 1 },          // free draws for every arrival at the fish market
+  partLv2: { value: 0.2, min: 0, max: 1, step: 0.05 },       // chance a drawn part is Lv2 (the rest is Lv1)
+  partBlade: { value: 0.06, min: 0, max: 0.19, step: 0.01 }, // 썰매날: slowing (snow and air) − this per level
+  partBody: { value: 0.1, min: 0, max: 0.2, step: 0.01 },    // 몸체: speed lost in a crash − this share per level
+  partRamp: { value: 1.5, min: 0, max: 6, step: 0.25 },      // 점프대: m/s a ramp adds per level
+  partPad: { value: 1, min: 0, max: 5, step: 0.25 },         // 가속발판: m/s a boost pad adds on top per level
+  partMagnet: { value: 0.6, min: 0, max: 2, step: 0.1 },     // 생선 자석: m farther a fish is picked up per level
+
   // ---- 고양이·스킬 (생선) ----
   catDupWeight: { value: 0.667, min: 0, max: 1, step: 0.01 }, // an owned cat's chance in the cat draw, against a new cat's
   catLvMax: { value: 5, min: 1, max: 20, step: 1 },          // highest ★ a cat reaches; a cat at it leaves the draw

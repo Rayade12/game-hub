@@ -108,6 +108,10 @@ const EN = {
   '새총 썰매': 'Sling sled', '썰매날 썰매': 'Blade sled', '부스터 썰매': 'Booster sled', '기본 썰매': 'Basic sled', '효과 없음': 'No bonus',
   '생선 시장 도착: 1단계 UP · Enter: 출발 · Esc: 뒤로': 'Fish Market: +1 tier · Enter: go · Esc: back',
   '1·2·3: 강화 · C: 고양이 · S: 썰매 · Enter: 다시': '1·2·3: upgrade · C: cats · S: sleds · Enter: again',
+  '기본': 'Basic', '도전': 'Hard', '상급': 'Expert', '극한': 'Extreme', '전설': 'Legend', '권장': 'Best with', '처음부터': 'any gear',
+  '썰매 파츠': 'Sled Parts', '파츠 뽑기': 'Draw part', '파츠': 'Parts', '도착 후 열림': 'Opens at the market', '무료': 'Free', '회': '×', '자동 합성': 'Merge all', '남는 파츠만': 'Spare parts only',
+  '합성': 'Merge', '장착': 'On', '썰매날': 'Blades', '몸체': 'Body', '가속발판': 'Boost pad', '생선 자석': 'Fish magnet', '충돌 감속': 'Crash loss', '감속': 'Slowing', '점프': 'Jump', '발판': 'Pad', '범위': 'Reach',
+  '종류': 'each kind', '%씩': '%', '뽑기 Lv1': 'Draw Lv1',
   '단계': ' tier', '미끄럼': 'Glide', '썰매': 'Sleds',
 };
 const EN_KEYS = Object.keys(EN).sort((a, b) => b.length - a.length), enCache = new Map();
@@ -227,6 +231,75 @@ const rideNow = () => { if (!save.ride) return null; const [k, t] = save.ride.sp
 /** How much the riding special sled multiplies `id` (power, sled or boost). */
 const rideMul = (id) => { const r = rideNow(); return r ? 1 + tune.specialStep * r.t * (r.k === id ? 1 : tune.specialSubShare) : 1; };
 const sledName = (r) => r ? `${SLED_BY[r.k].name} ${r.t}단계` : '기본 썰매';
+// ---- Sled parts: drawn at the parts shop (open from the first arrival at the fish market), five kinds of
+// five levels. Two parts of one level, of any kind, merge into one part a level higher of a random kind.
+// The best part of each kind is worn by itself; the others are spare.
+const PART_MAX = 5;
+const PARTS = [
+  { id: 'blade', name: '썰매날', color: '#3a8fe8', note: (l) => `감속 −${pct(l * tune.partBlade)}%` },
+  { id: 'body', name: '몸체', color: '#c0702a', note: (l) => `충돌 감속 −${pct(l * tune.partBody)}%` },
+  { id: 'ramp', name: '점프대', color: '#7a5ad0', note: (l) => `점프 +${Math.round(l * tune.partRamp * 3.6)} km/h` },
+  { id: 'pad', name: '가속발판', color: '#e8752a', note: (l) => `발판 +${Math.round(l * tune.partPad * 3.6)} km/h` },
+  { id: 'magnet', name: '생선 자석', color: '#d8404a', note: (l) => `범위 +${num(l * tune.partMagnet)} m` },
+];
+const PART_BY = Object.fromEntries(PARTS.map(p => [p.id, p]));
+const noParts = () => Object.fromEntries(PARTS.map(p => [p.id, [0, 0, 0, 0, 0]]));
+/** Stored parts made safe: every kind has five counts, whole and never below 0. */
+function readParts(d) {
+  const o = noParts();
+  for (const p of PARTS) for (let i = 0; i < PART_MAX; i++) { const n = d && Array.isArray(d[p.id]) ? Math.floor(+d[p.id][i]) : 0; o[p.id][i] = n > 0 ? Math.min(n, 9999) : 0; }
+  return o;
+}
+/** The level worn of kind `id`: its best part, 0 for none. */
+const partLv = (id) => { for (let l = PART_MAX; l > 0; l--) if (save.parts[id][l - 1] > 0) return l; return 0; };
+/** Parts of kind `id` and level `l` that are not worn. */
+const spareOf = (id, l) => save.parts[id][l - 1] - (partLv(id) === l ? 1 : 0);
+const spareCount = (l) => PARTS.reduce((a, p) => a + spareOf(p.id, l), 0);
+/** Levels with two spare parts to merge; at the top level only while a kind still lacks it. */
+const canMerge = (l) => spareCount(l) >= 2 && (l < PART_MAX || PARTS.some(p => partLv(p.id) < PART_MAX));
+const anyPartMerge = () => [1, 2, 3, 4, 5].some(canMerge);
+const partsOpen = () => !!save.won;
+const partNews = () => partsOpen() && (save.partFree > 0 || anyPartMerge());
+const randomPart = () => PARTS[Math.floor(rng() * PARTS.length)].id;
+/** Draws a part: Lv1 or Lv2 of a random kind. A free draw is used before fish. Null when it cannot. */
+function drawPart() {
+  if (!partsOpen() || (save.partFree <= 0 && save.fish < tune.partCost)) return null;
+  if (save.partFree > 0) save.partFree--; else save.fish -= tune.partCost;
+  const l = rng() < tune.partLv2 ? 2 : 1, id = randomPart(); save.parts[id][l - 1]++; writeSave();
+  events.push({ type: 'part', id, l }); return { id, l };
+}
+/** Merges two parts of level `l` (kinds a and b) into a random kind of the next level (the top level stays). */
+function mergeParts(a, b, l) {
+  const c = save.parts; if (c[a][l - 1] < 1 || c[b][l - 1] < (a === b ? 2 : 1)) return null;
+  c[a][l - 1]--; c[b][l - 1]--; const id = randomPart(), n = Math.min(PART_MAX, l + 1); c[id][n - 1]++; writeSave();
+  events.push({ type: 'merge', l: n, id }); return { id, l: n };
+}
+/** Merges spare parts, lowest level first, until no pair is left. Worn parts are never used up. Returns the best one made. */
+function mergeAll() {
+  let best = null, n = 0;
+  for (let guard = 0; guard < 20000; guard++) {
+    const l = [1, 2, 3, 4, 5].find(canMerge); if (!l) break;
+    const pick = []; for (const p of PARTS) for (let i = spareOf(p.id, l); i > 0 && pick.length < 2; i--) pick.push(p.id);
+    const r = mergeParts(pick[0], pick[1], l); if (!r) break; n++; if (!best || r.l > best.l) best = r;
+  }
+  return best && { ...best, n };
+}
+// ---- Difficulty: five steps. The harder, the more each fish counts, and the more the course slows the sled:
+// without the gear for it a run ends so early that it brings fewer fish than 기본. Each step keeps its own best.
+const DIFFS = [
+  { name: '기본', color: '#2f9a55', need: 0 }, { name: '도전', color: '#2f7fd0', need: 2 }, { name: '상급', color: '#7a5ad0', need: 2 },
+  { name: '극한', color: '#e07a10', need: 3 }, { name: '전설', color: '#d8303a', need: 4 },
+]; // need: the part level at which this step brings more fish than 기본 (measured)
+const readDiff = (v) => { const n = Math.floor(+v); return n >= 1 && n <= DIFFS.length ? n : 1; };
+/** Steps above 기본 of the run being played. */
+const hard = () => state.diff - 1;
+const diffFish = (d) => d > 1 ? tune['diffFish' + d] : 1;
+const bestOf = (d) => d > 1 ? save.bests[d] || 0 : save.best;
+const setBest = (d, s) => { if (d > 1) save.bests[d] = s; else save.best = s; };
+/** Stored bests of steps 2 to 5 made safe. */
+const readBests = (b) => { const o = {}; for (let d = 2; d <= DIFFS.length; d++) { const n = Math.floor(+(b && b[d])); if (n > 0) o[d] = n; } return o; };
+function pickDiff(d) { if (save.diff === d) return; save.diff = d; writeSave(); tone(520, 0.08, 'triangle', 0.1); }
+
 // Five cats; 치즈 rides from the start, the rest come from the cat draw. Each owned cat may hold one skill.
 const CATS = [
   { id: 'orange', name: '치즈' }, { id: 'grey', name: '회색이' },
@@ -238,8 +311,6 @@ const CATS = [
 // Cats taken out of the game (2026-12-20): a save that owned one gets catDrawCost fish back per ★ it had.
 const GONE_CATS = ['brown', 'cream', 'cow'];
 const CAT_BY = Object.fromEntries(CATS.map(c => [c.id, c]));
-/** The picture of a cat on the sled: from behind, or its front picture while it has no back view. */
-const sledPic = (id, turn = '') => `cat7${turn}-${id}.png`;
 const SKILL_KINDS = ['fish', 'power', 'sled', 'boost'];
 const fishMul = (lv) => [1, tune.fishMul1, tune.fishMul2, tune.fishMul3][lv];
 /** How much stronger a cat's skill is at its level (★): +catLvBonus per level above the first. */
@@ -250,7 +321,8 @@ const SKILL_NAME = { fish: (lv, b = 1) => `생선 ×${num(1 + (fishMul(lv) - 1) 
   sled: (lv, b = 1) => `썰매 날 +${num(lv * b)}`, boost: (lv, b = 1) => `부스터 +${num(lv * b)}` };
 const LV_COLOR = ['#5a7aa6', '#3f7fc4', '#2f9a55', '#e07a10'];
 let save = { best: 0, fish: 0, lv: { power: 0, sled: 0, boost: 0 }, won: false, cat: 'orange', cats: ['orange'], skills: {},
-  lang: 'ko', vib: true, mute: false, coupons: [], catLv: { orange: 1 }, sledTier: { power: 0, sled: 0, boost: 0 }, ride: '' };
+  lang: 'ko', vib: true, mute: false, coupons: [], catLv: { orange: 1 }, sledTier: { power: 0, sled: 0, boost: 0 }, ride: '',
+  parts: noParts(), partFree: 0, diff: 1, bests: {} }; // the sled's parts: how many of each kind and level, and free draws left
 // Coupons: code → fish per use, how many uses per save (one device or browser), and the last moment it works (local time).
 const COUPONS = {
   NNNNN: { fish: 10000, uses: 1, until: new Date(2026, 11, 31, 23, 59, 59) },
@@ -261,7 +333,7 @@ const SAVE_BASE = JSON.stringify(save);
 function mergeSave(d) {
   const b = JSON.parse(SAVE_BASE);
   if (!(d && d.lv)) return b;
-  const s = { ...b, ...d, lv: { ...b.lv, ...d.lv }, sledTier: { ...b.sledTier, ...(d.sledTier || {}) } };
+  const s = { ...b, ...d, lv: { ...b.lv, ...d.lv }, sledTier: { ...b.sledTier, ...(d.sledTier || {}) }, diff: readDiff(d.diff), bests: readBests(d.bests), parts: readParts(d.parts), partFree: Math.max(0, Math.floor(+d.partFree || 0)) };
   dropGoneCats(s);
   return s;
 }
@@ -293,7 +365,7 @@ function writeSave() {
 const ACCOUNT = FRESH || params.get('manual') === '1' ? null : window.NyangAccount || null;
 let incoming = null; // the ID's save, waiting for a menu scene so a run in progress is never swapped
 function applyIncoming() {
-  if (!incoming || !['title', 'cats', 'sleds'].includes(scene)) return;
+  if (!incoming || !['title', 'cats', 'sleds', 'parts'].includes(scene)) return;
   const keep = { mute: save.mute, vib: save.vib }; // sound and vibration stay this device's own
   ACCOUNT.took(incoming); save = { ...mergeSave(incoming), ...keep }; incoming = null;
   writeSave(); // stored here and sent back to the ID, so a removed cat's payback happens only once
@@ -325,7 +397,9 @@ const fishGain = () => { const k = skillNow(); return k && k.k === 'fish' ? 1 + 
 const lvNow = (id) => save.lv[id] + skillLv(id);
 const launchMax = () => tune.launchSpeed * (1 + tune.upPower * lvNow('power')) * rideMul('power');
 const frictionNow = () => tune.friction * (1 - tune.upSled * lvNow('sled')) / rideMul('sled');
-const boostNow = () => tune.boostAdd * (1 + tune.upBoost * lvNow('boost')) * rideMul('boost');
+const boostNow = () => tune.boostAdd * (1 + tune.upBoost * lvNow('boost')) * rideMul('boost') + tune.partPad * partLv('pad');
+/** The slowing (snow and air) after the blade part and the difficulty. */
+const slowKeep = () => (1 - tune.partBlade * partLv('blade')) * (1 + tune.diffFriction * hard());
 
 
 // ---- 3D world ----------------------------------------------------------------------------
@@ -342,7 +416,7 @@ const M = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, flatShading: 
 const MAT = {
   snow: M(0xffffff), wood: M(0xa8692f), darkWood: M(0x6e4322), pine: M(0x2f6b4f), pine2: M(0x3d8160),
   rock: M(0x8494a8), black: M(0x22252b), carrot: M(0xff8a2a), red: M(0xe0443b), gold: M(0xffc63d, { emissive: 0x7a4f00 }),
-  steel: M(0x77889a), band: M(0xe2b878), blue: M(0x3b6fb0), white: M(0xf6f8fb), banner: M(0xffe08a),
+  steel: M(0x77889a), blue: M(0x3b6fb0), white: M(0xf6f8fb), banner: M(0xffe08a),
 };
 function canvasTex(w, h, draw, rep = [1, 1]) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -354,9 +428,10 @@ let sr = 7; const srand = () => ((sr = (sr * 16807) % 2147483647) / 2147483647);
 const groundTex = canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#f3f8ff'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 900; i++) { g.fillStyle = srand() < 0.5 ? 'rgba(170,200,235,0.35)' : 'rgba(255,255,255,0.9)'; g.fillRect(srand() * w, srand() * h, 2, 2); }
-  g.strokeStyle = 'rgba(160,195,235,0.35)'; g.lineWidth = 6;
-  for (let i = 0; i < 3; i++) { const y = (i + 0.3) * h / 3; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y - 14, w * 0.7, y + 14, w, y); g.stroke(); }
+  g.fillStyle = 'rgba(160,195,235,0.35)';
+  for (let i = 0; i < 3; i++) { const y = (i + 0.3) * h / 3; for (let x = 0; x < w; x += 4) g.fillRect(x, Math.round((y - 5 * Math.sin(x / w * 2 * Math.PI)) / 4) * 4, 4, 4); }
 }, [40, 120]);
+groundTex.magFilter = THREE.NearestFilter; // square pixels, like the pictures
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 600), new THREE.MeshLambertMaterial({ map: groundTex }));
 ground.rotation.x = -Math.PI / 2; scene3.add(ground);
 // The groomed track: a lighter band with blue edge lines.
@@ -364,6 +439,7 @@ const trackTex = canvasTex(64, 64, (g, w, h) => {
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
   g.fillStyle = 'rgba(150,190,235,0.25)'; for (let x = 4; x < w; x += 10) g.fillRect(x, 0, 2, h);
 }, [6, 120]);
+trackTex.magFilter = THREE.NearestFilter;
 const track = new THREE.Mesh(new THREE.PlaneGeometry(1, 600), new THREE.MeshLambertMaterial({ map: trackTex }));
 track.rotation.x = -Math.PI / 2; track.position.y = 0.02; scene3.add(track);
 const banks = [-1, 1].map(side => {
@@ -373,10 +449,12 @@ const banks = [-1, 1].map(side => {
 // The far view: the user's picture of sky, peaks and far forest on a board that keeps its distance.
 const ART = {}; // the user's pictures, loaded once
 function art(file) {
-  if (!ART[file]) { const t = new THREE.TextureLoader().load('assets/' + file); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ART[file] = t; }
+  if (!ART[file]) { const t = new THREE.TextureLoader().load('assets/' + file); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    if (file.startsWith('px/')) t.magFilter = THREE.NearestFilter; // pixel art: hard pixels when drawn bigger
+    ART[file] = t; }
   return ART[file];
 }
-const mountains = new THREE.Mesh(new THREE.PlaneGeometry(470, 470 * 640 / 756), new THREE.MeshBasicMaterial({ map: art('backdrop.jpg'), fog: false, depthWrite: false }));
+const mountains = new THREE.Mesh(new THREE.PlaneGeometry(470, 470 * 640 / 756), new THREE.MeshBasicMaterial({ map: art('px/backdrop.png'), fog: false, depthWrite: false }));
 mountains.renderOrder = -1; scene3.add(mountains);
 
 // Figures: the user's pictures. A board stands up facing the camera (it is always behind the sled);
@@ -392,8 +470,8 @@ function mat(file, w, d, y = 0.04) {
   m.rotation.x = -Math.PI / 2; m.position.y = y; g.add(m); g.userData.face = m; return g;
 }
 const FIG = { // picture, height (m), width from the picture's shape
-  snowman: ['ob-snowman.png', 2.9, 269 / 364], rock: ['ob-rock.png', 1.7, 289 / 244], tree: ['ob-tree.png', 4.2, 271 / 381],
-  fish: ['fish.png', 0.85, 231 / 181], gold: ['fish-gold.png', 1.35, 313 / 255],
+  snowman: ['px/ob-snowman.png', 2.9, 269 / 364], rock: ['px/ob-rock.png', 1.7, 289 / 244], tree: ['px/ob-tree.png', 4.2, 271 / 381],
+  fish: ['px/fish.png', 0.85, 231 / 181], gold: ['px/fish-gold.png', 1.35, 313 / 255],
 };
 const figBoard = (k, s = 1) => board(FIG[k][0], FIG[k][1] * s, FIG[k][1] * s * FIG[k][2]);
 const makeSnowman = () => figBoard('snowman');
@@ -402,7 +480,7 @@ const makePine = (s = 1) => figBoard('tree', s);
 // One big sheet of ice: the ice picture iceWide times wider, drawn iceLong game metres long (stretched each
 // frame by the view scale, like the gaps between things), so the long ice is felt.
 const ICE_BASE = 4.8;
-const makeIce = () => { const g = mat('ob-ice.png', 5.4 * tune.iceWide, ICE_BASE); g.userData.ice = true; return g; };
+const makeIce = () => { const g = mat('px/ob-ice.png', 5.4 * tune.iceWide, ICE_BASE); g.userData.ice = true; return g; };
 // Boost pads and ramps stand out: bigger, never faded by the fog, a pulsing glow under them, and a sign
 // floating above (the boost icon over a pad, the ramp's own picture over a ramp).
 const glowTex = canvasTex(128, 128, (g, w, h) => {
@@ -430,42 +508,38 @@ function standOut(g, w, d, color, signFile, signH, signAspect) {
   return g;
 }
 const PAD_W = { boost: 3.6, ramp: 4.0 }; // m wide before padWide
-const makeBoost = () => standOut(mat('pad-boost.png', PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0.06), PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0xff8a1a, 'ui-boost.png', 2.4, 1);
-const makeRamp = () => { const g = mat('pad-ramp.png', PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
-  return standOut(g, PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0x5fc8ff, 'pad-ramp.png', 2.2, 317 / 211); };
+const makeBoost = () => standOut(mat('px/pad-boost.png', PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0.06), PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0xff8a1a, 'px/ui-boost.png', 2.4, 1);
+const makeRamp = () => { const g = mat('px/pad-ramp.png', PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
+  return standOut(g, PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0x5fc8ff, 'px/pad-ramp.png', 2.2, 317 / 211); };
 const makeFish = (gold = false) => { const g = figBoard(gold ? 'gold' : 'fish'); g.userData.face.position.y = 0; return g; };
 // The cat on the sled, seen from behind, on a board that faces the camera: the user's poses
-// (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title. [picture, width / height, height m]
-const CAT_POSE = { stand: ['cat-back.png', 151 / 232, 1.5], hold: ['cat-hold.png', 252 / 264, 1.2], cheer: ['cat-cheer.png', 261 / 277, 1.3],
-  tumble: ['cat-tumble.png', 305 / 251, 1.15], jump: ['cat-jump.png', 287 / 344, 1.5] };
+// (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title.
 // Every cat has its own picture for each moment (the user's sheet, 2026-12-20): sliding straight, steering
 // left / right, standing on the title, holding on while aimed, in the air, cheering on a boost or a win,
-// tumbling after a crash. 치즈 keeps its own larger pictures (cat-<pose>.png). [height m]
+// tumbling after a crash. [height m]
 const POSES = ['straight', 'left', 'right', 'stand', 'hold', 'jump', 'jumpRight', 'cheer', 'tumble', 'boost', 'boostLeft', 'boostRight'];
 // Which picture each moment shows (the user, 2026-12-20):
 //   sliding straight: the standing picture from behind, as on the title;
 //   steering left / right on the snow: the back view with the head turned (cat7r- left, cat7l- right);
 //   on a boost: the arms-spread pictures, straight / leaning left / leaning right (files "straight", "left", "right");
 //   in the air: the jump picture, going left or straight; going right, the jump-right picture
-//   (치즈: the user's own cat-jumpr.png; the others: their jump picture mirrored, pose-jumpr-).
-const POSE_FILE = { stand: 'back', straight: 'back', boost: 'straight', boostLeft: 'left', boostRight: 'right', jumpRight: 'jumpr' };
+// All of them are pixel art (the user, 2026-12-25): assets/px/<cat>-<pose>.png, 56 pixels to the metre, so a cat
+// on its sled is 128 pixels tall. The smooth pictures they were made from stay in assets/ (cat-, cat7-, pose-).
+const POSE_FILE = { stand: 'back', straight: 'back', boostLeft: 'boostl', boostRight: 'boostr', jumpRight: 'jumpr' };
 const POSE_H = { straight: 1.5, left: 1.45, right: 1.45, stand: 1.5, hold: 1.2, jump: 1.5, jumpRight: 1.5, cheer: 1.3, tumble: 1.15,
   boost: 1.4, boostLeft: 1.4, boostRight: 1.4 };
-const posePic = (id, pose) => {
-  if (pose === 'left' || pose === 'right') return sledPic(id, pose === 'left' ? 'r' : 'l');
-  const p = POSE_FILE[pose] || pose; return id === 'orange' ? `cat-${p}.png` : `pose-${p}-${id}.png`;
-};
-const catTex = art('cat-back.png'); art('sled-far.png'); art('sled-near.png');
-['power', 'sled', 'boost'].forEach(k => { art(`sled-far-${k}.png`); art(`sled-near-${k}.png`); }); // the special sleds' colours
+const posePic = (id, pose) => `px/${id}-${POSE_FILE[pose] || pose}.png`;
+const catTex = art(posePic('orange', 'stand')); art('px/sled-far.png'); art('px/sled-near.png');
+['power', 'sled', 'boost'].forEach(k => { art(`px/sled-far-${k}.png`); art(`px/sled-near-${k}.png`); }); // the special sleds' colours
 // Load every picture now, so nothing pops in blank the first time it appears.
-[...Object.values(FIG).map(f => f[0]), ...Object.values(CAT_POSE).map(p => p[0]), 'ob-ice.png', 'pad-boost.png', 'pad-ramp.png', 'market.png', ...CATS.flatMap(c => ['', 'l', 'r'].map(d => sledPic(c.id, d))), ...CATS.flatMap(c => POSES.map(p => posePic(c.id, p)))].forEach(art);
+[...Object.values(FIG).map(f => f[0]), 'px/ob-ice.png', 'px/pad-boost.png', 'px/pad-ramp.png', 'px/market.png', ...CATS.flatMap(c => POSES.map(p => posePic(c.id, p)))].forEach(art);
 // The sled: the user's picture of it from behind, on a board facing the camera. The cat sits just
 // behind it, so the near backrest covers the cat's bottom as if it sat on the seat.
 function makeSled() {
   const g = new THREE.Group(), w = tune.sledWidth, h = w * 800 / 681;
   // Two layers of the one picture: far (rope, wheels, seat) and near (backrest, legs); the cat goes between.
   g.userData.layers = [];
-  ['sled-far.png', 'sled-near.png'].forEach((f, i) => {
+  ['px/sled-far.png', 'px/sled-near.png'].forEach((f, i) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: art(f), transparent: true, alphaTest: 0.08 }));
     m.position.set(0, h / 2 - 0.05, i ? 0.32 : 0.2); m.renderOrder = i ? 3 : 1; g.add(m);
     m.userData.file = f; g.userData.layers.push(m);
@@ -476,7 +550,24 @@ function makeSled() {
 }
 // The slingshot posts are the user's picture (assets/post-left.png, post-right.png) on boards facing the camera.
 const POST = { h: 2.9, w: 2.9 * 274 / 521, x: 1.85, fork: [225 / 274, 120 / 521] }; // fork: where the band ties, as a share of the picture
-const postTex = ['left', 'right'].map(s => { const t = new THREE.TextureLoader().load(`assets/post-${s}.png`); t.colorSpace = THREE.SRGBColorSpace; return t; });
+const postTex = ['left', 'right'].map(s => art(`px/post-${s}.png`));
+const BANDS = Array.from({ length: 10 }, (_, i) => art(`px/band-${i + 1}.png`));
+const BAND = { ratio: 154 / 32, knot: 0.17, hook: 0.82 }; // the picture's height ÷ width, where the knot ends and where the hook starts
+const bandTo = new THREE.Vector3(), bandDir = new THREE.Vector3(), bandSide = new THREE.Vector3(), bandAt = new THREE.Vector3();
+/** Lays band `b` from `from` to `to` (in the slingshot's space), facing the camera, with picture `n` (1 to 10). */
+function layBand(b, from, to, n, hook) {
+  b.material.map = BANDS[clamp(n, 1, 10) - 1];
+  const w = tune.bandWide, h = w * BAND.ratio, len = from.distanceTo(to), top = h * BAND.knot, low = hook ? h * (1 - BAND.hook) : 0;
+  bandDir.copy(to).sub(from).normalize();
+  bandSide.copy(camera.position).sub(from).cross(bandDir).normalize().multiplyScalar(w / 2);
+  const at = [-top * 0.4, top * 0.6, Math.max(top * 0.6, len - low), len], v = [0, BAND.knot, BAND.hook, hook ? 1 : BAND.hook];
+  const p = b.geometry.attributes.position, uv = b.geometry.attributes.uv;
+  for (let r = 0; r < 4; r++) {
+    bandAt.copy(from).addScaledVector(bandDir, at[r]);
+    for (let k = 0; k < 2; k++) { const s = k ? 1 : -1; p.setXYZ(r * 2 + k, bandAt.x + bandSide.x * s, bandAt.y + bandSide.y * s, bandAt.z + bandSide.z * s); uv.setXY(r * 2 + k, b.userData.flip ? 1 - k : k, 1 - v[r]); }
+  }
+  p.needsUpdate = uv.needsUpdate = true;
+}
 function makeSling() {
   const g = new THREE.Group();
   const forks = [-1, 1].map((side, i) => {
@@ -486,11 +577,16 @@ function makeSling() {
     const fx = (POST.fork[0] - 0.5) * POST.w * (side < 0 ? 1 : -1);
     return new THREE.Vector3(side * POST.x + fx, (1 - POST.fork[1]) * POST.h - 0.2, 0.05);
   });
-  const bandGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 6); bandGeo.translate(0, 0.5, 0); bandGeo.rotateX(Math.PI / 2);
-  g.userData.bands = forks.map(f => { const b = new THREE.Mesh(bandGeo, MAT.band); b.userData.from = f; g.add(b); return b; });
+  // The elastic: the user's ten pictures, one per 10% of the pull. Only the strap between knot and hook stretches.
+  g.userData.bands = forks.map((f, side) => {
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(16), 2));
+    const idx = []; for (let r = 0; r < 3; r++) idx.push(r * 2, r * 2 + 1, r * 2 + 2, r * 2 + 1, r * 2 + 3, r * 2 + 2); geo.setIndex(idx);
+    const b = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: BANDS[0], transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }));
+    b.frustumCulled = false; b.userData.from = f; b.userData.flip = side === 1; g.add(b); return b;
+  });
   return g;
 }
-const makeMarket = () => board('market.png', 13, 13 * 857 / 612);
+const makeMarket = () => board('px/market.png', 13, 13 * 857 / 612);
 function makePost() {
   const g = new THREE.Group();
   for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.35, 6), i % 2 ? MAT.white : MAT.red); c.position.y = 0.18 + i * 0.35; g.add(c); }
@@ -544,7 +640,8 @@ function spawnChunk(cs) {
   const take = () => lanes.splice(Math.floor(rng() * lanes.length), 1)[0];
   const offs = [-8, 0, 8];
   const off = () => offs.splice(Math.floor(rng() * offs.length), 1)[0] ?? 0;
-  const pObs = cs < tune.easyUntil ? tune.obsStart : lerp(tune.obsStart, tune.obsEnd, t);
+  let pObs = cs < tune.easyUntil ? tune.obsStart : lerp(tune.obsStart, tune.obsEnd, t);
+  pObs = Math.min(1, pObs + tune.diffObs * hard());
   let n = rng() < pObs ? 1 : 0; if (n && rng() < pObs * 0.55) n = 2;
   for (let i = 0; i < n; i++) {
     const w = { snowman: 1, rock: 0.3 + 0.8 * t, tree: 0.2 + 0.9 * t, ice: cs > tune.easyUntil ? 0.25 + 0.5 * t : 0 };
@@ -559,10 +656,35 @@ function spawnChunk(cs) {
     addEnt(kind, state.nextPad, padX(kind));
     state.nextPad += tune.padGap * (1 + (rng() * 2 - 1) * tune.padJitter);
   }
-  if (rng() < tune.fishChance && lanes.length) {
+  if (rng() < tune.fishChance && lanes.length && cs >= tune.firstChunk + tune.diffFishFrom * hard()) { // harder: the first fish lie farther down
     const x0 = take(), x1 = clamp(x0 + (rng() - 0.5) * 6, -tune.trackHalf + 1, tune.trackHalf - 1), gold = rng() < tune.goldFishChance;
     for (let k = 0; k < 5; k++) addEnt(gold && k === 4 ? 'gold' : 'fish', cs - 9 + k * 4.5, lerp(x0, x1, k / 4));
   }
+}
+
+// ---- Picking the difficulty: a row of five on the title and the results screen ----------------
+const TITLE_DIFF = 698, RESULT_DIFF = 1124; // top of the row
+const DIFF_CELL = (i, y) => ({ x: 22 + i * 137, y, w: 128, h: 106 });
+/** A tap on the row at `y` (or keys 1 to 5 where they are free) picks a difficulty. True when it took the tap. */
+function tapDiff(y0, keys = true) {
+  if (keys) DIFFS.forEach((d, i) => { if (pressed('Digit' + (i + 1))) pickDiff(i + 1); });
+  let hitOne = false;
+  DIFFS.forEach((d, i) => { if (takeTap((x, y) => inR(DIFF_CELL(i, y0), x, y))) { pickDiff(i + 1); hitOne = true; } });
+  return hitOne;
+}
+function drawDiff(y0) {
+  const on = save.diff - 1;
+  for (const i of [0, 1, 2, 3, 4].filter(n => n !== on).concat(on)) { // the picked one last, over its neighbours
+    const d = DIFFS[i], c = DIFF_CELL(i, y0), k = i === on, im = UI[`diff-${i + 1}${k ? '' : '-off'}`];
+    ctx.save(); ctx.translate(c.x + c.w / 2, c.y + c.h); if (k) ctx.scale(1.1, 1.1); // from the bottom up, so the picked one stands taller
+    if (im.complete && im.naturalWidth) { const h = c.w * im.naturalHeight / im.naturalWidth; drawPx(im, -c.w / 2, -h, c.w, h); }
+    text(d.name, 0, -45, fitSize(d.name, 25, 86), k ? '#ffffff' : '#d5dde8');
+    const s = `×${num(diffFish(i + 1))}`; drawFishIcon(-22, -19, 0.52); text(s, -7, -18, 21, k ? '#fff6d6' : '#d5dde8', 'left', 'rgba(20,24,40,0.85)');
+    ctx.restore();
+  }
+  const n = DIFFS[on].need, s = n ? `권장: 파츠 Lv${n}+` : '권장: 처음부터', im = UI['diff-ribbon'];
+  if (im.complete && im.naturalWidth) { const w = 280, h = w * im.naturalHeight / im.naturalWidth; drawPx(im, W / 2 - w / 2, y0 + 107, w, h); }
+  text(s, W / 2, y0 + 127, fitSize(s, 22, 190), '#6b3a1c');
 }
 
 // ---- Scenes -------------------------------------------------------------------------------
@@ -573,21 +695,22 @@ function reset() {
   seed = Number(params.get('seed')) || ((Date.now() ^ Math.imul(++runCount, 0x9E3779B1)) >>> 0) || CONFIG.seed;
   if (state) for (const e of state.ents) scene3.remove(e.mesh);
   // state.gained: what this run gained, the high the ending shows.
-  state = { t: 0, score: 0, gained: '', s: 0, x: 0, v: 0, vx: 0, h: 0, vy: 0, air: false, pull: 0, aim: 0, charging: false,
+  state = { diff: save.diff, t: 0, score: 0, gained: '', s: 0, x: 0, v: 0, vx: 0, h: 0, vy: 0, air: false, pull: 0, aim: 0, charging: false,
     steer: 0, vd: 0, nextPad: tune.firstPad, ents: [], spawnedTo: tune.firstChunk, fish: 0, fishF: 0, endT: 0, tumble: 0, shake: 0, boostT: 0, onIce: false, won: false,
     newBest: false, launched: false, maxV: 0, jumpKmh: 0, knock: 0 };
 }
 function runEnd(won) {
   state.won = won; state.score = Math.floor(state.s);
   save.fish += state.fish;
-  if (state.s > save.best) { state.newBest = save.best > 0; save.best = Math.floor(state.s); }
-  if (won) save.won = true;
+  if (state.s > bestOf(state.diff)) { state.newBest = bestOf(state.diff) > 0; setBest(state.diff, Math.floor(state.s)); }
+  if (won) { save.won = true; save.partFree += tune.partFree + tune.diffFree * hard(); }
   writeSave();
   state.gained = won ? '생선 시장 도착!' : `${fmt(state.s)} m`;
   events.push({ type: won ? 'win' : 'stop', s: Math.floor(state.s), fish: state.fish });
   if (won) SFX.win(); else SFX.stop();
   // At the fish market: the special shop first, while any kind has a tier left to open.
   scene = won && SLED_KINDS.some(k => save.sledTier[k.id] < tune.specialTiers) ? 'market' : 'results';
+  if (won && scene === 'results') openParts('results');
   marketPick = null; ptr.taps.length = 0;
 }
 let marketPick = null; // the kind just raised in the special shop, and how long ago
@@ -627,8 +750,9 @@ const scenes = {
   title: {
     update() {
       corner();
-      if (pressed('KeyC') || takeTap((x, y) => x > W / 2 - 310 && x < W / 2 - 10 && Math.abs(y - 880) < 55)) { openCats('title'); return; }
-      if (pressed('KeyS') || takeTap((x, y) => x > W / 2 + 10 && x < W / 2 + 310 && Math.abs(y - 880) < 55)) { openSleds('title'); return; }
+      if (pressed('KeyC') || takeTap((x, y) => x > W / 2 - 310 && x < W / 2 - 10 && Math.abs(y - 917) < 55)) { openCats('title'); return; }
+      if (pressed('KeyS') || takeTap((x, y) => x > W / 2 + 10 && x < W / 2 + 310 && Math.abs(y - 917) < 55)) { openSleds('title'); return; }
+      if (tapDiff(TITLE_DIFF)) return;
       if (pressed('Enter') || pressed('Space') || ptr.taps.length) { ptr.taps.length = 0; reset(); scene = 'aim'; hit.delete('Space'); }
     },
     draw() {
@@ -639,9 +763,10 @@ const scenes = {
       { const s = '생선 시장까지 5,000 m', sw = (fitSize(s, 34, 9999), ctx.measureText(save.lang === 'en' ? en(s) : s).width);
         drawFishIcon(W / 2 + 20 - sw / 2 - 40, 345, 1.4); text(s, W / 2 + 20, 345, 34, '#fff6d6', 'center', '#2a5d9a'); }
       CONTROLS.forEach((c, i) => text(c, W / 2, 470 + i * 52, 27, '#ffffff', 'center', 'rgba(20,50,90,0.8)'));
-      text(`최고 ${fmt(save.best)} m · 생선 ${fmt(save.fish)}`, W / 2, 720, 32, '#fff6d6', 'center', '#2a5d9a');
-      catButton(W / 2 - 310, 825, 300, 110);
-      sledButton(W / 2 + 10, 825, 300, 110);
+      drawDiff(TITLE_DIFF);
+      text(`최고 ${fmt(bestOf(save.diff))} m · 생선 ${fmt(save.fish)}`, W / 2, 674, 32, '#fff6d6', 'center', '#2a5d9a');
+      catButton(W / 2 - 310, 862, 300, 110);
+      sledButton(W / 2 + 10, 862, 300, 110);
       const pulse = 1 + 0.04 * Math.sin(clock.now() * 4);
       ctx.save(); ctx.translate(W / 2, H - 230); ctx.scale(pulse, pulse);
       slice9('btn-orange', -175, -58, 350, 116, 60);
@@ -718,11 +843,11 @@ const scenes = {
       // Along the slope.
       if (state.air) {
         state.h += state.vy * dt; state.vy -= tune.gravity * dt;
-        state.v -= tune.drag * state.v * state.v * dt;
+        state.v -= tune.drag * slowKeep() * state.v * state.v * dt;
         if (state.h <= 0) { state.h = 0; state.air = false; state.vy = 0; SFX.land(); state.shake = 0.12; events.push({ type: 'land', s: Math.floor(state.s) }); }
       } else {
-        let f = frictionNow() * (ice ? tune.iceFriction : 1) * (state.v < tune.slowSpeed ? tune.slowFrictionMul : 1);
-        state.v = Math.max(0, state.v - (f + tune.drag * state.v * state.v) * dt);
+        let f = frictionNow() * slowKeep() * (ice ? tune.iceFriction : 1) * (state.v < tune.slowSpeed ? tune.slowFrictionMul : 1);
+        state.v = Math.max(0, state.v - (f + tune.drag * slowKeep() * state.v * state.v) * dt);
       }
       const prev = state.s; state.s += state.v * dt; state.vd += state.v * viewK() * dt;
       state.maxV = Math.max(state.maxV, state.v);
@@ -733,7 +858,7 @@ const scenes = {
       for (const e of state.ents) {
         if (e.fly) continue;
         const k = KIND[e.kind];
-        const near = Math.abs(state.x - e.x) < (PAD_W[e.kind] ? PAD_W[e.kind] * tune.padWide / 2 * 0.95 : e.kind === 'ice' ? k.r * tune.iceWide : k.r) + 0.55;
+        const near = Math.abs(state.x - e.x) < (PAD_W[e.kind] ? PAD_W[e.kind] * tune.padWide / 2 * 0.95 : e.kind === 'ice' ? k.r * tune.iceWide : k.r + (e.kind === 'fish' || e.kind === 'gold' ? tune.partMagnet * partLv('magnet') : 0)) + 0.55;
         if (e.kind === 'ice') { if (near && Math.abs(state.s - e.s) < tune.iceLong / 2) { if (!e.done) { e.done = true; SFX.ice(); } state.onIce = true; } continue; }
         if (e.done || !near) continue;
         if (!(prev < e.s + k.len / 2 && state.s >= e.s - k.len / 2)) continue;
@@ -745,14 +870,16 @@ const scenes = {
         if (e.kind === 'boost' && !state.air) {
           e.done = true; state.v = Math.min(tune.maxSpeed, state.v + boostNow()); state.boostT = 0.8; SFX.boost(); buzz(30); events.push({ type: 'boost', s: Math.floor(e.s) });
         } else if (e.kind === 'ramp' && !state.air) {
-          e.done = true; state.air = true; state.jumpKmh = state.v * 3.6; state.vy = Math.min(state.v * tune.rampLift, tune.rampMaxVy); state.h = 0.05; SFX.jump(); events.push({ type: 'jump', s: Math.floor(e.s) });
+          e.done = true; state.air = true;
+          if (partLv('ramp')) { state.v = Math.min(tune.maxSpeed, state.v + tune.partRamp * partLv('ramp')); state.boostT = 0.6; SFX.boost(); } // the ramp part: a jump that speeds up
+          state.jumpKmh = state.v * 3.6; state.vy = Math.min(state.v * tune.rampLift, tune.rampMaxVy); state.h = 0.05; SFX.jump(); events.push({ type: 'jump', s: Math.floor(e.s) });
         } else if (e.kind === 'fish' || e.kind === 'gold') {
-          e.done = true; e.fly = { t: 0, vx: 0, vy: 6, vz: -state.v * tune.viewScale, spin: 8 }; state.fishF += (e.kind === 'gold' ? 5 : 1) * fishGain(); state.fish = Math.floor(state.fishF + 1e-9);
+          e.done = true; e.fly = { t: 0, vx: (state.x - e.x) * 4, vy: 6, vz: -state.v * tune.viewScale, spin: 8 }; state.fishF += (e.kind === 'gold' ? 5 : 1) * fishGain() * diffFish(state.diff); state.fish = Math.floor(state.fishF + 1e-9);
           (e.kind === 'gold' ? SFX.gold : SFX.fish)(); events.push({ type: e.kind, s: Math.floor(e.s) });
         } else if (e.kind === 'snowman' || e.kind === 'rock' || e.kind === 'tree') {
           // q: 0 head-on, 1 just grazing the edge. A graze loses less speed and pushes the sled off to the other side.
           const q = clamp(Math.abs(state.x - e.x) / (k.r + 0.55), 0, 1), side = Math.sign(state.x - e.x) || 1;
-          const keep = (base) => base + (1 - base) * tune.glanceSave * q;
+          const keep = (base) => 1 - Math.min(1, (1 - base) * (1 + tune.diffCrash * hard())) * (1 - tune.glanceSave * q) * (1 - tune.partBody * partLv('body'));
           state.knock = tune.glanceTime * q;
           if (e.kind === 'snowman') {
           e.done = true; state.v *= keep(tune.snowmanKeep); state.vx = side * tune.glanceBounce * q; state.shake = 0.3; SFX.bump(); buzz(70);
@@ -822,6 +949,7 @@ const scenes = {
       UPS.forEach((u, i) => { if (pressed('Digit' + (i + 1))) buy(u.id); });
       if (pressed('KeyC')) { openCats('results'); return; }
       if (pressed('KeyS')) { openSleds('results'); return; }
+      if (tapDiff(RESULT_DIFF, false)) return;
       for (const b of buttons) if (takeTap((x, y) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h)) {
         if (b.act === 'again') { again(); return; } if (b.act === 'cats') { openCats('results'); return; }
         if (b.act === 'sleds') { openSleds('results'); return; } buy(b.act); }
@@ -837,7 +965,7 @@ const scenes = {
       text(state.won ? '생선 시장 도착!' : '멈췄다!', W / 2, py + 70, 54, state.won ? '#e07a10' : '#2a5d9a');
       text(`${fmt(state.s)} m`, W / 2, py + 165, 92, '#1d3d6b');
       if (state.newBest) { ctx.fillStyle = '#ff5a3a'; rrect(W / 2 + 150, py + 115, 120, 46, 23); ctx.fill(); text('최고!', W / 2 + 210, py + 139, 28, '#fff'); }
-      text(`최고 ${fmt(save.best)} m`, W / 2, py + 245, 30, '#5a7aa6');
+      text(`${DIFFS[state.diff - 1].name} · 최고 ${fmt(bestOf(state.diff))} m`, W / 2, py + 245, 30, DIFFS[state.diff - 1].color);
       drawFishIcon(W / 2 - 150, py + 305, 1.1); text(`+${state.fish}  ·  보유 ${fmt(save.fish)}`, W / 2 + 20, py + 305, 34, '#1d3d6b');
       buttons = [];
       UPS.forEach((u, i) => {
@@ -864,6 +992,7 @@ const scenes = {
       sledButton(px + 480, ay - 6, 116, 108, true);
       buttons.push({ x: px + 480, y: ay, w: 116, h: 96, act: 'sleds' });
       text('1·2·3: 강화 · C: 고양이 · S: 썰매 · Enter: 다시', W / 2, py + 935, 24, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
+      drawDiff(RESULT_DIFF);
       drawCorner();
     },
   },
@@ -1026,7 +1155,7 @@ scenes.cats = {
       ctx.fillStyle = on ? '#fff3dc' : own ? '#eef5ff' : c.rare ? '#d9cdea' : '#c9d6e6'; rrect(r.x, r.y, r.w, r.h, 22); ctx.fill();
       if (on) { ctx.lineWidth = 7; ctx.strokeStyle = '#ff8a1a'; rrect(r.x, r.y, r.w, r.h, 22); ctx.stroke(); }
       const im = own ? CAT_IMG[c.id] : fogged(c.id);
-      if (im && (im.width || im.naturalWidth)) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; ctx.drawImage(im, r.x + 8, r.y + 12, 144 * iw / ih, 144); }
+      if (im && (im.width || im.naturalWidth)) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; drawPx(im, r.x + 8, r.y + 12, 144 * iw / ih, 144); }
       if (!own) text('?', r.x + 55, r.y + 86, 56, '#ffffff', 'center', 'rgba(90,110,150,0.55)');
       const tx = r.x + 108, room = r.w - 114;
       text(own ? c.name : '???', tx, r.y + 30, fitSize(own ? c.name : '???', 26, room), own ? '#1d3d6b' : '#7f8fa8', 'left');
@@ -1066,7 +1195,7 @@ scenes.cats = {
       ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, 640); ctx.scale(s, s);
       if (catFlash.cat) {
         slice9('panel', -230, -200, 460, 400, 80);
-        const im = CAT_IMG[catFlash.cat]; if (im.complete && im.naturalWidth) ctx.drawImage(im, -170 * im.naturalWidth / im.naturalHeight / 2, -165, 170 * im.naturalWidth / im.naturalHeight, 170);
+        const im = CAT_IMG[catFlash.cat]; if (im.complete && im.naturalWidth) drawPx(im, -170 * im.naturalWidth / im.naturalHeight / 2, -165, 170 * im.naturalWidth / im.naturalHeight, 170);
         text(CAT_BY[catFlash.cat].name, 0, 52, 52, '#7a5aa6');
         text(catFlash.isNew ? '새 고양이' : `${STARS(catFlash.lv)} UP`, 0, 118, catFlash.isNew ? 34 : 30, catFlash.isNew ? '#e07a10' : '#f0a020');
       } else {
@@ -1109,7 +1238,7 @@ function drawOdds() {
 function catButton(x, y, w, h, small = false) {
   slice9('btn-blue', x, y, w, h, 60);
   const im = CAT_IMG[save.cat], ih = h - 24, iw = ih * (im.naturalWidth / im.naturalHeight || 2 / 3);
-  if (im.complete && im.naturalWidth) ctx.drawImage(im, small ? x + (w - iw) / 2 : x + 18, y + 10, iw, ih);
+  if (im.complete && im.naturalWidth) drawPx(im, small ? x + (w - iw) / 2 : x + 18, y + 10, iw, ih);
   if (small) return;
   const c = CAT_BY[save.cat], sk = save.skills[save.cat];
   text(c.name, x + 100, y + h / 2 - (sk ? 18 : 0), 36, '#ffffff', 'left', '#1c5e9a');
@@ -1124,13 +1253,14 @@ function drawSledImg(k, x, y, h, locked = false) {
   const im = UI[locked ? 'sled-back-lock' : k ? `sled-back-${k}` : 'sled-back'];
   if (!(im && im.complete && im.naturalWidth)) return;
   const w = h * im.naturalWidth / im.naturalHeight;
-  ctx.save(); if (locked) ctx.globalAlpha = 0.5; ctx.drawImage(im, x - w / 2, y - h / 2, w, h); ctx.restore();
+  ctx.save(); if (locked) ctx.globalAlpha = 0.5; drawPx(im, x - w / 2, y - h / 2, w, h); ctx.restore();
 }
 /** A button showing the riding sled: opens the sleds screen. */
 function sledButton(x, y, w, h, small = false) {
   slice9('btn-blue', x, y, w, h, 60);
   const r = rideNow();
   drawSledImg(r && r.k, small ? x + w / 2 : x + 66, y + h / 2, h - 30);
+  if (partNews()) newsDot(x + w - 8, y + 10);
   if (small) return;
   const n = r ? SLED_BY[r.k].name : '기본 썰매', room = w - 136;
   text(n, x + 126, y + h / 2 - (r ? 18 : 0), fitSize(n, 30, room), '#ffffff', 'left', '#1c5e9a');
@@ -1146,7 +1276,7 @@ scenes.market = {
     corner(); if (scene !== 'market') return;
     if (marketPick) {
       marketPick.t += dt;
-      if (marketPick.t > 1.8 || (marketPick.t > 0.4 && (ptr.taps.length || pressed('Enter') || pressed('Space')))) { ptr.taps.length = 0; scene = 'results'; return; }
+      if (marketPick.t > 1.8 || (marketPick.t > 0.4 && (ptr.taps.length || pressed('Enter') || pressed('Space')))) { openParts('results'); return; }
       ptr.taps.length = 0; return;
     }
     SLED_KINDS.forEach((k, i) => { if (pressed('Digit' + (i + 1))) raiseSled(k.id); });
@@ -1190,6 +1320,7 @@ scenes.market = {
 // The sleds screen: the basic sled, then a row per kind with a card per tier. Opened tiers can be ridden.
 let sledsFrom = 'title';
 function openSleds(from) { sledsFrom = from; ptr.taps.length = 0; scene = 'sleds'; }
+const SL_PARTS = { x: 290, y: 66, w: 230, h: 92 }; // to the parts shop
 const SL_BASE = { x: 30, y: 175, w: 660, h: 135 };
 const SL_CARD = (i, j) => { const n = tune.specialTiers, w = (660 - (n - 1) * 10) / n; return { x: 30 + j * (w + 10), y: 375 + i * 240, w, h: 180 }; };
 /** Ride kind `k` at tier `t` if it is open; null is the basic sled. */
@@ -1200,6 +1331,7 @@ function pickSled(k, t) {
 scenes.sleds = {
   update() {
     if (takeTap((x, y) => x > W - 96 && y < 96)) { openOptions(); return; }
+    if (pressed('KeyT') || takeTap((x, y) => inR(SL_PARTS, x, y))) { openParts(sledsFrom); return; }
     if (pressed('Digit0')) pickSled(null);
     if (pressed('Escape') || pressed('Backspace')) { scene = sledsFrom; return; }
     if (pressed('Enter') || pressed('Space')) { again(); return; }
@@ -1216,6 +1348,7 @@ scenes.sleds = {
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = 'rgba(12,34,70,0.6)'; ctx.fillRect(0, 0, W, H);
     icon('sled', 70, 110, 76); text('썰매', 120, 110, 56, '#ffffff', 'left', '#2a5d9a');
+    { const b = SL_PARTS; slice9('btn-orange', b.x, b.y, b.w, b.h, 50); partPic('blade', partLv('blade') || 1, b.x + 54, b.y + b.h / 2, 66); text('파츠', b.x + 142, b.y + b.h / 2 + 1, fitSize('파츠', 38, 120), '#ffffff', 'center', '#b2470a'); if (partNews()) newsDot(b.x + b.w - 8, b.y + 10); }
     const r0 = rideNow();
     // The basic sled.
     let r = SL_BASE, on = !r0;
@@ -1247,6 +1380,104 @@ scenes.sleds = {
     drawCorner();
   },
 };
+
+// ---- The parts shop: five kinds down, five levels across; draw, merge two, or merge every spare -------
+let partsFrom = 'title', partPick = [], partFlash = null;
+function openParts(from) { partsFrom = from; partPick = []; partFlash = null; ptr.taps.length = 0; scene = 'parts'; }
+const PT_ROW = (i) => ({ x: 30, y: 172 + i * 126, w: 660, h: 118 });
+const PT_CELL = (i, j) => ({ x: 338 + j * 69, y: PT_ROW(i).y + 11, w: 64, h: 96 });
+const PT_BTN = { merge: { x: 440, y: 812, w: 250, h: 106 }, draw: { x: 30, y: 940, w: 325, h: 126 }, all: { x: 365, y: 940, w: 325, h: 126 } };
+const nope = () => tone(140, 0.12, 'square', 0.12);
+/** Puts one part on the merging table; a part of another level starts the table anew, a third one too. */
+function pickPart(id, l) {
+  const same = partPick.filter(p => p.id === id && p.l === l).length;
+  if (save.parts[id][l - 1] < 1) return nope();
+  if (partPick.length === 2 || (partPick.length && partPick[0].l !== l) || same >= save.parts[id][l - 1]) partPick = [];
+  partPick.push({ id, l }); tone(520, 0.08, 'triangle', 0.1);
+}
+function showPart(r, how) { if (!r) return nope(); partFlash = { ...r, how, t: 0 }; partPick = []; if (r.l >= 4) SFX.win(); else SFX.buy(); buzz(r.l >= 4 ? 80 : 30); }
+scenes.parts = {
+  update(dt) {
+    if (partFlash) partFlash.t += dt;
+    if (takeTap((x, y) => x > W - 96 && y < 96)) { openOptions(); return; }
+    const out = () => { ptr.taps.length = 0; scene = partsFrom; };
+    if (pressed('Escape') || pressed('Backspace')) return out();
+    if (pressed('Enter') || pressed('Space')) { again(); return; }
+    if (pressed('KeyG')) showPart(drawPart(), 'draw');
+    if (pressed('KeyF')) showPart(mergeAll(), 'all');
+    for (const [x, y] of ptr.taps) {
+      PARTS.forEach((p, i) => { for (let j = 0; j < PART_MAX; j++) if (inR(PT_CELL(i, j), x, y)) pickPart(p.id, j + 1); });
+      if (inR(PT_BTN.merge, x, y)) showPart(partPick.length === 2 ? mergeParts(partPick[0].id, partPick[1].id, partPick[0].l) : null, 'merge');
+      if (inR(PT_BTN.draw, x, y)) showPart(drawPart(), 'draw');
+      if (inR(PT_BTN.all, x, y)) showPart(mergeAll(), 'all');
+      if (y > 1100 && y < 1220 && x > 40 && x < 260) return out();
+      if (y > 1100 && y < 1220 && x > 290 && x < 680) { ptr.taps.length = 0; again(); return; }
+    }
+    ptr.taps.length = 0; ptr.released = false;
+  },
+  draw() {
+    render3d();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(12,34,70,0.6)'; ctx.fillRect(0, 0, W, H);
+    partPic('blade', 5, 70, 110, 84); text('썰매 파츠', 120, 110, fitSize('썰매 파츠', 50, 220), '#ffffff', 'left', '#2a5d9a');
+    drawFishIcon(375, 110, 1.1); text(fmt(save.fish), 408, 110, fitSize(fmt(save.fish), 40, 120), '#fff6d6', 'left', '#2a5d9a');
+    PARTS.forEach((p, i) => {
+      const r = PT_ROW(i), on = partLv(p.id);
+      ctx.fillStyle = on ? '#eef5ff' : '#c9d6e6'; rrect(r.x, r.y, r.w, r.h, 22); ctx.fill();
+      ctx.globalAlpha = on ? 1 : 0.55; partPic(p.id, on || 1, r.x + 54, r.y + r.h / 2, 92); ctx.globalAlpha = 1;
+      text(p.name, r.x + 104, r.y + 38, fitSize(p.name, 30, 195), '#1d3d6b', 'left');
+      const s = on ? p.note(on) : p.note(1); text(s, r.x + 104, r.y + 80, fitSize(s, 24, 195), on ? '#2f9a55' : '#7f8fa8', 'left');
+      for (let j = 0; j < PART_MAX; j++) {
+        const c = PT_CELL(i, j), n = save.parts[p.id][j], worn = on === j + 1, k = partPick.filter(q => q.id === p.id && q.l === j + 1).length;
+        ctx.fillStyle = k ? '#ffd98a' : worn ? '#fff3dc' : n ? '#ffffff' : 'rgba(120,145,175,0.35)'; rrect(c.x, c.y, c.w, c.h, 14); ctx.fill();
+        if (worn || k) { ctx.lineWidth = 5; ctx.strokeStyle = k ? '#e0442a' : '#ff8a1a'; rrect(c.x, c.y, c.w, c.h, 14); ctx.stroke(); }
+        text(`Lv${j + 1}`, c.x + c.w / 2, c.y + 14, 19, n ? p.color : '#8798b0');
+        ctx.globalAlpha = n ? 1 : 0.22; partPic(p.id, j + 1, c.x + c.w / 2, c.y + 48, 58); ctx.globalAlpha = 1;
+        if (worn) text('장착', c.x + c.w / 2, c.y + 84, fitSize('장착', 17, c.w - 8), '#e07a10');
+        if (n > 1 && worn) text(`×${n}`, c.x + c.w - 5, c.y + 64, fitSize(`×${n}`, 20, 40), '#1d3d6b', 'right', '#ffffff');
+        else if (n && !worn) text(`×${n}`, c.x + c.w / 2, c.y + 84, fitSize(`×${n}`, 21, c.w - 8), '#1d3d6b');
+      }
+    });
+    // The merging table: two of one level make one of the next, of any kind.
+    ctx.fillStyle = 'rgba(238,245,255,0.95)'; rrect(30, 812, 400, 106, 22); ctx.fill();
+    for (let i = 0; i < 2; i++) {
+      const q = partPick[i], x = 90 + i * 125;
+      ctx.fillStyle = q ? '#fff3dc' : '#d5e0ee'; rrect(x - 46, 822, 92, 86, 14); ctx.fill();
+      if (q) { partPic(q.id, q.l, x, 853, 62); text(`Lv${q.l}`, x, 894, 21, PART_BY[q.id].color); } else text('?', x, 866, 40, '#9fb3cc');
+    }
+    text('+', 152, 866, 36, '#5a7aa6'); text('▶', 288, 866, 28, '#5a7aa6');
+    ctx.fillStyle = '#e2d8f5'; rrect(318, 822, 100, 86, 14); ctx.fill();
+    text('?', 368, 850, 40, '#7a5aa6'); text(partPick.length ? `Lv${Math.min(PART_MAX, partPick[0].l + 1)}` : 'Lv+1', 368, 890, 22, '#7a5aa6');
+    let b = PT_BTN.merge; const two = partPick.length === 2;
+    slice9(two ? 'btn-orange' : 'btn-off', b.x, b.y, b.w, b.h, 60); text('합성', b.x + b.w / 2, b.y + b.h / 2 + 2, 40, '#ffffff', 'center', two ? '#b2470a' : null);
+    // Draw a part, and merge every spare.
+    b = PT_BTN.draw; const open = partsOpen(), free = save.partFree > 0, can = open && (free || save.fish >= tune.partCost);
+    slice9(can ? 'btn-orange' : 'btn-off', b.x, b.y, b.w, b.h, 60); text('파츠 뽑기', b.x + b.w / 2, b.y + 42, 34, '#ffffff', 'center', can ? '#b2470a' : null);
+    if (!open) { icon('market', b.x + 62, b.y + 88, 44); text('도착 후 열림', b.x + b.w / 2 + 22, b.y + 88, fitSize('도착 후 열림', 25, 200), '#ffffff'); }
+    else if (free) text(`무료 ${save.partFree}회`, b.x + b.w / 2, b.y + 88, 30, '#fff6d6', 'center', can ? '#b2470a' : null);
+    else { drawFishIcon(b.x + b.w / 2 - 40, b.y + 88, 0.8); text(fmt(tune.partCost), b.x + b.w / 2 + 14, b.y + 88, 30, '#ffffff'); }
+    b = PT_BTN.all; const go = anyPartMerge();
+    slice9(go ? 'btn-blue' : 'btn-off', b.x, b.y, b.w, b.h, 60); text('자동 합성', b.x + b.w / 2, b.y + 42, 34, '#ffffff', 'center', go ? '#1c5e9a' : null);
+    text('남는 파츠만', b.x + b.w / 2, b.y + 88, fitSize('남는 파츠만', 25, 260), '#ffffff', 'center', go ? '#1c5e9a' : null);
+    slice9('btn-blue', 40, 1100, 220, 116, 60); text('뒤로', 150, 1160, 40, '#ffffff', 'center', '#1c5e9a');
+    slice9('btn-orange', 290, 1100, 390, 116, 60); text('출발', 485, 1160, 46, '#ffffff', 'center', '#b2470a');
+    text(`뽑기 Lv1 ${pct(1 - tune.partLv2)}% · Lv2 ${pct(tune.partLv2)}% · 종류 ${pct(1 / PARTS.length)}%씩`, W / 2, 1250, 23, '#ffffff', 'center', 'rgba(20,50,90,0.8)');
+    if (partFlash && partFlash.t < 1.5) {
+      const f = partFlash, p = PART_BY[f.id], s = 1 + 0.25 * Math.max(0, 1 - f.t * 5), a = Math.min(1, (1.5 - f.t) * 3);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, 480); ctx.scale(s, s);
+      slice9('panel', -210, -200, 420, 400, 80); partPic(f.id, f.l, 0, -88, 160);
+      text(p.name, 0, 20, fitSize(p.name, 42, 340), '#1d3d6b'); text(`Lv${f.l}`, 0, 68, 38, p.color);
+      text(f.how === 'all' ? `합성 ${f.n}회` : p.note(f.l), 0, 114, 26, '#2f9a55'); ctx.restore();
+    }
+    drawCorner();
+  },
+};
+/** A red dot: something to draw for free or to merge. */
+function newsDot(x, y) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#ff3b30'; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill(); }
+const PART_IMG = {}; // the user's pictures: a kind's look at each level
+for (const p of PARTS) for (let l = 1; l <= PART_MAX; l++) { const im = PART_IMG[p.id + l] = new Image(); im.src = `assets/px/part-${p.id}-${l}.png`; }
+/** The picture of part kind `id` at level `l`, centred at (x, y), `size` wide. */
+function partPic(id, l, x, y, size) { const im = PART_IMG[id + l]; if (im.complete && im.naturalWidth) drawPx(im, x - size / 2, y - size / 2, size, size); }
 
 // ---- Drawing: the 3D view and the HUD -------------------------------------------------------
 function placeWorld() {
@@ -1290,11 +1521,12 @@ function placeWorld() {
   cat.rotation.z = state.tumble > 0 ? Math.sin(state.tumble * 14) * 0.5 : 0;
   cat.position.y = tune.catSeat + ph / 2 + (state.air ? 0.25 : 0) + (scene === 'play' ? Math.abs(Math.sin(state.t * 9)) * Math.min(state.v, 20) * 0.004 : 0);
   sling.visible = state.s < 60;
+  const pulling = scene === 'aim' || scene === 'title';
   for (const b of sling.userData.bands) {
-    const to = new THREE.Vector3(state.x + (b.userData.from.x > 0 ? 0.45 : -0.45) * tune.sledWidth, 0.75, (scene === 'aim' || scene === 'title') ? back + 1.0 : 1.0);
-    const from = b.userData.from; b.position.copy(from);
-    if (scene === 'aim' || scene === 'title') { b.lookAt(to); b.scale.set(1, 1, from.distanceTo(to)); b.visible = true; }
-    else { b.lookAt(new THREE.Vector3(0, from.y, from.z)); b.scale.set(1, 1, Math.abs(from.x)); }
+    const from = b.userData.from;
+    // Pulled: hooked to the sled's sides. Let go: slack across the gap between the posts.
+    if (pulling) layBand(b, from, bandTo.set(state.x + (from.x > 0 ? 0.45 : -0.45) * tune.sledWidth, 0.75, back + 1.0), Math.ceil(state.pull * 10 - 1e-6), true);
+    else layBand(b, from, bandTo.set(0, from.y - 0.15, from.z), 3, false);
   }
   // Boost pads glow; fish turn.
   for (const e of state.ents) {
@@ -1332,14 +1564,26 @@ function render3d() { placeWorld(); renderer.render(scene3, camera); }
 
 // The user's menu pictures, drawn on the 2D layer.
 const UI = {};
-['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/ui-${n}.png`; });
-const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/cat7f-${c.id}.png`; }); // cats facing us: the cats screen and buttons
-['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel', 'sled-back', 'sled-back-power', 'sled-back-sled', 'sled-back-boost', 'sled-back-lock'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/${n}.png`; });
-function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) ctx.drawImage(im, x - size / 2, y - size / 2, size, size); }
+['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear', 'full', 'full-on'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/px/ic-${n}.png`; });
+const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/px/${c.id}-front.png`; }); // cats facing us: the cats screen and buttons
+['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel', 'sled-back', 'sled-back-power', 'sled-back-sled', 'sled-back-boost', 'sled-back-lock', 'diff-ribbon', ...[1, 2, 3, 4, 5].flatMap(i => [`diff-${i}`, `diff-${i}-off`])].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/px/${n}.png`; });
+/** Draws a pixel-art picture: hard pixels when it is drawn bigger than it is, smoothed only when it is drawn smaller. */
+function drawPx(im, x, y, w, h) {
+  const m = ctx.getTransform(), iw = im.naturalWidth || im.width;
+  ctx.imageSmoothingEnabled = Math.hypot(m.a, m.b) * w < iw; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(im, x, y, w, h);
+}
+function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) drawPx(im, x - size / 2, y - size / 2, size, size); }
+const SLICE_PX = 3; // button and panel pictures are pixel art at a third of the size their edges are given in
 function slice9(name, x, y, w, h, edge) { // stretch a button or panel picture without stretching its corners
   const im = UI[name]; if (!(im.complete && im.naturalWidth)) return;
-  const iw = im.naturalWidth, ih = im.naturalHeight, e = Math.min(edge, iw / 2, ih / 2), d = Math.min(e * h / ih * 1.6, w / 2, h / 2, e);
-  const sx = [0, e, iw - e, iw], sy = [0, e, ih - e, ih], dx = [x, x + d, x + w - d, x + w], dy = [y, y + d, y + h - d, y + h];
+  const iw = im.naturalWidth, ih = im.naturalHeight, e = Math.floor(Math.min(edge / SLICE_PX, iw / 2, ih / 2));
+  const d = Math.min(e * SLICE_PX * h / (ih * SLICE_PX) * 1.6, w / 2, h / 2, e * SLICE_PX);
+  ctx.imageSmoothingEnabled = false;
+  const sx = [0, e, iw - e, iw], sy = [0, e, ih - e, ih], m = ctx.getTransform();
+  // The pieces meet on whole screen pixels, or thin lines show between them.
+  const snapX = v => (Math.round(v * m.a + m.e) - m.e) / m.a, snapY = v => (Math.round(v * m.d + m.f) - m.f) / m.d;
+  const dx = [x, x + d, x + w - d, x + w].map(snapX), dy = [y, y + d, y + h - d, y + h].map(snapY);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
     ctx.drawImage(im, sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j], dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]);
 }
@@ -1360,7 +1604,7 @@ function drawHud(playing) {
   ctx.fillStyle = 'rgba(20,50,90,0.55)'; rrect(bx - 10, by - 16, bw + 20, 32, 16); ctx.fill();
   const prog = clamp(state.s / tune.goal, 0, 1);
   ctx.fillStyle = '#7fd0ff'; rrect(bx, by - 8, Math.max(16, bw * prog), 16, 8); ctx.fill();
-  if (save.best > 0) drawFlag(bx + bw * clamp(save.best / tune.goal, 0, 1), by - 4);
+  if (bestOf(state.diff) > 0) drawFlag(bx + bw * clamp(bestOf(state.diff) / tune.goal, 0, 1), by - 4);
   drawStall(bx + bw + 6, by - 30);
   drawCatHead(bx + bw * prog, by, 1.15);
   // Total distance, big in the middle under the course bar; speed bottom left while sliding.
@@ -1373,6 +1617,7 @@ function drawHud(playing) {
   }
   // Fish this run.
   drawFishIcon(70, 228, 1.2); text(`${state.fish}`, 110, 228, 40, '#fff6d6', 'left', '#2a5d9a');
+  { const d = DIFFS[state.diff - 1]; ctx.fillStyle = d.color; rrect(W - 210, 209, 170, 40, 20); ctx.fill(); const s = `${d.name} ×${num(diffFish(state.diff))}`; text(s, W - 125, 230, fitSize(s, 25, 152), '#ffffff'); }
   if (!playing) return;
   // Speed: paw and km/h, bottom right.
   if (state.onIce) text('얼음!', W / 2, 300, 44, '#c9f0ff', 'center', '#2a6d9a');
@@ -1390,16 +1635,7 @@ function drawCorner() { // mute, and pause while sliding
 /** The full-screen button, an ice tile like the other corner buttons: corners pointing out, or in when on. */
 function drawFullBtn(cx, cy, s) {
   if (!canFull) return;
-  const x = cx - s / 2, y = cy - s / 2, on = !!document.fullscreenElement;
-  ctx.fillStyle = '#f6efe0'; rrect(x, y, s, s, 14); ctx.fill();
-  ctx.fillStyle = '#cfe8f7'; rrect(x + 6, y + 6, s - 12, s - 12, 10); ctx.fill();
-  ctx.strokeStyle = '#2a5d9a'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const a = s * 0.16, b = s * 0.24;
-  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const px = cx + sx * b * (on ? 0.45 : 1), py = cy + sy * b * (on ? 0.45 : 1), dx = (on ? 1 : -1) * sx * a, dy = (on ? 1 : -1) * sy * a;
-    ctx.beginPath(); ctx.moveTo(px + dx, py); ctx.lineTo(px, py); ctx.lineTo(px, py + dy); ctx.stroke();
-  }
-  fullBtn = { x, y, w: s, h: s };
+  icon(document.fullscreenElement ? 'full-on' : 'full', cx, cy, s);
 }
 // Figures: every kind side by side, its name under it.
 let figGroup = null;

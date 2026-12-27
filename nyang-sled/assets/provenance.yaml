@@ -66,3 +66,18 @@
   tool: "made by the user in a web image tool from Claude's prompt, with a painted checkerboard background (art-src/sled-back.webp); background cleared and cropped by tools/cut-art.py"
   date: 2026-12-19
   ships: true
+- path: "assets/px/band-1.png ... band-10.png"
+  origin: you
+  tool: "made by the user in a web image tool from Claude's prompt on a green screen (art-src/bands.webp); keyed, cropped and shrunk to pixel art by tools/cut-parts.py"
+  date: 2026-12-27
+  ships: true
+- path: "assets/px/part-<blade|body|ramp|pad|magnet>-1.png ... -5.png"
+  origin: you
+  tool: "made by the user in a web image tool from Claude's prompt on a green screen (art-src/parts.webp); keyed, cropped and shrunk to pixel art by tools/cut-parts.py"
+  date: 2026-12-27
+  ships: true
+- path: "assets/px/diff-1.png ... diff-5.png, diff-1-off.png ... diff-5-off.png, diff-ribbon.png"
+  origin: you
+  tool: "made by the user in a web image tool from Claude's prompt on a magenta screen (art-src/difficulty.webp); keyed, cropped, shrunk and dimmed (-off) by tools/cut-difficulty.py"
+  date: 2026-12-27
+  ships: true
