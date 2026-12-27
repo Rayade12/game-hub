@@ -220,6 +220,12 @@ function drawWorld(t) {
     if (s.slow > 0) { ctx.globalAlpha = 0.8; for (let i = 0; i < 3; i++) skillIcon(ctx, 'frost', s.x + Math.cos(t * 2 + i * 2.1) * s.r * 2, s.y + Math.sin(t * 2 + i * 2.1) * s.r * 2, 10); ctx.globalAlpha = 1; }
     if (s.skill === 'gulp' && s.act > 0) { ctx.strokeStyle = '#7be0cf'; ctx.lineWidth = 4; for (let i = 0; i < 3; i++) { const k = 1 - ((t * 1.4 + i / 3) % 1); ctx.globalAlpha = 0.5 * (1 - k); ctx.beginPath(); ctx.arc(s.x, s.y, tune.gulpRange * k, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1; }
   }
+  for (const s of state.snakes) { // 약점: 문 쪽에게는 크고 빨간 과녁, 물린 나에게는 조심할 상대
+    if (!(s.weak > 0) || s.out > 0 || !seen(s.x, s.y, 120) || !(s.weakBy === state.me || s === me)) continue;
+    const mine = s.weakBy === state.me, r = s.r * 3.2 + 5 * Math.sin(t * 9), c = mine ? '#ff4b3a' : '#ffb03a', q = s.weak / tune.weakTime;
+    for (const [w, col] of [[11, 'rgba(20,10,8,.75)'], [6, c]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.arc(s.x, s.y, r, -Math.PI / 2, -Math.PI / 2 + TAU * q); ctx.stroke(); if (mine) for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + t; ctx.beginPath(); ctx.moveTo(s.x + Math.cos(a) * (r - 12), s.y + Math.sin(a) * (r - 12)); ctx.lineTo(s.x + Math.cos(a) * (r + 14), s.y + Math.sin(a) * (r + 14)); ctx.stroke(); } }
+    label('약점', s.x, s.y + r + 24, 24, c, 'center', '#1a1210', 900);
+  }
   for (const f of fx) drawFx(f, seen);
   for (const s of state.snakes) { // 이름과 파워: 나보다 세면 빨강, 약하면 초록
     if (s.out > 0 || !seen(s.x, s.y, 60)) continue;

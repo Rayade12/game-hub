@@ -8,7 +8,7 @@ let scene, T = 0;
 
 // ---- 저장: 이 브라우저, 그리고 허브 아이디 (account.js) --------------------------------------------------
 const SAVE_KEY = 'snake-dragon-save';
-const SAVE_BASE = { gold: 0, own: ['grass'], pick: 'grass', spd: 0, siz: 0, games: 0, wins: 0, best: 0, theme: 'night', mute: false, t: 0 };
+const SAVE_BASE = { gold: 0, own: ['grass'], pick: 'grass', spd: 0, siz: 0, games: 0, wins: 0, best: 0, theme: 'night', diff: 'easy', mute: false, t: 0 };
 const save = { ...SAVE_BASE };
 const ACCOUNT = params.get('manual') === '1' ? null : window.NyangAccount || null;
 let incoming = null; // 아이디 기록: 판이 끝나기를 기다립니다
@@ -19,6 +19,7 @@ function takeSave(d) {
   save.own = SNAKES.map(s => s.id).filter(id => id === 'grass' || (Array.isArray(save.own) && save.own.includes(id)));
   if (!save.own.includes(save.pick)) save.pick = 'grass';
   if (!THEMES[save.theme]) save.theme = 'night';
+  if (save.diff !== 'hard') save.diff = 'easy';
   theme = save.theme;
 }
 try { takeSave(JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { takeSave({}); }
@@ -30,7 +31,7 @@ function writeSave() {
 let goldHere = 0, gamesHere = 0, winsHere = 0; // 아이디 기록이 온 뒤 이 판에서 얻은 것
 function applyIncoming() {
   if (!incoming) return;
-  const d = incoming, keep = { theme: save.theme, mute: save.mute, best: Math.max(save.best, d.best || 0) }; incoming = null; ACCOUNT.took(d);
+  const d = incoming, keep = { theme: save.theme, diff: save.diff, mute: save.mute, best: Math.max(save.best, d.best || 0) }; incoming = null; ACCOUNT.took(d);
   takeSave({ ...d, ...keep, gold: (d.gold || 0) + goldHere, games: (d.games || 0) + gamesHere, wins: (d.wins || 0) + winsHere }); writeSave();
 }
 function startAccount() {
@@ -96,27 +97,28 @@ onEvent = (k, e) => {
     if (s.skill === 'dash') addFx('ring', s.x, s.y, { c: '#d9b3ff', r: 130, d: 0.4 });
     if (near) sfx.skill();
   } else if (k === 'block') { addFx('ring', e.s.x, e.s.y, { c: '#ffd257', r: 160, d: 0.5 }); addFx('word', e.s.x, e.s.y - 60, { s: '방어', c: '#ffd257', d: 0.8 }); sfx.block(); }
+  else if (k === 'end') { addFx('ring', e.s.x, e.s.y, { c: '#ffd257', r: 240, d: 0.6 }); addFx('word', e.s.x, e.s.y - 90, { s: `마무리 +${Math.round(tune.finish / 10)}`, c: '#ffd257', d: 1.3, size: e.s === me ? 46 : 28 }); if (e.s === me) { sfx.buy(); buzz([30, 30, 60]); cam.shake = 12; } }
   else if (k === 'finish') endMatch();
 };
 
 // ---- 판의 시작과 끝 -------------------------------------------------------------------------------------------------
 const AI_KINDS = ['hunter', 'greedy', 'careful', 'hunter', 'greedy', 'hunter', 'careful', 'greedy', 'hunter'];
-/** 사람들 뒤에 AI 를 채워 한 판의 자리를 만듭니다. */
-function makeInfo(people, me) {
+/** 사람들 뒤에 AI 를 채워 한 판의 자리를 만듭니다. easy: 업그레이드 없는 AI (혼자 하기의 쉬움만). */
+function makeInfo(people, me, easy = false) {
   const seats = people.map(p => ({ s: p.s, c: p.c })), sd = Math.floor(NET ? NET.now() : Date.now()) % 1000000007;
-  for (let i = 0; seats.length < tune.seats; i++) seats.push({ c: packSeat(SNAKES[(i * 3 + sd) % SNAKES.length].id, 1 + (i + sd) % 3, 1 + (i * 2 + sd) % 3), k: AI_KINDS[i % AI_KINDS.length] });
-  return { host: me, seats, seed: sd };
+  for (let i = 0; seats.length < tune.fill; i++) seats.push({ c: packSeat(SNAKES[(i * 3 + sd) % SNAKES.length].id, easy ? 0 : 1 + (i + sd) % 3, easy ? 0 : 1 + (i * 2 + sd) % 3), k: AI_KINDS[i % AI_KINDS.length] });
+  return easy ? { host: me, seats, seed: sd, easy } : { host: me, seats, seed: sd };
 }
 const mySeat = () => packSeat(save.pick, save.spd, save.siz);
 let paid = false, results = null;
 function begin(info, sid, solo) {
-  newMatch({ seats: info.seats, me: info.seats.findIndex(q => q.s === sid), seed: info.seed });
+  newMatch({ seats: info.seats, me: info.seats.findIndex(q => q.s === sid), seed: info.seed, easy: solo && !!info.easy });
   Object.assign(net, { role: solo || info.host === sid ? 'host' : 'guest', sid, host: info.host, solo, logN: 0, sendT: 0, fullT: 1, quiet: 0, n: 0, tried: 0, beat: 0 });
   judge = net.role === 'host'; const me = state.snakes[state.me]; cam.x = me.x; cam.y = me.y; cam.shake = 0; fx = []; stick = null; boostPad = null; mouse.on = false; paid = false; results = null; hintT = 9;
   scene = 'play'; sfx.go();
 }
 function soloMatch() {
-  leaveMatch(); const info = makeInfo([{ s: 'me', c: mySeat() }], 'me');
+  leaveMatch(); const info = makeInfo([{ s: 'me', c: mySeat() }], 'me', save.diff === 'easy');
   if (params.get('seed')) info.seed = Number(params.get('seed')); else if (params.get('manual') === '1') info.seed = CONFIG.seed;
   begin(info, 'me', true);
 }
@@ -268,6 +270,14 @@ function button(x, y, w, h, s, fn, o = {}) {
   const L = look(); box(ctx, x, y + 4, w, h, 14, 'rgba(0,0,0,.28)'); box(ctx, x, y, w, h, 14, o.fill || L.button, o.line || L.edge, 2.5);
   if (s) label(s, x + w / 2 + (o.dx || 0), y + h / 2 + 1, o.size || 26, o.text || L.buttonText); btns.push({ x, y, w, h, fn, quiet: o.quiet });
 }
+/** 혼자 하기의 난이도 전환. */
+function levels(x, y, w, h, size) {
+  const L = look(); box(ctx, x, y, w * 2, h, 14, L.panel, L.edge, 2.5);
+  for (const [i, k, s] of [[0, 'easy', '쉬움'], [1, 'hard', '어려움']]) {
+    const on = save.diff === k; if (on) box(ctx, x + i * w + 4, y + 4, w - 8, h - 8, 10, L.accent);
+    label(s, x + i * w + w / 2, y + h / 2 + 1, size, on ? (theme === 'night' ? '#1c1512' : '#fff') : L.sub); btns.push({ x: x + i * w, y, w, h, fn: () => { save.diff = k; writeSave(); } });
+  }
+}
 /** 왼쪽 위: 밤 정원 / 밝은 만화풍 전환. 그 옆에 소리, 전체 화면(과 일시정지). */
 function topLeft(pause) {
   const L = look(), x = 16, y = 16, w = 58, h = 52; box(ctx, x, y, w * 2, h, 14, L.panel, L.edge, 2.5);
@@ -304,13 +314,13 @@ function hud() {
   // 오른쪽 아래: 가속과 능력
   const R1 = 62, R2 = 54, ax = W - R1 - 26, ay = H - R1 - 30, ex = ax - R1 - R2 - 14, ey = ay + 6, full = tune[me.skill + 'Wait'], k = clamp(1 - me.cd / full, 0, 1);
   blob(ctx, ax, ay, R1, me.boost ? L.accent : L.panel); ctx.strokeStyle = L.edge; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(ax, ay, R1, 0, TAU); ctx.stroke();
-  for (const i of [0, 1]) shape(ctx, [[ax - 22 + i * 22, ay - 24], [ax + i * 22, ay - 6], [ax - 22 + i * 22, ay + 12], [ax - 14 + i * 22, ay - 6]], canBoost(me) ? (me.boost && theme === 'night' ? '#1c1512' : me.boost ? '#fff' : L.text) : L.sub); label('가속', ax, ay + 34, 18, me.boost ? (theme === 'night' ? '#1c1512' : '#fff') : L.text);
+  for (const i of [0, 1]) shape(ctx, [[ax - 22 + i * 22, ay - 24], [ax + i * 22, ay - 6], [ax - 22 + i * 22, ay + 12], [ax - 14 + i * 22, ay - 6]], canBoost(me) ? (me.boost && theme === 'night' ? '#1c1512' : me.boost ? '#fff' : L.text) : L.sub); label('가속·물기', ax, ay + 34, 18, me.boost ? (theme === 'night' ? '#1c1512' : '#fff') : L.text);
   btns.push({ x: ax - R1, y: ay - R1, w: R1 * 2, h: R1 * 2, hold: true });
   blob(ctx, ex, ey, R2, L.panel); ctx.strokeStyle = L.edge; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(ex, ey, R2, 0, TAU); ctx.stroke(); ctx.strokeStyle = k >= 1 ? L.accent : L.sub; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(ex, ey, R2, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.stroke();
   ctx.globalAlpha = k >= 1 ? 1 : 0.4; skillIcon(ctx, me.skill, ex, ey - 8, k >= 1 ? 27 + Math.sin(T * 5) * 2 : 25); ctx.globalAlpha = 1; label(k >= 1 ? SKILLS[me.skill].name : Math.ceil(me.cd), ex, ey + 34, 17, L.text); btns.push({ x: ex - R2, y: ey - R2, w: R2 * 2, h: R2 * 2, fn: useSkill, quiet: true });
   if (stick) { ctx.globalAlpha = 0.5; ctx.strokeStyle = L.text; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(stick.x, stick.y, 70, 0, TAU); ctx.stroke(); blob(ctx, stick.x + stick.dx, stick.y + stick.dy, 28, L.text); ctx.globalAlpha = 1; }
   // 처음 몇 초의 짧은 안내
-  if (hintT > 0 && !(me.out > 0)) { const s = hintT > 6 ? '먹이 → 파워 UP' : hintT > 3 ? '상대 몸 물기 → 절단' : '머리 vs 머리 → 파워 승부'; ctx.globalAlpha = Math.min(1, hintT); label(s, W / 2, H * (tall() ? 0.27 : 0.24), 32, '#ffffff', 'center', '#1a1210'); ctx.globalAlpha = 1; }
+  if (hintT > 0 && !(me.out > 0)) { const s = hintT > 6 ? '먹이 → 파워 UP' : hintT > 3 ? '가속해서 몸 물기 → 절단' : '약점 표시 → 머리로 마무리'; ctx.globalAlpha = Math.min(1, hintT); label(s, W / 2, H * (tall() ? 0.27 : 0.24), 32, '#ffffff', 'center', '#1a1210'); ctx.globalAlpha = 1; }
   if (me.out > 0) { label('탈락', W / 2, H * 0.4, 64, '#ff8c7a', 'center', '#1a1210'); label(Math.ceil(me.out), W / 2, H * 0.4 + 76, 72, '#ffffff', 'center', '#1a1210'); }
 }
 function backdrop() { // 메뉴 뒤로 천천히 흐르는 바닥
@@ -322,12 +332,12 @@ function title() {
   const sy = t ? H * 0.38 : 288, big = pose(save.pick, mid + 270, sy, 600, 32, T * 1.6, 0, 0.62); drawSnake(ctx, big, { glow: snakeOf(save.pick).color });
   label('용뱀 대전', mid, ly, t ? 104 : 88, theme === 'night' ? '#ffe9a6' : '#fff6da', 'center', theme === 'night' ? '#0a2a26' : '#5b3b2e', 900);
   const s = snakeOf(save.pick), cy = t ? H * 0.52 : 408; ctx.font = `800 24px ${FONT}`; box(ctx, mid - 200, cy - 26, 400, 52, 14, L.panel, L.edge, 2); skillIcon(ctx, s.skill, mid - 170, cy, 16); label(s.name, mid - 142, cy + 1, 24, L.text, 'left'); label(`${SKILLS[s.skill].name} · ${SKILLS[s.skill].hint}`, mid + 184, cy + 1, 19, L.sub, 'right', null, 700);
-  if (t) { const y = H * 0.6; button(mid - 230, y, 460, 96, '함께 하기', goLobby, { size: 38, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(mid - 230, y + 118, 460, 80, '혼자 하기', soloMatch, { size: 32 }); button(mid - 230, y + 218, 460, 80, '상점', () => { scene = 'shop'; }, { size: 32 }); }
-  else { const y = 464; button(mid - 410, y, 260, 84, '혼자 하기', soloMatch, { size: 30 }); button(mid - 134, y, 268, 84, '함께 하기', goLobby, { size: 32, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(mid + 150, y, 260, 84, '상점', () => { scene = 'shop'; }, { size: 30 }); }
-  const ky = t ? H - 100 : H - 112, keys = 'ontouchstart' in window ? ['끌기 방향', '버튼 가속 · 능력'] : ['마우스 · 화살표 방향', '클릭 · 스페이스 가속', '우클릭 · E 능력'];
-  const pays = [1, 2, 3, 4, 5].map(n => `${n}등 ${tune['gold' + n]}`);
-  if (t) { box(ctx, mid - 340, ky - 46, 680, 130, 14, L.panel); label(keys.join('   '), mid, ky - 14, keys.length > 2 ? 23 : 27, L.text, 'center', null, 700); coin(ctx, mid - 306, ky + 42, 14); label(pays.join(' · '), mid + 18, ky + 43, 25, L.accent, 'center', null, 700); }
-  else { box(ctx, mid - 400, ky - 8, 800, 84, 14, L.panel); label(keys.join('    '), mid, ky + 18, 20, L.text, 'center', null, 700); coin(ctx, mid - 250, ky + 51, 11); label(pays.join(' · '), mid + 10, ky + 52, 20, L.accent, 'center', null, 700); }
+  if (t) { const y = H * 0.6; button(mid - 230, y, 460, 96, '함께 하기', goLobby, { size: 38, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(mid - 230, y + 118, 226, 80, '혼자 하기', soloMatch, { size: 32 }); levels(mid + 6, y + 118, 112, 80, 26); button(mid - 230, y + 218, 460, 80, '상점', () => { scene = 'shop'; }, { size: 32 }); }
+  else { const y = 464; button(mid - 410, y, 260, 84, '혼자 하기', soloMatch, { size: 30 }); levels(mid - 410, y + 92, 130, 38, 20); button(mid - 134, y, 268, 84, '함께 하기', goLobby, { size: 32, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(mid + 150, y, 260, 84, '상점', () => { scene = 'shop'; }, { size: 30 }); }
+  const ky = t ? H - 100 : H - 112, keys = 'ontouchstart' in window ? ['끌기 방향', '버튼 가속·물기 / 능력'] : ['마우스 · 화살표 방향', '클릭 · 스페이스 가속·물기', '우클릭 · E 능력'];
+  const pay = easy => [0, 1, 2, 3, 4].map(i => rank5(i, easy)).join('·'), pays = `쉬움 ${pay(true)}    어려움·함께 ${pay(false)}`;
+  if (t) { box(ctx, mid - 340, ky - 46, 680, 130, 14, L.panel); label(keys.join('   '), mid, ky - 14, keys.length > 2 ? 23 : 27, L.text, 'center', null, 700); coin(ctx, mid - 306, ky + 42, 14); label(pays, mid + 18, ky + 43, 23, L.accent, 'center', null, 700); }
+  else { box(ctx, mid - 400, ky - 8, 800, 84, 14, L.panel); label(keys.join('    '), mid, ky + 18, 20, L.text, 'center', null, 700); coin(ctx, mid - 290, ky + 51, 11); label(pays, mid + 10, ky + 52, 20, L.accent, 'center', null, 700); }
 }
 let shopNote = 0;
 function buy(cost, fn) { if (save.gold < cost) { sfx.no(); shopNote = 1; return; } save.gold -= cost; fn(); writeSave(); sfx.buy(); }
@@ -358,7 +368,7 @@ function lobbyScreen() {
   const cols = tall() ? 2 : 5, gap = 12, cw = Math.min(330, (W - 32 - gap * (cols - 1)) / cols), ch = tall() ? Math.min(130, (H - 420) / 5 - gap) : 150, x0 = (W - cw * cols - gap * (cols - 1)) / 2, y0 = tall() ? 176 : 92;
   for (let i = 0; i < tune.seats; i++) {
     const x = x0 + (i % cols) * (cw + gap), y = y0 + Math.floor(i / cols) * (ch + gap), q = v.seats[i], me = q && q.s === v.me; box(ctx, x, y, cw, ch, 16, L.panel, me ? L.accent : L.edge, me ? 4 : 2);
-    if (q) { const p = readSeat(q.c); drawSnake(ctx, pose(p.id, x + cw * 0.78, y + ch * 0.38, cw * 0.6, 14, T * 1.5 + i, 0, 0.32), {}); label(me ? '나' : snakeOf(p.id).name, x + cw / 2, y + ch - 24, 22, me ? L.accent : L.text); } else label('AI', x + cw / 2, y + ch / 2, 30, L.sub);
+    if (q) { const p = readSeat(q.c); drawSnake(ctx, pose(p.id, x + cw * 0.78, y + ch * 0.38, cw * 0.6, 14, T * 1.5 + i, 0, 0.32), {}); label(me ? '나' : snakeOf(p.id).name, x + cw / 2, y + ch - 24, 22, me ? L.accent : L.text); } else label(i < tune.fill ? 'AI' : '빈자리', x + cw / 2, y + ch / 2, i < tune.fill ? 30 : 22, L.sub);
   }
   const y = y0 + Math.ceil(tune.seats / cols) * (ch + gap) + 14, left = v.startAt ? Math.max(0, (v.startAt - NET.now()) / 1000) : 0;
   if (v.startAt) label(Math.ceil(left), mid, y + 56, 96, '#ffffff', 'center', '#1a1210');
@@ -368,7 +378,7 @@ function lobbyScreen() {
 }
 function resultsScreen() {
   const L = look(); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, H); const w = Math.min(W - 32, 620), rh = tall() ? 62 : 44, x = (W - w) / 2, top = tall() ? H * 0.12 : 22, my = results.findIndex(r => r.i === state.me);
-  box(ctx, x, top, w, 112 + rh * results.length, 20, L.panel, L.edge, 3); label(`${my + 1}등`, x + 30, top + 48, 54, L.accent, 'left', null, 900); coin(ctx, x + w - 170, top + 48, 20); label(`+${rank5(my)}`, x + w - 30, top + 50, 46, L.text, 'right', null, 900);
+  box(ctx, x, top, w, 112 + rh * results.length, 20, L.panel, L.edge, 3); label(`${my + 1}등`, x + 30, top + 48, 54, L.accent, 'left', null, 900); coin(ctx, x + w - 170, top + 48, 20); label(state.easy ? '쉬움' : '어려움', x + 150, top + 52, 24, L.sub, 'left', null, 700); label(`+${rank5(my)}`, x + w - 30, top + 50, 46, L.text, 'right', null, 900);
   results.forEach((r, i) => { const s = state.snakes[r.i], y = top + 100 + i * rh + rh / 2, me = r.i === state.me; if (me) box(ctx, x + 10, y - rh / 2 + 2, w - 20, rh - 4, 10, theme === 'night' ? '#2c5f55' : '#ffe2a0'); label(i + 1, x + 40, y, 24, i < 5 ? L.accent : L.sub); blob(ctx, x + 80, y, 12, L.line); blob(ctx, x + 80, y, 9, snakeOf(s.id).color);
     label(me ? '나' : s.name, x + 104, y, 23, L.text, 'left', null, 700); label(snakeOf(s.id).name, x + 210, y, 19, L.sub, 'left', null, 700); label(r.out ? '-' : r.len, x + w - 180, y, 24, L.text, 'right'); if (i < 5) { coin(ctx, x + w - 112, y, 11); label(rank5(i), x + w - 30, y, 23, L.text, 'right'); } });
   const by = top + 112 + rh * results.length + 18, again = net.solo && !lobby ? soloMatch : goLobby; if (T > 0.6) { button(x, by, w / 2 - 8, 74, '다시', again, { size: 30, fill: L.accent, text: theme === 'night' ? '#1c1512' : '#fff' }); button(x + w / 2 + 8, by, w / 2 - 8, 74, '처음으로', goTitle, { size: 28 }); }

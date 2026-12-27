@@ -49,7 +49,9 @@ const packSeat = (id, spd, siz) => `${id}.${spd}.${siz}`;
 function readSeat(c) { const [id, a, b] = String(c).split('.'); return { id: snakeOf(id).id, spd: clamp(a | 0, 0, 5), siz: clamp(b | 0, 0, 5) }; }
 
 const SP = 6; // 몸이 지나온 길에 점을 남기는 간격
-const rank5 = i => (i < 5 ? tune['gold' + (i + 1)] : 0);
+const rank5 = (i, easy = state.easy) => (i < 5 ? tune[(easy ? 'gold' : 'hard') + (i + 1)] : 0);
+/** 이 판의 난이도에 맞는 AI 값: ai('Speed') → easySpeed 또는 aiSpeed. */
+const ai = k => tune[(state.easy ? 'easy' : 'ai') + k];
 const thickOf = len => Math.min(tune.thickCap, tune.thick + Math.sqrt(len) * tune.thickUp);
 const power = s => Math.round(s.len / 10);
 
@@ -59,30 +61,30 @@ let onEvent = () => {}; // 화면과 소리가 일어난 일을 듣는 곳
 
 /**
  * 한 판을 새로 만듭니다.
- * @param {{ seats: {s?: string, c: string, k?: string}[], me: number, seed: number }} m k 가 있으면 AI
+ * @param {{ seats: {s?: string, c: string, k?: string}[], me: number, seed: number, easy?: boolean }} m k 가 있으면 AI
  */
 function newMatch(m) {
-  seed = m.seed;
+  seed = m.seed; const share = m.seats.length / 10;
   state = {
-    t: 0, me: m.me, seed: m.seed, R: tune.arena, snakes: [], gen: new Array(tune.food).fill(0), gone: {}, drops: new Map(), dropId: 1,
-    walls: [], flames: [], log: [], evId: 0, over: false, order: [], score: 0, gained: 0, bites: 0, cuts: 0, outs: 0,
+    t: 0, me: m.me, seed: m.seed, easy: !!m.easy, R: Math.round(tune.arena * Math.sqrt(share)), snakes: [], gen: new Array(Math.round(tune.food * share)).fill(0), gone: {}, drops: new Map(), dropId: 1,
+    walls: [], flames: [], log: [], evId: 0, over: false, order: [], score: 0, gained: 0, bites: 0, cuts: 0, outs: 0, ends: 0,
   };
   m.seats.forEach((q, i) => {
     const p = readSeat(q.c), a = i / m.seats.length * TAU + 0.4, d = state.R * 0.62;
     const s = {
       i, s: q.s || '', id: p.id, spd: p.spd, siz: p.siz, human: !q.k, bot: !!q.k, kind: q.k || 'greedy', skill: snakeOf(p.id).skill,
       name: NICKS[i % NICKS.length], x: 0, y: 0, a: 0, want: 0, len: 0, r: 0, out: 0, boost: false, ep: 0, safe: 0, cd: 0, act: 0, slow: 0,
-      push: 0, pushA: 0, uses: 0, px: [], py: [], think: 0, goal: null, path: [], heard: 0, burn: 0, best: 0, bites: 0, flameT: 0, show: 0,
+      push: 0, pushA: 0, uses: 0, px: [], py: [], think: 0, goal: null, path: [], heard: 0, burn: 0, best: 0, bites: 0, flameT: 0, show: 0, weak: 0, weakBy: -1,
     };
     state.snakes.push(s);
     s.cd = tune[s.skill + 'Wait'] * 0.4;
     place(s, Math.cos(a) * d, Math.sin(a) * d, a + Math.PI + 0.5);
   });
 }
-const startLen = s => tune.startLen * (1 + s.siz * tune.sizeUp) * (s.human ? 1 : tune.aiStart);
+const startLen = s => tune.startLen * (1 + s.siz * tune.sizeUp) * (s.human ? 1 : ai('Start'));
 /** 뱀을 새 자리에 놓습니다: 몸은 뒤로 곧게 뻗은 채 시작합니다. */
 function place(s, x, y, a, len = startLen(s)) {
-  s.x = x; s.y = y; s.a = s.want = a; s.len = s.show = len; s.r = thickOf(len); s.out = 0; s.safe = tune.safeTime; s.act = 0; s.slow = 0; s.push = 0; s.boost = false; s.path = [];
+  s.x = x; s.y = y; s.a = s.want = a; s.len = s.show = len; s.r = thickOf(len); s.out = 0; s.safe = tune.safeTime; s.act = 0; s.slow = 0; s.push = 0; s.weak = 0; s.boost = false; s.path = [];
   s.px = []; s.py = [];
   for (let d = Math.ceil(len / SP) + 2; d > 0; d--) { s.px.push(x - Math.cos(a) * d * SP); s.py.push(y - Math.sin(a) * d * SP); }
 }
@@ -112,8 +114,10 @@ function moveHead(s, x, y) {
 const dashing = s => s.skill === 'dash' && s.act > 0;
 const ghostly = s => s.safe > 0 || (s.skill === 'ghost' && s.act > 0);
 const canBoost = s => s.len > tune.minLen * 1.3;
+/** 물 수 있는 상태: 가속 중이거나 돌진 중. */
+const ramming = s => !(s.push > 0) && (dashing(s) || (s.boost && canBoost(s)));
 function speedOf(s) {
-  let v = tune.speed * (1 + s.spd * tune.speedUp) * (s.bot ? tune.aiSpeed : 1);
+  let v = tune.speed * (1 + s.spd * tune.speedUp) * (s.bot ? ai('Speed') : 1);
   if (s.slow > 0) v *= tune.slowTo;
   if (s.push > 0) v *= 1.5; else if (dashing(s)) v *= tune.dashSpeed; else if (s.boost && canBoost(s)) v *= tune.boost;
   return v;
@@ -140,14 +144,14 @@ function foodAt(k, out) {
 }
 const fp = { x: 0, y: 0 };
 function eat(s) {
-  const gulp = s.skill === 'gulp' && s.act > 0, reach = gulp ? tune.gulpRange : s.r + tune.reach;
+  const grow = state.easy && s.bot ? tune.easyGrow : 1, gulp = s.skill === 'gulp' && s.act > 0, reach = gulp ? tune.gulpRange : s.r + tune.reach;
   for (let k = 0; k < state.gen.length; k++) {
     foodAt(k, fp); const dx = fp.x - s.x, dy = fp.y - s.y;
-    if (dx * dx + dy * dy < reach * reach) { s.len += tune.foodLen; emit('f', k, s.i); }
+    if (dx * dx + dy * dy < reach * reach) { s.len += tune.foodLen * grow; emit('f', k, s.i); }
   }
   for (const [id, f] of state.drops) {
     const dx = f.x - s.x, dy = f.y - s.y;
-    if (f.t > 0.25 && dx * dx + dy * dy < reach * reach) { s.len += f.v; emit('d', id, s.i); }
+    if (f.t > 0.25 && dx * dx + dy * dy < reach * reach) { s.len += f.v * grow; emit('d', id, s.i); }
   }
 }
 
@@ -163,10 +167,11 @@ function apply(ev) {
     const s = S[a], by = S[b], v = d, pts = ev[6];
     onEvent(k === 'c' ? 'cut' : 'out', { s, by, x: s.x, y: s.y, from: k === 'c' ? ev[7] : 0 });
     for (let i = 0; i < pts.length; i += 2) state.drops.set(c + i / 2, { x: pts[i], y: pts[i + 1], v, t: 0, who: s.id });
-    if (k === 'c') { s.len = ev[7]; s.safe = 0; s.hurt = tune.cutSafe; if (a === state.me) state.cuts++; if (b === state.me) { state.bites++; } if (by) by.bites++; }
+    if (k === 'c') { s.len = ev[7]; s.safe = 0; s.hurt = tune.cutSafe; s.weak = tune.weakTime; s.weakBy = b; if (a === state.me) state.cuts++; if (b === state.me) { state.bites++; } if (by) by.bites++; }
     else { s.out = tune.respawn; s.act = 0; if (a === state.me) state.outs++; if (b === state.me) state.bites++; if (by) by.bites++; }
   } else if (k === 's') { castShow(S[a]); }
-  else if (k === 'p') { S[a].push = tune.pushTime; S[a].pushA = b / 100; onEvent('push', { s: S[a] }); }
+  else if (k === 'w') { const w = S[a]; w.len += tune.finish; if (a === state.me) state.ends++; onEvent('end', { s: w }); } // 약점 마무리: 길이를 얻음
+  else if (k === 'p') { S[a].push = c || tune.pushTime; S[a].pushA = b / 100; onEvent('push', { s: S[a] }); }
   else if (k === 'b') { S[a].act = 0; onEvent('block', { s: S[a] }); }
 }
 /** 능력이 모든 기기에서 하는 일. 상대에게 미치는 일은 심판이 cast() 에서 따로 기록합니다. */
@@ -206,6 +211,10 @@ function blocked(s) { if (s.skill === 'shield' && s.act > 0) { emit('b', s.i); s
 function kill(s, by) { const [id, v, pts] = spill(s, 0); emit('k', s.i, by ? by.i : -1, id, v, pts); }
 /** by 의 머리가 s 의 몸에 닿았습니다: 닿은 곳부터 꼬리까지 터집니다. d = 머리부터 닿은 곳까지의 길이. */
 function bite(s, by, d) {
+  if (!ramming(by) || state.easy && by.bot && !(by.goal && by.goal.on === s)) { // 가속하지 않으면 물지 못하고 몸을 따라 미끄러집니다 (쉬움의 AI 는 노린 것일 때만 뭅니다)
+    if (!(by.push > 0)) { bodyAt(s, d, bp); const off = Math.atan2(by.y - bp.y, by.x - bp.x); emit('p', by.i, Math.round((off + clamp(angDiff(off, by.a), -1.1, 1.1)) * 100), tune.slipTime); }
+    return;
+  }
   if (blocked(s)) { emit('p', by.i, Math.round((by.a + Math.PI * 0.75) * 100)); return; }
   const left = Math.max(0, d - s.r);
   if (left < tune.minLen) { kill(s, by); return; }
@@ -217,7 +226,7 @@ function clash(a, b) {
   if (Math.abs(a.len - b.len) < Math.max(a.len, b.len) * tune.tie) { away(a, b); away(b, a); return; }
   const lose = a.len < b.len ? a : b, win = lose === a ? b : a;
   if (blocked(lose)) { away(lose, win); away(win, lose); return; }
-  kill(lose, win);
+  const end = lose.weak > 0 && lose.weakBy === win.i; kill(lose, win); if (end) emit('w', win.i);
 }
 
 const bp = { x: 0, y: 0 };
@@ -229,7 +238,7 @@ function collide() {
     if (Math.hypot(a.x - b.x, a.y - b.y) < (a.r + b.r) * 0.8) clash(a, b);
   }
   for (const a of S) for (const b of S) {
-    if (a === b || !live(a) || !live(b) || ghostly(a) || ghostly(b) || b.hurt > 0) continue;
+    if (a === b || !live(a) || !live(b) || ghostly(a) || ghostly(b) || b.hurt > 0 || a.push > 0) continue;
     if (Math.hypot(a.x - b.x, a.y - b.y) > b.len + 80) continue;
     const hx = a.x + Math.cos(a.a) * a.r * 0.7, hy = a.y + Math.sin(a.a) * a.r * 0.7, reach = a.r * 0.45 + b.r * 0.85;
     for (let d = b.r * 2.4; d < b.len; d += b.r * 0.6) {
@@ -261,7 +270,7 @@ function rebirth(s) {
 /** 모든 기기에서 똑같이 흐르는 시간들. */
 function timers(dt) {
   for (const s of state.snakes) {
-    s.safe = Math.max(0, s.safe - dt); s.hurt = Math.max(0, (s.hurt || 0) - dt); s.act = Math.max(0, s.act - dt); s.cd = Math.max(0, s.cd - dt);
+    s.safe = Math.max(0, s.safe - dt); s.hurt = Math.max(0, (s.hurt || 0) - dt); s.weak = Math.max(0, s.weak - dt); s.act = Math.max(0, s.act - dt); s.cd = Math.max(0, s.cd - dt);
     s.slow = Math.max(0, s.slow - dt); s.push = Math.max(0, s.push - dt); s.r = mix(s.r, thickOf(s.len), 0.08); s.best = Math.max(s.best, s.len);
     s.show = mix(s.show, s.len, 0.15);
     if (s.skill === 'fire' && s.act > 0 && !(s.out > 0) && (s.flameT -= dt) <= 0) { s.flameT = 0.1; bodyAt(s, s.r * 2, bp); state.flames.push({ x: bp.x, y: bp.y, r: s.r * 1.1, t: tune.flameLife, who: s.i }); }
@@ -294,7 +303,7 @@ function finish(order) { if (state.over) return; state.over = true; state.order 
 const ap = { x: 0, y: 0 };
 function brain(s, dt) {
   s.think -= dt;
-  if (s.think <= 0) { s.think = tune.aiThink * (0.8 + rng() * 0.4); decide(s); }
+  if (s.think <= 0) { s.think = ai('Think') * (0.8 + rng() * 0.4); decide(s); }
   if (s.goal) {
     const g = s.goal, o = g.on; // 몸을 노릴 때는 그 자리가 뱀과 함께 움직이지 않으므로 지금 자리를 다시 봅니다
     if (o && !(o.out > 0) && g.d < o.len) { bodyAt(o, g.d, ap); g.x = ap.x; g.y = ap.y; }
@@ -303,15 +312,16 @@ function brain(s, dt) {
   if (Math.hypot(s.x, s.y) > state.R - 130 && Math.cos(Math.atan2(s.y, s.x) - s.want) > 0) s.want = Math.atan2(-s.y, -s.x);
 }
 function decide(s) {
-  const sight = tune.aiSight, S = state.snakes; let danger = null, near = 1e9, prey = null, gain = 0; s.boost = false;
+  const sight = ai('Sight'), S = state.snakes, attack = !state.easy || rng() < tune.easyAttack; let danger = null, near = 1e9, prey = null, gain = 0, end = null; s.boost = false;
   for (const o of S) {
     if (o === s || o.out > 0) continue;
     const d = Math.hypot(o.x - s.x, o.y - s.y);
     if (d < sight && !ghostly(o)) near = Math.min(near, d);
     // 나보다 센 머리가 가까이 오면 피합니다
-    const fear = tune.aiFear * (s.kind === 'careful' ? 1.4 : s.kind === 'hunter' ? 0.8 : 1);
+    const fear = ai('Fear') * (s.weak > 0 && o.i === s.weakBy ? 1.6 : s.kind === 'careful' ? 1.4 : s.kind === 'hunter' ? 0.8 : 1);
     const facing = Math.abs(angDiff(s.a, Math.atan2(o.y - s.y, o.x - s.x))) < 0.9;
     if (!ghostly(o) && (d < fear && o.len > s.len * 1.02 || d < tune.aiClash && facing && o.len > s.len * 0.8)) { if (!danger || d < danger.d) danger = { o, d }; }
+    if (o.weak > 0 && o.weakBy === s.i && !ghostly(o) && d < tune.aiChase && s.len > o.len * 1.06) end = { x: o.x, y: o.y, on: o, d: 0, e: d }; // 내가 문 상대: 머리로 마무리
     if (ghostly(o) || o.hurt > 0 || s.kind === 'careful' && rng() < 0.5) continue;
     // 물 수 있는 몸: 가깝고, 많이 잘려 나갈수록 좋습니다
     if (d > sight + o.len) continue;
@@ -321,15 +331,19 @@ function decide(s) {
       if (g > gain) { gain = g; prey = { x: ap.x, y: ap.y, on: o, d: q, e }; }
     }
   }
-  const ready = s.cd <= 0 && rng() < tune.aiSkill;
+  const ready = s.cd <= 0 && rng() < ai('Skill');
   if (danger) {
     const a = Math.atan2(s.y - danger.o.y, s.x - danger.o.x) + (hash(s.i, state.snakes.length) - 0.5) * 0.8;
-    s.goal = { x: s.x + Math.cos(a) * 400, y: s.y + Math.sin(a) * 400 }; s.boost = danger.d < tune.aiFear * 0.7;
+    s.goal = { x: s.x + Math.cos(a) * 400, y: s.y + Math.sin(a) * 400 }; s.boost = danger.d < ai('Fear') * 0.7;
     if (ready && ['molt', 'dash', 'rattle', 'ghost', 'frost', 'fire', 'shield'].includes(s.skill)) cast(s);
     return;
   }
-  if (prey && gain > tune.aiHunt * (s.kind === 'hunter' ? 0.7 : 1.2)) {
-    s.goal = prey; s.boost = prey.e < 330 && s.len > tune.startLen * 0.7;
+  if (end && (attack || s.goal && s.goal.on === end.on)) {
+    s.goal = end; s.boost = canBoost(s); if (ready && ['dash', 'frost'].includes(s.skill) && end.e < 380) cast(s);
+    return;
+  }
+  if (attack && s.len > tune.minLen * 1.8 && prey && gain > tune.aiHunt * (s.kind === 'hunter' ? 0.7 : 1.2)) {
+    s.goal = prey; s.boost = prey.e < 330 && canBoost(s);
     if (ready && ['dash', 'frost', 'ghost', 'shield'].includes(s.skill) && prey.e < 380) { s.want = Math.atan2(prey.y - s.y, prey.x - s.x); if (Math.abs(angDiff(s.a, s.want)) < 0.4) cast(s); }
     return;
   }
