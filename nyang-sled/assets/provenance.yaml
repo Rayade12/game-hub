@@ -81,3 +81,8 @@
   tool: "made by the user in a web image tool from Claude's prompt on a magenta screen (art-src/difficulty.webp); keyed, cropped, shrunk and dimmed (-off) by tools/cut-difficulty.py"
   date: 2026-12-27
   ships: true
+- path: "assets/px/<cat>-hold.png (nine cats)"
+  origin: you
+  tool: "made by the user in a web image tool on a green screen (art-src/cats9-hold.webp); keyed, cropped and shrunk to pixel art by tools/cut-hold.py"
+  date: 2026-12-27
+  ships: true
