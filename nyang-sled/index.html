@@ -736,8 +736,10 @@ function corner() { // mute, pause and start over, top right
   if (scene === 'play' && takeTap((x, y) => x > W - 190 && x < W - 96 && y < 96)) scene = 'pause';
   if ((scene === 'play' || scene === 'aim') && (pressed('KeyR') || takeTap((x, y) => x > W - 276 && x < W - 190 && y < 96))) restart();
 }
-/** Start over from the slingshot on a new course; the fish picked up so far are kept. */
+/** Start over from the slingshot on a new course; the fish picked up so far are kept. Before the launch there is
+ * nothing to start over, so it goes back to the title (and its difficulty row). */
 function restart() {
+  if (scene === 'aim') { ptr.taps.length = 0; ptr.down = ptr.released = false; reset(); scene = 'title'; return; }
   if (state.fish) { save.fish += state.fish; writeSave(); }
   events.push({ type: 'restart', s: Math.floor(state.s) });
   ptr.taps.length = 0; again();
@@ -1600,7 +1602,7 @@ const drawStall = (x, y) => icon('market', x, y + 10, 50);
 const drawUpIcon = (id, x, y) => icon({ power: 'slingshot', sled: 'sled', boost: 'boost' }[id], x, y, 84);
 function drawHud(playing) {
   // The course bar: start to the fish market, with the best run's flag and the cat on it.
-  const bx = 60, bw = W - 430, by = 64;
+  const bx = 60, bw = W - (scene === 'play' || scene === 'pause' ? 478 : 430), by = 64;
   ctx.fillStyle = 'rgba(20,50,90,0.55)'; rrect(bx - 10, by - 16, bw + 20, 32, 16); ctx.fill();
   const prog = clamp(state.s / tune.goal, 0, 1);
   ctx.fillStyle = '#7fd0ff'; rrect(bx, by - 8, Math.max(16, bw * prog), 16, 8); ctx.fill();
@@ -1630,12 +1632,13 @@ function drawCorner() { // mute, and pause while sliding
   icon('gear', W - 56, 52, 72);
   if (scene === 'play') icon('pause', W - 142, 52, 72);
   if (scene === 'play' || scene === 'aim' || scene === 'pause') icon('again', W - 228, 52, 72);
-  drawFullBtn(scene === 'play' ? W - 314 : W - 142, 52, 72); // the free place nearest the corner
+  drawFullBtn(scene === 'play' ? W - 314 : scene === 'cats' ? W - 228 : W - 142, 52, 72); // the free place nearest the corner
 }
 /** The full-screen button, an ice tile like the other corner buttons: corners pointing out, or in when on. */
 function drawFullBtn(cx, cy, s) {
   if (!canFull) return;
   icon(document.fullscreenElement ? 'full-on' : 'full', cx, cy, s);
+  fullBtn = { x: cx - s / 2, y: cy - s / 2, w: s, h: s }; // the tap itself is taken in pointerdown
 }
 // Figures: every kind side by side, its name under it.
 let figGroup = null;
