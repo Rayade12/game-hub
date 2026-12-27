@@ -86,3 +86,13 @@
   tool: "made by the user in a web image tool on a green screen (art-src/cats9-hold.webp); keyed, cropped and shrunk to pixel art by tools/cut-hold.py"
   date: 2026-12-27
   ships: true
+- path: "assets/px/orange-{jump,jumpr,tumble,cheer}.png"
+  origin: you
+  tool: "the user's own pictures (assets/cat-*.png) shrunk to pixel art at the other cats' body size by tools/fit-cheese.py"
+  date: 2026-12-27
+  ships: true
+- path: "assets/px/{orange,grey,black,white,calico}-{back,left,right}.png"
+  origin: you
+  tool: "made by the user in a web image tool on a green screen (art-src/cats5-tail.webp); keyed and shrunk to pixel art by tools/cut-tail.py, which also adds the grey cat's missing tail stripes and white feet leaning right"
+  date: 2026-12-27
+  ships: true
