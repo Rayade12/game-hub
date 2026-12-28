@@ -97,10 +97,30 @@
     return dfs(shelves) ? path.slice() : null;
   }
 
-  /** 레벨 퍼즐 만들기. 같은 레벨이면 늘 같은 배치가 나오고, 반드시 풀 수 있습니다. */
+  /** 힌트 한 수. 찾은 풀이를 plan 으로 돌려주니 다음 힌트 때 다시 넘기면 같은 풀이를 끝까지 이어 갑니다.
+      (매번 새로 풀면 방금 옮긴 수를 되돌리는 풀이가 나와 끝없이 오갈 수 있음)
+      돌려주는 값: { plan, step: [from, to] }. 다 풀렸으면 step 이 null, 막혔으면 전체가 null. */
+  function hint(shelves, cap, nodeLimit, plan) {
+    var i = plan ? plan.states.indexOf(JSON.stringify(shelves)) : -1;
+    if (i < 0) {
+      var path = solve(shelves, cap, nodeLimit), st = shelves;
+      if (!path) return null;
+      plan = { path: path, states: path.map(function (p) {
+        var k = JSON.stringify(st);
+        st = move(st, p[0], p[1], cap).shelves;
+        return k;
+      }) };
+      i = 0;
+    }
+    return { plan: plan, step: plan.path[i] || null };
+  }
+
+  /** 레벨 퍼즐 만들기. 같은 레벨이면 늘 같은 배치가 나오고, 반드시 풀 수 있습니다.
+      layoutPick 에 레벨별로 골라 둔 배치 번호가 있으면 그 배치부터 씁니다. */
   function generate(level, t) {
     var cfg = levelConfig(level, t), cap = cfg.capacity;
-    for (var attempt = 0; attempt < t.maxGenerateTries; attempt++) {
+    var first = (t.layoutPick && t.layoutPick[cfg.level - 1]) || 0;
+    for (var attempt = first; attempt < first + t.maxGenerateTries; attempt++) {
       var rand = rng(cfg.level * 7919 + attempt * 104729 + 17);
       var bag = [];
       for (var c = 0; c < cfg.colors; c++) for (var i = 0; i < cap; i++) bag.push(c);
@@ -117,7 +137,7 @@
   }
 
   var api = { levelConfig: levelConfig, rng: rng, top: top, topRun: topRun, isDone: isDone,
-    movable: movable, move: move, isWon: isWon, solve: solve, generate: generate };
+    movable: movable, move: move, isWon: isWon, solve: solve, hint: hint, generate: generate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CatLogic = api;
 })(this);

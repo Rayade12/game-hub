@@ -11,6 +11,7 @@
   // 방금 다 채운 선반: { tok, away }. 집에 들어가는 움직임이 끝날 때까지 화면에 남겨 둡니다.
   var celebrating = {}, celebrateTok = 0;
   var hintTo = -1;                 // 힌트가 가리키는 놓을 선반 (다음 탭까지)
+  var hintPlan = null;             // 힌트가 따라가는 풀이. 그 풀이에서 벗어나면 새로 찾습니다
 
   /* ---------- 진행 기록 ---------- */
   function loadLocal() {
@@ -58,7 +59,7 @@
   function startLevel(level) {
     puzzle = G.generate(level, T);
     shelves = puzzle.shelves.map(function (s) { return s.slice(); });
-    history = []; moves = 0; selected = -1; won = false; celebrating = {}; hintTo = -1;
+    history = []; moves = 0; selected = -1; won = false; celebrating = {}; hintTo = -1; hintPlan = null;
     var c = puzzle.config;
     $('level').textContent = c.level;
     render();
@@ -399,10 +400,11 @@
   $('restartBtn').addEventListener('click', function () { startLevel(puzzle.config.level); });
   $('hintBtn').addEventListener('click', function () {
     if (won) return;
-    var path = G.solve(shelves, CAP, T.solverNodeLimit);
-    if (!path) { toast('😿 막혔어요 · ↶ / ⟳'); return; }
-    if (!path.length) return;
-    selected = path[0][0]; hintTo = path[0][1]; render();
+    var h = G.hint(shelves, CAP, T.solverNodeLimit, hintPlan);
+    if (!h) { toast('😿 막혔어요 · ↶ / ⟳'); return; }
+    hintPlan = h.plan;
+    if (!h.step) return;
+    selected = h.step[0]; hintTo = h.step[1]; render();
     CatSound.pick(G.top(shelves[selected]));
   });
   $('nextBtn').addEventListener('click', function () {
