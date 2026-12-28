@@ -5,7 +5,7 @@
   var LOCAL_KEY = 'nyang-shelf-progress-v1';
   var $ = function (id) { return document.getElementById(id); };
 
-  var progress = loadLocal();      // { level, cleared, moves }
+  var progress = loadLocal();      // { level, cleared, moves, best: { 레벨: 최소 이동 수 } }
   var account = null;              // 로그인했으면 { uid, name, picture }
   var puzzle = null, shelves = [], history = [], moves = 0, selected = -1, won = false;
   // 방금 다 채운 선반: { tok, away }. 집에 들어가는 움직임이 끝날 때까지 화면에 남겨 둡니다.
@@ -17,9 +17,9 @@
   function loadLocal() {
     try {
       var p = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null');
-      if (p && p.level >= 1) return { level: Math.floor(p.level), cleared: p.cleared | 0, moves: p.moves | 0 };
+      return G.cleanProgress(p);
     } catch (e) {}
-    return { level: 1, cleared: 0, moves: 0 };
+    return G.cleanProgress(null);
   }
   function saveLocal() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(progress)); } catch (e) {} }
   /* 저장은 허브 아이디(Firebase, account.js). 예전 서버는 거기 있던 기록을 한 번 가져올 때만 씁니다.
@@ -63,8 +63,57 @@
     clearTimeout(stuckTimer); setStuck(false);
     var c = puzzle.config;
     $('level').textContent = c.level;
+    $('levelBtn').setAttribute('aria-label', '레벨 ' + c.level + ' · 판 고르기');
     render();
   }
+
+  /* ---------- 별 ---------- */
+  /** ★ 세 개짜리 줄. n 개는 켜지고 나머지는 꺼짐. */
+  function starRow(el, n) {
+    el.innerHTML = '';
+    for (var i = 1; i <= 3; i++) { var s = document.createElement('span'); s.className = i <= n ? 'star on' : 'star'; s.textContent = '★'; el.appendChild(s); }
+    el.setAttribute('role', 'img'); el.setAttribute('aria-label', '별 ' + n + '개');
+  }
+  function limitText(n, lim) { return n === 3 ? '~' + lim.three : n === 2 ? '~' + lim.two : ''; }
+  /** 위쪽 표시: 지금부터 풀어서 받을 수 있는 별과 그 별의 이동 수 상한. */
+  function renderStars() {
+    var lv = puzzle.config.level, lim = G.starLimits(lv, T);
+    $('starPill').hidden = !lim;
+    if (!lim) return;
+    var n = G.stars(lv, G.isWon(shelves, CAP) ? moves : moves + 1, T);
+    starRow($('starsNow'), n);
+    $('starLimit').textContent = limitText(n, lim);
+  }
+
+  /* ---------- 판 고르기 ---------- */
+  function openLevels() {
+    var grid = $('levelGrid'), got = 0, all = 0, here = null;
+    grid.innerHTML = '';
+    for (var lv = 1; lv <= progress.level + 3; lv++) {
+      var b = document.createElement('button'), locked = lv > progress.level, row = document.createElement('small');
+      b.className = 'lv'; b.type = 'button';
+      b.appendChild(document.createTextNode(lv));
+      if (locked) { b.disabled = true; row.textContent = '🔒'; b.setAttribute('aria-label', lv + '레벨 잠김'); }
+      else {
+        var n = G.stars(lv, progress.best[lv], T), rated = !!G.starLimits(lv, T);
+        if (rated) starRow(row, n);
+        if (rated && lv < progress.level) { got += n; all += 3; }
+        b.setAttribute('aria-label', lv + '레벨' + (rated ? ' 별 ' + n + '개' : '') + (progress.best[lv] ? ' 최고 ' + progress.best[lv] : ''));
+        if (lv === puzzle.config.level) { b.classList.add('here'); b.setAttribute('aria-current', 'true'); here = b; }
+        b.addEventListener('click', pickLevel.bind(null, lv));
+      }
+      b.appendChild(row); grid.appendChild(b);
+    }
+    $('starSum').textContent = got + ' / ' + all;
+    $('levelModal').classList.add('show');
+    if (here) { grid.scrollTop = here.offsetTop - grid.clientHeight / 2; here.focus({ preventScroll: true }); }
+  }
+  function closeLevels() { $('levelModal').classList.remove('show'); $('levelBtn').focus({ preventScroll: true }); }
+  function pickLevel(lv) { closeLevels(); if (lv !== puzzle.config.level) startLevel(lv); }
+  $('levelBtn').addEventListener('click', function () { if (!won) openLevels(); });
+  $('levelClose').addEventListener('click', closeLevels);
+  $('levelModal').addEventListener('click', function (e) { if (e.target === this) closeLevels(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('levelModal').classList.contains('show')) closeLevels(); });
 
   /** 더 풀 수 없는 배치면 되돌리기 버튼을 반짝입니다. 풀 수 있는 곳까지 되돌리면 꺼집니다. */
   var stuckTimer = 0;
@@ -195,6 +244,7 @@
       board.appendChild(el);
     });
     $('moves').textContent = moves;
+    renderStars();
     $('undoBtn').disabled = !history.length || won;
     renderHouse();
   }
@@ -342,21 +392,31 @@
     });
   }
 
+  var firstClear = true;           // 방금 깬 판이 처음 깬 판인지 (새 친구 안내는 이때만)
   function onWin() {
     won = true;
     var done = puzzle.config.level;
+    firstClear = done >= progress.level;                    // 지난 판을 다시 푼 것이 아님
     progress.cleared = Math.max(progress.cleared, done);
     progress.level = Math.max(progress.level, done + 1);
     progress.moves += moves;
+    var before = progress.best[done], record = !!before && moves < before; // 예전 기록을 깼는지
+    progress.best[done] = before ? Math.min(before, moves) : moves;
     pushProgress();
     var now = G.levelConfig(done, T), next = G.levelConfig(done + 1, T);
     $('winLevel').textContent = done;
     $('winMoves').textContent = moves;
+    $('winBest').textContent = progress.best[done];
+    $('winBox').classList.toggle('record', record);
+    var lim = G.starLimits(done, T), got = G.stars(done, moves, T);
+    $('winStars').hidden = $('winGoal').hidden = !lim;
+    if (lim) { starRow($('winStars'), got); $('winGoal').hidden = got === 3; $('winGoalLimit').textContent = '~' + (got === 2 ? lim.three : lim.two); starRow($('winGoalStars'), got === 2 ? 3 : 2); }
     var info = '▶ 🏷 ' + (done + 1) + ' · 🐱 ' + next.colors + ' · 🗄 ' + next.shelves;
-    if (next.colors > now.colors) info += '<br>🆕 <b>새 친구 +1 · 선반 +1</b>';
+    if (!firstClear) info += '';
+    else if (next.colors > now.colors) info += '<br>🆕 <b>새 친구 +1 · 선반 +1</b>';
     else if (now.colors >= T.maxColors) info += '<br>🏆 최고 단계';
     else info += '<br><small>🆕 ' + (T.levelsPerColor - (done % T.levelsPerColor)) + '레벨 뒤</small>';
-    if (next.empty > now.empty) info += '<br>🎁 <b>빈 선반 +1</b>';
+    if (firstClear && next.empty > now.empty) info += '<br>🎁 <b>빈 선반 +1</b>';
     $('nextInfo').innerHTML = info;
     $('winModal').classList.add('show');
     confetti();
@@ -427,10 +487,13 @@
   $('nextBtn').addEventListener('click', function () {
     $('winModal').classList.remove('show');
     var prev = puzzle.config;
-    startLevel(progress.level);
+    startLevel(prev.level + 1);
+    if (!firstClear) return;
     if (puzzle.config.colors > prev.colors) toast('🆕 새 친구 · ' + pal(puzzle.config.colors - 1).name);
     else if (puzzle.config.empty > prev.empty) toast('🎁 빈 선반 +1');
   });
+  $('againBtn').addEventListener('click', function () { $('winModal').classList.remove('show'); startLevel(puzzle.config.level); });
+  $('emptyFrom').textContent = T.extraEmptyFromLevel;
   var resizeTimer = null;
   window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { render(); }, 120); });
 
@@ -463,7 +526,7 @@
   /** 아이디 기록으로 바꿉니다 (기록은 앞으로만 가므로 이 기기 기록보다 뒤로 가지 않습니다). */
   function setProgress(p) {
     var before = progress.level;
-    progress = { level: p.level, cleared: p.cleared, moves: p.moves };
+    progress = G.cleanProgress(p);
     saveLocal();
     if (progress.level !== before) { $('winModal').classList.remove('show'); startLevel(progress.level); }
   }

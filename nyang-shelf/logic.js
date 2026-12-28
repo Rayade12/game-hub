@@ -146,8 +146,51 @@
     throw new Error('레벨 ' + level + ' 퍼즐을 만들지 못했습니다');
   }
 
+  /** 별 3개·2개를 받는 이동 수 상한. 기준을 재 두지 않은 레벨이면 null. */
+  function starLimits(level, t) {
+    var par = t.parMoves && t.parMoves[level - 1];
+    if (!par) return null;
+    function limit(rule) { return par + Math.max(rule.atLeast, Math.round(par * rule.extra)); }
+    return { three: limit(t.star3), two: limit(t.star2) };
+  }
+
+  /** 이 이동 수로 풀면 받는 별 (1~3). 못 풀었거나 기준이 없는 레벨이면 0. */
+  function stars(level, moves, t) {
+    var lim = starLimits(level, t);
+    if (!lim || !(moves > 0)) return 0;
+    return moves <= lim.three ? 3 : moves <= lim.two ? 2 : 1;
+  }
+
+  /** 진행 기록 다듬기. best = { 레벨: 가장 적게 푼 이동 수 }. 이상한 값은 버립니다. */
+  function cleanProgress(p) {
+    p = p || {};
+    var best = {}, from = p.best && typeof p.best === 'object' ? p.best : {};
+    Object.keys(from).forEach(function (k) {
+      var lv = Number(k), n = Math.floor(Number(from[k]));
+      if (lv >= 1 && lv % 1 === 0 && n >= 1 && isFinite(n)) best[lv] = n;
+    });
+    return { level: Math.max(1, p.level | 0), cleared: p.cleared | 0, moves: p.moves | 0, best: best };
+  }
+
+  /** 두 기록 합치기: 레벨·깬 수·이동 수는 큰 쪽, 레벨별 기록은 적은 쪽. */
+  function mergeProgress(a, b) {
+    a = cleanProgress(a); b = cleanProgress(b);
+    var best = Object.assign({}, a.best);
+    Object.keys(b.best).forEach(function (k) { best[k] = best[k] ? Math.min(best[k], b.best[k]) : b.best[k]; });
+    return { level: Math.max(a.level, b.level), cleared: Math.max(a.cleared, b.cleared), moves: Math.max(a.moves, b.moves), best: best };
+  }
+
+  function sameProgress(a, b) {
+    if (!a || !b) return false;
+    a = cleanProgress(a); b = cleanProgress(b);
+    var ka = Object.keys(a.best);
+    return a.level === b.level && a.cleared === b.cleared && a.moves === b.moves &&
+      ka.length === Object.keys(b.best).length && ka.every(function (k) { return a.best[k] === b.best[k]; });
+  }
+
   var api = { levelConfig: levelConfig, rng: rng, top: top, topRun: topRun, isDone: isDone,
-    movable: movable, move: move, isWon: isWon, solve: solve, isStuck: isStuck, hint: hint, generate: generate };
+    movable: movable, move: move, isWon: isWon, solve: solve, isStuck: isStuck, hint: hint, generate: generate,
+    starLimits: starLimits, stars: stars, cleanProgress: cleanProgress, mergeProgress: mergeProgress, sameProgress: sameProgress };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CatLogic = api;
 })(this);

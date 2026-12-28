@@ -1,7 +1,7 @@
 /* 냥냥 선반 - 허브 아이디로 진행 기록 저장 (Firebase). 별빛 대장간·냥병대와 같은 Firebase 프로젝트.
    - 허브에서 열리면 주소의 #hub_login=<구글 토큰> 으로 로그인합니다. 한 번 로그인하면 Firebase 가 이 브라우저에 기억합니다.
    - 기록 칸: Firestore nyangshelf/{uid} = { save: 기록(JSON 글자), t: 저장 시각, updated }.
-   - 기록은 앞으로만 갑니다 (레벨·깬 수·이동 수 모두 큰 쪽). 이 기기 기록·아이디 기록·예전 서버 기록을 합칩니다.
+   - 기록은 앞으로만 갑니다 (레벨·깬 수·이동 수는 큰 쪽, 레벨별 최소 이동 수 best 는 적은 쪽). 이 기기 기록·아이디 기록·예전 서버 기록을 합칩니다.
    - 예전 서버(nyang-shelf.onrender.com)에 있던 기록은 한 번 가져와 합치고, 다 가져왔으면 save.old = true 로 표시합니다.
    - Firebase 를 못 불러오면 이 기기에만 저장합니다. 게임은 기다리지 않습니다. */
 (function () {
@@ -27,13 +27,10 @@
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function docRef(uid) { return F.doc(db, COLLECTION, uid); }
-  function clean(p) { p = p || {}; return { level: Math.max(1, p.level | 0), cleared: p.cleared | 0, moves: p.moves | 0 }; }
-  /** 두 기록 중 각 칸의 큰 쪽. */
-  function maxOf(a, b) {
-    a = clean(a); if (!b) return a; b = clean(b);
-    return { level: Math.max(a.level, b.level), cleared: Math.max(a.cleared, b.cleared), moves: Math.max(a.moves, b.moves) };
-  }
-  function same(a, b) { return !!a && !!b && a.level === b.level && a.cleared === b.cleared && a.moves === b.moves; }
+  // 기록 다듬기·합치기 규칙은 logic.js 에 있습니다 (테스트와 함께 씀)
+  function clean(p) { return window.CatLogic.cleanProgress(p); }
+  function maxOf(a, b) { return window.CatLogic.mergeProgress(a, b); }
+  function same(a, b) { return window.CatLogic.sameProgress(a, b); }
 
   /** 바뀐 기록을 아이디로 보냅니다 (잠시 모아서). 로그인 안 했으면 아무 것도 안 합니다. */
   function push(p, now) {
@@ -46,7 +43,7 @@
     clearTimeout(timer); timer = null;
     if (!user || !pending) return Promise.resolve();
     var p = pending; pending = null;
-    var save = { level: p.level, cleared: p.cleared, moves: p.moves };
+    var save = { level: p.level, cleared: p.cleared, moves: p.moves, best: p.best };
     if (cloudOld) save.old = true;
     hooks.onStatus('sync');
     return F.setDoc(docRef(user.uid), { save: JSON.stringify(save), t: Date.now(), updated: F.serverTimestamp() })
