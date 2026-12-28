@@ -60,9 +60,22 @@
     puzzle = G.generate(level, T);
     shelves = puzzle.shelves.map(function (s) { return s.slice(); });
     history = []; moves = 0; selected = -1; won = false; celebrating = {}; hintTo = -1; hintPlan = null;
+    clearTimeout(stuckTimer); setStuck(false);
     var c = puzzle.config;
     $('level').textContent = c.level;
     render();
+  }
+
+  /** 더 풀 수 없는 배치면 되돌리기 버튼을 반짝입니다. 풀 수 있는 곳까지 되돌리면 꺼집니다. */
+  var stuckTimer = 0;
+  function setStuck(on) {
+    var b = $('undoBtn'), was = b.classList.contains('stuck');
+    b.classList.toggle('stuck', on);
+    if (on && !was) { toast('😿 막혔어요 · ↶'); CatSound.no(); }
+  }
+  function checkStuck() {
+    clearTimeout(stuckTimer);
+    stuckTimer = setTimeout(function () { setStuck(!won && G.isStuck(shelves, CAP, T.stuckNodeLimit)); }, T.stuckCheckMs);
   }
 
   /** 벽에 선반을 몇 줄로 걸지와 고양이 크기(s)를 정합니다. 화면에 가장 크게 들어가는 열 수를 고릅니다. */
@@ -321,6 +334,7 @@
     var full = isFull(i);
     if (full) celebrating[i] = { tok: -1, away: false };   // 착지할 때까지 선반을 보여 줌
     render();
+    checkStuck();
     var color = G.top(shelves[i]);
     fly(rects, i, function () {
       if (full && isFull(i) && celebrating[i]) { cheer(i); CatSound.happy(); goHome(i); }
@@ -364,6 +378,8 @@
 
   function toast(msg) {
     var t = $('toast');
+    // 아래 버튼을 가리지 않게 버튼 줄 바로 위에 띄움
+    t.style.bottom = Math.max(24, window.innerHeight - document.querySelector('.controls').getBoundingClientRect().top + 10) + 'px';
     t.textContent = msg; t.classList.add('show');
     clearTimeout(toast.timer);
     toast.timer = setTimeout(function () { t.classList.remove('show'); }, 2200);
@@ -376,6 +392,7 @@
     if (isHome(h.to)) { var d = $('houseDoor').getBoundingClientRect(); rects = rects.map(function () { return d; }); } // 집에서 나옴
     celebrating = {};
     shelves = h.shelves; moves++; selected = -1; render();
+    checkStuck();
     fly(rects, h.from);
   });
   /* 고양이 모습: 무늬(기본) ↔ 색깔. 이 기기에 기억합니다 */

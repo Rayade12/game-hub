@@ -64,8 +64,8 @@
     return shelves.map(function (s) { return s.join(','); }).sort().join('|');
   }
 
-  /** 풀 수 있는지 확인 (깊이 우선 탐색). 풀이 수순을 돌려주고, 못 찾으면 null. */
-  function solve(shelves, cap, nodeLimit) {
+  /** 풀이 찾기 (깊이 우선 탐색). path 는 풀이 수순 또는 null, limited 는 상태가 너무 많아 끝까지 못 살폈는지. */
+  function search(shelves, cap, nodeLimit) {
     var seen = new Set(), nodes = 0, path = [];
     function dfs(st) {
       if (isWon(st, cap)) return true;
@@ -94,7 +94,17 @@
       }
       return false;
     }
-    return dfs(shelves) ? path.slice() : null;
+    var ok = dfs(shelves);
+    return { path: ok ? path.slice() : null, limited: !ok && nodes > nodeLimit };
+  }
+
+  /** 풀이 수순을 돌려주고, 못 찾으면 null. */
+  function solve(shelves, cap, nodeLimit) { return search(shelves, cap, nodeLimit).path; }
+
+  /** 더는 풀 수 없는 배치인지. 끝까지 살펴 확실할 때만 true (다 못 살폈으면 false). */
+  function isStuck(shelves, cap, nodeLimit) {
+    var r = search(shelves, cap, nodeLimit);
+    return !r.path && !r.limited;
   }
 
   /** 힌트 한 수. 찾은 풀이를 plan 으로 돌려주니 다음 힌트 때 다시 넘기면 같은 풀이를 끝까지 이어 갑니다.
@@ -137,7 +147,7 @@
   }
 
   var api = { levelConfig: levelConfig, rng: rng, top: top, topRun: topRun, isDone: isDone,
-    movable: movable, move: move, isWon: isWon, solve: solve, hint: hint, generate: generate };
+    movable: movable, move: move, isWon: isWon, solve: solve, isStuck: isStuck, hint: hint, generate: generate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CatLogic = api;
 })(this);
