@@ -88,4 +88,12 @@ window.GAMES = [
     color: "#3fae8f",
     login: true, // 허브 아이디로 저장 (Firebase snakedragon), 온라인 대결 (Realtime Database snakeLobby, snakeRooms)
   },
+  {
+    title: "강변 스프린트",
+    url: "./riverside-sprint/",
+    icon: "🏎️",
+    tags: ["레이싱", "추월"],
+    color: "#e5484d",
+    login: true, // 허브 아이디로 저장 (Firebase riversidesprint)
+  },
 ];
