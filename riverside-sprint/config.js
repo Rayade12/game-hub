@@ -66,9 +66,10 @@ window.CONFIG = {
   countdown: { value: 3, min: 1, max: 6, step: 0.5 },           // s of red lights
 
   // ---- 빛과 날씨 ----
-  nightFrom: { value: 250, min: 0, max: 6000, step: 50 },       // m along the course where dusk begins to darken
+  nightFrom: { value: 250, min: 0, max: 6000, step: 50 },       // m along the course where the evening glow begins to go (scene.js)
   nightTo: { value: 2300, min: 100, max: 6600, step: 50 },      // m where it is full night
   wet: { value: 1, min: 0, max: 1, step: 0.05 },                // how wet the road is: its mirror
+  roadSnow: { value: 0.8, min: 0, max: 1, step: 0.02 },         // how much of the road is covered in snow: looks only
   snow: { value: 1, min: 0, max: 1, step: 0.05 },               // falling snow
   spray: { value: 0.8, min: 0, max: 1, step: 0.05 },            // snow water behind the wheels
   headlight: { value: 380, min: 0, max: 3000, step: 50 },       // brightness of the player's headlights

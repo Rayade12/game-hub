@@ -158,9 +158,9 @@ function buildWorld(scene, lookSeed) {
     tunnel: [[-9.7, -0.1], [-10.6, 8.5], [-20, 17], [-42, 30], [-70, 34], [-130, 26]], bridge: [[-28.2, -0.1], [-28.4, -1.6], [-28.5, -30], [-29, -30], [-30, -30], [-31, -30]],
     hill: [[-28.2, -0.05], [-31, 0.6], [-36, 9], [-46, 19], [-60, 27], [-78, 30]], goal: [[-28.2, -0.05], [-32, 0], [-50, 0], [-80, 0.5], [-150, 1], [-320, 1]],
   };
-  const SNOW = [0xe6ebf5, 0xdfe6f2, 0xd5deee, 0xcbd6ea], ROCK = 0x5b5a66;
-  const CR = { city: [0xdfe5ef, 0xe6ebf5, 0xd5deee, 0x3a4a60, 0x2c3b52], deck: [0xdfe5ef, 0xe6ebf5, 0xd5deee, 0x3a4a60, 0x2c3b52], tunnel: [0x6d6a70, ...SNOW], bridge: [0x8f969b, 0x6f767d, 0x6f767d, 0x6f767d, 0x6f767d], hill: [0xe6ebf5, ...SNOW], goal: [0xe6ebf5, ...SNOW] };
-  const CL = { city: [0xc9d0dc, 0xbfc7d4, 0xdfe6f2, 0xd5deee, 0xcbd6ea], deck: [0xc9d0dc, 0xdfe6f2, 0xdfe6f2, 0xd5deee, 0xcbd6ea], tunnel: CR.tunnel, bridge: CR.bridge, hill: [0xe6ebf5, ROCK, 0xd5deee, 0xdfe6f2, 0xcbd6ea], goal: CR.goal };
+  const SNOW = SCENE.land.snow, ROCK = SCENE.land.rock, [PA, PB] = SCENE.land.pavement, [BA, BB] = SCENE.land.bank;
+  const CR = { city: [SNOW[1], SNOW[0], SNOW[2], BA, BB], deck: [SNOW[1], SNOW[0], SNOW[2], BA, BB], tunnel: [0x6d6a70, ...SNOW], bridge: [0x8f969b, 0x6f767d, 0x6f767d, 0x6f767d, 0x6f767d], hill: [SNOW[0], ...SNOW], goal: [SNOW[0], ...SNOW] };
+  const CL = { city: [PA, PB, SNOW[1], SNOW[2], SNOW[3]], deck: [PA, SNOW[1], SNOW[1], SNOW[2], SNOW[3]], tunnel: CR.tunnel, bridge: CR.bridge, hill: [SNOW[0], ROCK, SNOW[2], SNOW[1], SNOW[3]], goal: CR.goal };
   const HARD = new Set(['tunnel', 'bridge']); // these start and end at a wall, not a slope
   const blend = (tab, s) => {
     const a = tab[T.zone(s)], w = 44, zb = T.zone(s + w), za = T.zone(s);
@@ -184,7 +184,7 @@ function buildWorld(scene, lookSeed) {
   strip(T.S0, tun0, wall, [0xb4b7b6, 0xc3c6c5, 0xd4d7d5, 0xc3c6c5, 0xb4b7b6]); strip(tun1 + 4, T.S1 - 8, wall, [0xb4b7b6, 0xc3c6c5, 0xd4d7d5, 0xc3c6c5, 0xb4b7b6]);
   // Snow lying on the median and ploughed up behind the rail
   for (const [a, b] of [[T.S0, tun0], [tun1 + 8, T.S1 - 8]]) strip(a, b, s => { const h = 0.1 + 0.07 * Math.sin(s * 0.31) + 0.04 * Math.sin(s * 0.83); return [[-9.47, 0.94], [-9.4, 0.96 + h], [-9.25, 0.96 + h], [-9.18, 0.94]]; }, 0xe9eef7);
-  for (const [a, b] of [[T.S0, tun0 - 8], [br1 + 6, T.S1 - 8]]) strip(a, b, s => { const h = 0.42 + 0.16 * Math.sin(s * 0.17) + 0.1 * Math.sin(s * 0.53); return [[9.16, 0.02], [9.5, h], [10.4, h * 0.9], [12.6, -0.35]]; }, [0xe9eef7, 0xe6ebf5, 0xdde4f0]);
+  for (const [a, b] of [[T.S0, tun0 - 8], [br1 + 6, T.S1 - 8]]) strip(a, b, s => { const h = 0.62 + 0.2 * Math.sin(s * 0.17) + 0.1 * Math.sin(s * 0.53); return [[9.16, 0.02], [9.5, h], [10.4, h * 0.9], [12.6, -0.35]]; }, SCENE.land.kerbSnow);
   const rail = (a, b) => { // two-wave steel rail
     strip(a, b, [[9.0, 0.42], [8.94, 0.52], [9.0, 0.6], [8.94, 0.7], [9.0, 0.8], [9.06, 0.8]], [0xc9d0d4, 0xaab3b9, 0xd5dbde, 0xaab3b9, 0xe2e6e8], { step: 4 });
     for (let s = a; s < b; s += 4) put('box', s, 9.12, 0, 0.12, 0.8, 0.12, 0x8d969c);
@@ -212,23 +212,26 @@ function buildWorld(scene, lookSeed) {
     chunk(s, 'flat').quad([k[0][0], y1, k[0][1]], [k[1][0], y1, k[1][1]], [k[2][0], y1, k[2][1]], [k[3][0], y1, k[3][1]], COL(0xe6ebf5));
     put('box', s, x, y1, w * 0.3, 3, d * 0.35, 0xa9adae, { abs: true });
   };
-  const APT = [0xf3ead9, 0xe8e6e0, 0xdfe7ea, 0xf0dfd0, 0xe3e9dc], OFF = [0xbfd4de, 0xa9c3cf, 0xd0d8dc, 0x9fb7c4];
+  const APT = SCENE.city.walls, OFF = SCENE.city.glass, neon = neonTexture(), neonMat = new THREE.MeshBasicMaterial({ map: neon }); neonMat.color.setScalar(2.6);
+  const neonAt = (s, x, h, k) => { const i = (R() * 8) | 0, g = new THREE.PlaneGeometry(1.5 * k, 4.4 * k), U = g.attributes.uv; for (let j = 0; j < 4; j++) U.setXY(j, (i + U.getX(j)) / 8, U.getY(j)); const m = new THREE.Mesh(g, neonMat); T.frame(s, fr); T.point(s, x, h, P); m.position.copy(P); m.rotation.y = -fr.th; scene.add(m); };
   let num = 0; const numbers = numberTexture(), numMat = new THREE.MeshLambertMaterial({ map: numbers, transparent: true, side: THREE.DoubleSide });
   for (let s = T.S0 + 10; s < deck1 - 60; s += 34 + R() * 18) {
     if (R() < 0.55) { // apartment blocks, a number high on the end wall
       const h = 38 + R() * 34, x = -52 - R() * 10; block(s, x, 13, 27, h, APT[(R() * APT.length) | 0], 0);
       T.frame(s, fr); const g = new THREE.PlaneGeometry(7, 5), i = num++ % 8, U = g.attributes.uv; for (let j = 0; j < 4; j++) U.setXY(j, (i % 4 + U.getX(j)) / 4, 1 - ((i >> 2) + 1 - U.getY(j)) / 2);
       const m = new THREE.Mesh(g, numMat); T.point(s - 13.65, x, 0, P); m.position.set(P.x, h - 6, P.z); m.rotation.y = -fr.th; scene.add(m);
-    } else block(s, -46 - R() * 8, 16 + R() * 8, 20 + R() * 8, 16 + R() * 30, OFF[(R() * OFF.length) | 0], 1);
+    } else { const near = -40 - R() * 4; for (let i = 0; i < 3; i++) if (R() < 0.8) neonAt(s - 12.5 - i * 0.05, near + 3.4 - i * 3.2, 7 + R() * 5, 1.7); block(s, near - 9, 16, 20 + R() * 8, 16 + R() * 30, OFF[(R() * OFF.length) | 0], 1); }
     block(s + 12, -100 - R() * 30, 24, 26, 45 + R() * 55, R() < 0.5 ? APT[(R() * APT.length) | 0] : OFF[(R() * OFF.length) | 0], R() < 0.5 ? 0 : 1);
   }
   for (let s = T.S0; s < br1; s += 46 + R() * 30) { if (s > tun0 - 60 && s < br0) continue; block(s, 250 + R() * 60, 22, 30, 24 + R() * 60, APT[(R() * APT.length) | 0], R() < 0.6 ? 0 : 1, -7); }
+  const card = (s, x, h, k) => { // a picture of a tree on two crossed boards (SCENE.images.trees)
+    const b = chunk(s, 'tree'), o = pt(s, x, h), w = k * 0.45, a = R() * 3, u0 = Math.floor(R() * 4) / 4, f = R() < 0.5; for (const q of [a, a + Math.PI / 2]) { const c = Math.cos(q) * w, d = Math.sin(q) * w, u = f ? [u0 + 0.25, u0] : [u0, u0 + 0.25]; b.quad([o[0] - c, o[1], o[2] - d], [o[0] + c, o[1], o[2] + d], [o[0] + c, o[1] + k, o[2] + d], [o[0] - c, o[1] + k, o[2] - d], COL(0xffffff), [[u[0], 0], [u[1], 0], [u[1], 1], [u[0], 1]]); } };
   const leafy = (s, x, h, k) => { // a bare tree, every branch white with frost
-    const b = chunk(s, 'flat'), UP = new THREE.Vector3(0, 1, 0), bark = COL(0x453d4a), frost = COL(0xe9eef8);
+    const b = chunk(s, 'flat'), UP = new THREE.Vector3(0, 1, 0), bark = COL(SCENE.trees.bark), frost = COL(SCENE.trees.frost); if (SCENE.images.trees) { card(s, x, h, 5.5 * k); return; }
     const limb = (p, d, l, r, n) => { const e = p.clone().addScaledVector(d, l); Q.setFromUnitVectors(UP, d); M.compose(p.clone().add(e).multiplyScalar(0.5), Q, S.set(r, l * 1.06, r)); b.geo(SHAPE.twig, M, n > 1 ? bark : frost, n > 2 ? null : frost); if (!n) return;
       const m = n === 3 ? 4 : 3, a0 = R() * 6; for (let i = 0; i < m; i++) { const a = a0 + i / m * Math.PI * 2 + R() * 0.8, w = 0.5 + R() * 0.45, q = d.clone().add(new THREE.Vector3(Math.cos(a) * w, 0.12, Math.sin(a) * w)).normalize(); limb(p.clone().addScaledVector(d, l * (n === 3 ? 0.72 + 0.28 * i / m : 0.55 + 0.45 * i / m)), q, l * (n === 3 ? 0.62 : 0.68), r * 0.55, n - 1); } };
     limb(T.point(s, x, h, new THREE.Vector3()), new THREE.Vector3((R() - 0.5) * 0.12, 1, (R() - 0.5) * 0.12).normalize(), 2.7 * k, 0.15 * k, 3); };
-  const pine = (s, x, h, k) => { put('cyl', s, x, h, 0.17 * k, 1.5 * k, 0.17 * k, 0x3a3038); const c = [0x24424a, 0x2a4b50, 0x203a45][(R() * 3) | 0]; for (let i = 0; i < 4; i++) put('cone', s, x, h + (0.9 + i * 1.25) * k, (1.95 - i * 0.4) * k, 2.1 * k, (1.95 - i * 0.4) * k, c, { yaw: R() * 6, tip: 0xf2f6ff }); };
+  const pine = (s, x, h, k) => { if (SCENE.images.trees) { card(s, x, h, 6.5 * k); return; } put('cyl', s, x, h, 0.17 * k, 1.5 * k, 0.17 * k, 0x3a3038); const c = SCENE.trees.pines[(R() * 3) | 0]; for (let i = 0; i < 4; i++) put('cone', s, x, h + (0.9 + i * 1.25) * k, (1.95 - i * 0.4) * k, 2.1 * k, (1.95 - i * 0.4) * k, c, { yaw: R() * 6, tip: SCENE.trees.pineSnow }); };
   const landH = (tab, s, x) => { const p = blend(tab, s); for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1]; if ((x - a[0]) * (x - b[0]) <= 0) return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0] || 1); } return p[p.length - 1][1]; };
   for (let s = T.S0 + 5; s < tun0 - 20; s += 11 + R() * 7) { leafy(s, -31 - R() * 2, 0, 0.9 + R() * 0.4); if (R() < 0.6) leafy(s + 3, 12.5 + R() * 5, landH(RIGHT, s, 14) - 0.4, 0.8 + R() * 0.5); }
 
@@ -257,9 +260,9 @@ function buildWorld(scene, lookSeed) {
     for (let x = -9; x < 9; x += 1.8) beam([s + 0.4, x, 6.45], [s + 0.4, x + 1.8, 7.55], 0.07, 0x8d969c, s);
     for (const [x, w, label, bg] of list) sign(s, x, 5.7, w, 2.3, label, bg || 0x1f6b45);
   };
-  overpass(430, 0.12, '물빛대교 2.5km'); overpass(1010, -0.16); overpass(1420, 0.1, '솔재터널 700m');
-  gantry(230, [[-4.6, 7, '시청\n도심'], [4.2, 7, '강변도로\n솔재터널']]); gantry(1240, [[-4.6, 7, '한내동\n1km'], [4.2, 7, '물빛대교\n직진']]);
-  gantry(deck1 + 16, [[0, 8, '솔재터널\n전조등']]); gantry(br0 + 30, [[0, 8, '물빛대교\n횡풍']]); gantry(hill0 - 24, [[-4.6, 7, '굽은 길\n1.8km', 0xb5651d], [4.2, 7, '솔재\n정상']]);
+  const SG = SCENE.signs; overpass(430, 0.12, SG.overpass[0]); overpass(1010, -0.16, SG.overpass[1]); overpass(1420, 0.1, SG.overpass[2]);
+  gantry(230, [[-4.6, 7, SG.first[0]], [4.2, 7, SG.first[1]]]); gantry(1240, [[-4.6, 7, SG.second[0]], [4.2, 7, SG.second[1]]]);
+  gantry(deck1 + 16, [[0, 8, SG.beforeTunnel]]); gantry(br0 + 30, [[0, 8, SG.bridge]]); gantry(hill0 - 24, [[-4.6, 7, SG.hill[0], 0xb5651d], [4.2, 7, SG.hill[1]]]);
 
   // ---- Raised road over the median -----------------------------------------------------------------
   strip(deck0 + 10, deck1 - 8, [[-21, 7.6], [-3.4, 7.6]].reverse(), 0x878c8a, { step: 8 }); // underside
@@ -284,7 +287,7 @@ function buildWorld(scene, lookSeed) {
     const g = COL(0xdfe6f2), y = [[-30, 13], [-20, 20], [0, 26], [16, 21], [26, 13]], z = s + dir * 14;
     for (let i = 0; i < y.length - 1; i++) { const q = [pt(s, y[i][0], 14.4), pt(s, y[i + 1][0], 14.4), pt(z, y[i + 1][0], y[i + 1][1] + 2), pt(z, y[i][0], y[i][1] + 2)]; dir > 0 ? b.quad(...q, g) : b.quad(q[3], q[2], q[1], q[0], g); }
   }
-  sign(tun0 - 6.4, 0, 9.4, 9, 2.4, '솔재터널', 0x4a5257);
+  sign(tun0 - 6.4, 0, 9.4, 9, 2.4, SG.tunnel, 0x4a5257);
   strip(tun0 + 8, tun1 - 6, [[-20, 21], [-8, 27], [8, 27], [20, 21]], 0xdfe6f2); strip(tun0 + 8, tun1 - 6, [[-20, 17], [-20, 21]], 0xd5deee);
   for (let s = tun0 + 10; s < tun1; s += 9) { pine(s, -20 - R() * 40, 20 + R() * 8, 1.4); pine(s + 4, 20 + R() * 36, 18 + R() * 8, 1.4); }
   for (let s = tun0 - 90; s < tun0 - 10; s += 7) { pine(s, 13 + R() * 6, -1.2, 1 + R() * 0.4); pine(s, -32 - R() * 24, 0, 1.2 + R() * 0.5); }
@@ -297,6 +300,9 @@ function buildWorld(scene, lookSeed) {
     for (const h of [9.4, 34, top - 5]) put('box', s, -9.3, h, 40, 2.3, 2.4, C);
     for (let i = 1; i <= 13; i++) for (const k of [-1, 1]) for (const x of [-29.6, 11.1]) { const e = s + k * i * 16; if (e > br0 && e < br1) beam([s, x * 0.98, top - 1.5 - (13 - i) * 1.3], [e, x < 0 ? -28.6 : 9.75, 0.2], 0.13, 0xf4f6f6, (s + e) / 2); }
   }
+
+  for (let s = br0; s < br1; s += 4) for (const x of [9.35, -28.3]) put('box', s, x, 1.45, 0.07, 0.07, 1.6, SCENE.city.bridgeLights[0], { kind: 'glow' });
+  for (const s of [br0 + 230, br1 - 230]) for (const x of [-30.4, 11.9]) for (let h = 2; h < 56; h += 3) put('box', s - 1.65, x, h, 0.22, 2, 0.08, SCENE.city.bridgeLights[h > 28 ? 1 : 0], { kind: 'glow' });
 
   // ---- Hills ---------------------------------------------------------------------------------------------
   for (let s = hill0 + 4; s < hill1; s += 5) {
@@ -329,33 +335,41 @@ function buildWorld(scene, lookSeed) {
   for (let s = hill1; s < T.S1 - 40; s += 9 + R() * 8) { leafy(s, -36 - R() * 60, 0.2, 1.1 + R() * 0.8); if (s < T.FINISH - 150 || s > T.FINISH + 110) leafy(s + 3, 13 + R() * 60, 0, 1 + R() * 0.8); }
 
   // ---- Into the scene ----------------------------------------------------------------------------------------
-  const beams = [], mats = { flat, glow: glowMat, beam: beamMaterial(), face0: facades[0], face1: facades[1] };
+  const treeMat = new THREE.MeshLambertMaterial({ alphaTest: 0.45, side: THREE.DoubleSide, visible: false }); scenePicture('trees', i => { treeMat.map = pictureTexture(i); treeMat.visible = true; treeMat.needsUpdate = true; });
+  scenePicture('buildings', i => { const t = pictureTexture(i); for (const f of facades) { f.map = f.emissiveMap = t; f.needsUpdate = true; } });
+  const beams = [], mats = { flat, glow: glowMat, beam: beamMaterial(), tree: treeMat, face0: facades[0], face1: facades[1] };
   for (const b of chunks.values()) { if (b.empty) continue; const m = new THREE.Mesh(b.build(), mats[b.kind]); if (b.kind === 'beam') { beams.push(m); m.renderOrder = 4; } else if (b.kind !== 'glow') { m.castShadow = true; m.receiveShadow = true; } scene.add(m); }
 
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1c2f4c, roughness: 0.16, metalness: 0.55, envMapIntensity: 1 }));
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: SCENE.land.water, roughness: 0.16, metalness: 0.55, envMapIntensity: 1 }));
   water.position.y = -7; scene.add(water);
   const sky = skies(); scene.add(sky.dome);
   const lamps = new Glows(lampSpots.length); for (const v of lampSpots) lamps.add(v, 1.9, 1.35, 0.72, 0.9, 4.2); lamps.end(); scene.add(lamps.mesh);
   return { water, sky, roads, beams, lamps, facades, signMats, tunnel: [tun0 - 6, tun1 + 8] };
 }
 
+function pictureTexture(i) { const t = new THREE.Texture(i); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; }
+/** Eight upright shop signs, letters one above the other. */
+function neonTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 384; const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
+  SCENE.city.neon.forEach(([s, col], i) => { const x = i * 128; g.fillStyle = '#12101c'; g.fillRect(x, 0, 128, 384); g.strokeStyle = col; g.lineWidth = 8; g.strokeRect(x + 10, 10, 108, 364); g.fillStyle = col; const L = [...(s === 'PC방' ? ['PC', '방'] : s === '24시' ? ['24', '시'] : s)]; L.forEach((q, j) => { g.font = `bold ${q.length > 1 ? 66 : 88}px 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif`; g.fillText(q, x + 64, 384 * (j + 0.5) / L.length * 0.92 + 18); }); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
 /** Asphalt with four lanes: 17.x m across, 20 m long. */
 function roadTexture(R) {
   const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d'), X = x => (x + 9.1) / 18.2 * 1024;
-  g.fillStyle = '#656c74'; g.fillRect(0, 0, 1024, 1024);
+  const L = SCENE.road; g.fillStyle = L.asphalt; g.fillRect(0, 0, 1024, 1024);
   for (let i = 0; i < 60000; i++) { const v = R(); g.fillStyle = v < 0.55 ? 'rgba(30,34,38,.13)' : 'rgba(215,222,228,.08)'; g.fillRect(R() * 1024, R() * 1024, 1 + R(), 1 + R() * 2); }
   for (const l of [-5.25, -1.75, 1.75, 5.25]) for (const k of [-0.8, 0.8]) { const a = X(l + k - 0.42), b = X(l + k + 0.42), q = g.createLinearGradient(a, 0, b, 0); q.addColorStop(0, 'rgba(35,39,44,0)'); q.addColorStop(0.5, 'rgba(35,39,44,.2)'); q.addColorStop(1, 'rgba(35,39,44,0)'); g.fillStyle = q; g.fillRect(a, 0, b - a, 1024); }
   g.strokeStyle = 'rgba(40,44,48,.35)'; g.lineWidth = 2; for (let i = 0; i < 5; i++) { g.beginPath(); let x = R() * 1024, y = R() * 1024; g.moveTo(x, y); for (let j = 0; j < 7; j++) g.lineTo(x += (R() - 0.5) * 60, y += R() * 50); g.stroke(); }
   g.fillStyle = 'rgba(48,53,58,.1)'; g.fillRect(X(2.2), 620, X(4.9) - X(2.2), 190);
-  g.fillStyle = '#f3f5f4'; for (const x of [-3.5, 0, 3.5]) g.fillRect(X(x) - 4, 200, 8, 460); // 9 m dash
-  g.fillRect(X(7.35) - 4.5, 0, 9, 1024); g.fillStyle = '#efb92e'; g.fillRect(X(-7.35) - 4.5, 0, 9, 1024);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 12; return t;
+  const lines = () => { g.fillStyle = L.line; for (const x of [-3.5, 0, 3.5]) g.fillRect(X(x) - 4, 200, 8, 460); g.fillRect(X(7.35) - 4.5, 0, 9, 1024); g.fillStyle = L.centre; g.fillRect(X(-7.35) - 4.5, 0, 9, 1024); }; lines(); // 9 m dashes; painted over any picture, so the lanes always fit
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 12; scenePicture('road', i => { for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) g.drawImage(i, x * 512, y * 512, 512, 512); lines(); t.needsUpdate = true; }); return t;
 }
 /** Building walls and their lit windows, as two pictures. One tile is 25.6 m square, eight floors. */
 function facadeTexture(kind, R) {
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = 512; return [c, c.getContext('2d')]; }, [c, g] = mk(), [e, l] = mk(); g.fillStyle = kind === 'flat' ? '#d9d4d6' : '#8d9bb0'; g.fillRect(0, 0, 512, 512); l.fillStyle = '#000'; l.fillRect(0, 0, 512, 512);
   for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-    const X = x * 64, Y = y * 64, on = R() < (kind === 'flat' ? 0.42 : 0.3), warm = ['#ffc878', '#ffdca4', '#ffb35c', '#fff0d2', '#cfe2ff'][(R() * 5) | 0], b = kind === 'flat' ? [X + 7, Y + 14, 50, 30] : [X + 3, Y + 9, 58, 44];
+    const X = x * 64, Y = y * 64, on = R() < (SCENE.city.lit[kind === 'flat' ? 0 : 1]), warm = SCENE.city.windows[(R() * SCENE.city.windows.length) | 0], b = kind === 'flat' ? [X + 7, Y + 14, 50, 30] : [X + 3, Y + 9, 58, 44];
     g.fillStyle = ['#2c3a50', '#34435a', '#26344a'][(R() * 3) | 0]; g.fillRect(...b); if (on) { l.globalAlpha = 0.45 + R() * 0.55; l.fillStyle = warm; l.fillRect(...b); l.globalAlpha = 1; l.fillStyle = 'rgba(0,0,0,.55)'; if (R() < 0.6) l.fillRect(b[0] + b[2] * (0.2 + R() * 0.5), b[1], b[2] * 0.3, b[3]); }
     if (kind === 'flat') { g.fillStyle = '#eceaf0'; g.fillRect(X + 30, Y + 14, 3, 30); l.fillStyle = '#000'; l.fillRect(X + 30, Y + 14, 3, 30); g.fillStyle = 'rgba(70,72,90,.6)'; g.fillRect(X + 4, Y + 44, 56, 9); g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(X, Y + 60, 64, 4); }
   }

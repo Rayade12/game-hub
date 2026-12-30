@@ -17,6 +17,7 @@
 <canvas id="view"></canvas><canvas id="game"></canvas>
 <script src="vendor/three.js"></script>
 <script src="config.js"></script>
+<script src="scene.js"></script>
 <script src="fx.js"></script>
 <script src="track.js"></script>
 <script src="cars.js"></script>
@@ -25,7 +26,7 @@
 <script>
 'use strict';
 // 강변 스프린트: 차가 다니는 강변도로 6km, 라이벌 5대. 앞차 뒤 바람길을 타고 추월해 3위 안에 들어오는 경주.
-// 3D는 three.js(#view), 글자와 버튼은 그 위의 2D 캔버스(#game). 하늘·젖은 길·눈·번짐 fx.js, 코스 track.js, 차 cars.js, 소리 sound.js.
+// 3D는 three.js(#view), 글자와 버튼은 그 위의 2D 캔버스(#game). 도로와 배경의 모습(색·그림·표지판)은 scene.js, 하늘·젖은 길·눈·번짐 fx.js, 코스 track.js, 차 cars.js, 소리 sound.js.
 
 // ---- Built to be checked ----------------------------------------------------------------
 const params = new URLSearchParams(location.search);
@@ -144,15 +145,15 @@ const sfx = (name, ...a) => { if (audio && !muted && audio.ac.state === 'running
 const buzz = ms => { try { if (pads && navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* not allowed */ } };
 
 // ---- The 3D world -----------------------------------------------------------------------------
-const world = new THREE.Scene(); world.fog = new THREE.Fog(0xb87a9e, 110, 950);
+const world = new THREE.Scene(); world.fog = new THREE.Fog(SCENE.light.fog[0], 110, 950);
 const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1), sun = new THREE.DirectionalLight(0xffffff, 2); world.add(hemi, sun, sun.target); // the sun, and past the tunnel the moon
 sun.castShadow = !CHEAP; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; sun.shadow.radius = 5;
 Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 62, bottom: -46, near: 1, far: 260 }); sun.shadow.camera.updateProjectionMatrix();
-const beam = new THREE.SpotLight(0xfff1d8, 700, 75, 0.36, 0.75, 1.7); const lamp = new THREE.PointLight(0xffbd78, 0, 34, 1.6); world.add(beam, beam.target, lamp); // the player's headlights; the nearest street lamp
+const beam = new THREE.SpotLight(SCENE.light.headlight, 700, 75, 0.36, 0.75, 1.7); const lamp = new THREE.PointLight(SCENE.light.lamp, 0, 34, 1.6); world.add(beam, beam.target, lamp); // the player's headlights; the nearest street lamp
 const course = buildWorld(world, 11);
-const [envDusk, envNight] = [course.sky.a, course.sky.b].map(map => { // what paint, water and wet road reflect
+const envs = () => [course.sky.a, course.sky.b].map(map => { // what paint, water and wet road reflect
   const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ map, side: THREE.BackSide }))); const p = new THREE.PMREMGenerator(renderer), e = p.fromScene(s, 0.02).texture; p.dispose(); return e;
-}); world.environment = envDusk;
+}); let [envDusk, envNight] = envs(); world.environment = envDusk; addEventListener('skychange', () => { [envDusk, envNight] = envs(); });
 const glows = new Glows(320), flakes = snowfall(CHEAP ? 300 : 1500); world.add(glows.mesh, flakes);
 const pic = CHEAP ? null : new Picture(renderer, world, camera); if (pic) { pic.detail = matchMedia('(pointer: coarse)').matches ? 1 : 2; pic.hidden.push(...course.roads, ...course.beams, course.water, flakes); }
 
@@ -380,16 +381,16 @@ function moveCamera(c, dt) {
 }
 
 // ---- Drawing the world -----------------------------------------------------------------------------------------------
-const camP = new THREE.Vector3(), camL = new THREE.Vector3(), SUN_DIR = new THREE.Vector3(0.3, 0.42, -0.86).normalize(), MOON_DIR = new THREE.Vector3(-0.55, 0.8, 0.3).normalize(), DIM = new THREE.Color(0x4a3d2a);
-/** The light from dusk (first of each pair) to night. */
-const HOUR = { fog: [0xb57c94, 0x24405f], sun: [0xff9a6a, 0x9dbcff], sky: [0xb3a0cc, 0x6883b0], ground: [0x5f5468, 0x28303f], scatter: [0x35283a, 0x18263e], air: [0xe0bccc, 0x8fa4c8] };
+const camP = new THREE.Vector3(), camL = new THREE.Vector3(), MOON_DIR = new THREE.Vector3(...SCENE.light.moonDir).normalize(), DIM = new THREE.Color(SCENE.light.tunnel);
+/** The light at the start (first of each pair) and later on. */
+const HOUR = { fog: SCENE.light.fog, sun: SCENE.light.moon, sky: SCENE.light.sky, ground: SCENE.light.ground, scatter: SCENE.light.snowGlow, air: SCENE.light.air };
 for (const k in HOUR) HOUR[k] = HOUR[k].map(h => new THREE.Color(h)); const mixHour = (k, n, to) => to.copy(HOUR[k][0]).lerp(HOUR[k][1], n);
 const UP = new THREE.Vector3();
 /** Head and tail lights as points of light in the air. */
 function carGlows(s, x, psi, c, now, front) { // front: the player's car is seen from ahead
   glows.start(); const at = (q, y, h) => TRACK.point(q, y, h, V), n = LIGHT.night.value, st = state, brake = player3d.tail.material === LAMP.mineOn;
-  for (const k of [-0.8, 0.8]) { at(s - 2.32 * Math.cos(psi) - k * Math.sin(psi), x - 2.32 * Math.sin(psi) + k * Math.cos(psi), 0.72); glows.add(V, 1.6, 0.1, 0.05, brake ? 0.9 : 0.22, brake ? 2.2 : 1.2); }
-  if (front) for (const k of [-0.66, 0.66]) { at(s + 2.2 * Math.cos(psi) - k * Math.sin(psi), x + 2.2 * Math.sin(psi) + k * Math.cos(psi), 0.62); glows.add(V, 1.7, 1.6, 1.4, 0.9, 1.7); }
+  for (const k of [-0.8, 0.8]) { at(s - 2.32 * Math.cos(psi) - k * Math.sin(psi), x - 2.32 * Math.sin(psi) + k * Math.cos(psi), 0.72); glows.add(V, 1.6, 0.1, 0.05, brake ? 0.8 : 0.22, brake ? 1.6 : 1.2); }
+  if (front) for (const k of [-0.66, 0.66]) { at(s + 2.2 * Math.cos(psi) - k * Math.sin(psi), x + 2.2 * Math.sin(psi) + k * Math.cos(psi), 0.62); glows.add(V, 1.7, 1.6, 1.4, 0.7, 0.8); }
   if (st.towing && st.tow > 0.55 && c.thr > 0.5) for (const k of [-0.17, 0.17]) { const f = 0.7 + 0.5 * Math.sin(now * 61 + k * 9); at(s - 2.5 * Math.cos(psi) - k * Math.sin(psi), x - 2.5 * Math.sin(psi) + k * Math.cos(psi), 0.32); glows.add(V, 0.3, 0.75, 2.6, f * st.tow, 0.95); } // blue flame while the wake pulls
   for (const o of cars) if (o.m) { const w = o.wid * 0.4, y = o.mass > 5000 ? 0.95 : 0.75; for (const k of [-w, w]) { at(o.s - o.len / 2 - 0.12, o.x + k, y); glows.add(V, 1.7, 0.12, 0.07, o.brake ? 1.2 : 0.3 + 0.25 * n, o.brake ? 2.6 : 1.5); } if (o.s < s) for (const k of [-w, w]) { at(o.s + o.len / 2 + 0.12, o.x + k, 0.68); glows.add(V, 1.5, 1.4, 1.2, 0.7, 1.6); } }
   for (const o of oncoming) if (o.m && o.m.group.visible) for (const k of [-0.72, 0.72]) { at(o.s - o.m.half - 0.12, o.x + k, 0.7); glows.add(V, 1.5, 1.35, 1.1, 0.95, 3.2); }
@@ -417,13 +418,13 @@ function drawWorld(orbit) {
     const j = (CALM ? 0 : tune.camShake) * (st.shake * st.shake * 0.35 + clamp((c.vx - 45) / 40, 0, 1) * 0.011 + (c.scrape ? 0.02 : 0)); camP.x += (look() - 0.5) * j; camP.y += (look() - 0.5) * j; camP.z += (look() - 0.5) * j; camera.fov = base + fov;
   }
   camera.position.copy(camP); camera.lookAt(camL); if (orbit === undefined) camera.rotateZ(CALM ? 0 : -c.roll * 0.35); camera.updateProjectionMatrix();
-  // Light: dusk turns to night along the course; inside the tunnel it is lamps only
+  // Light: the evening glow goes along the course; inside the tunnel it is lamps only
   const cs = s - dist, t = clamp(Math.min(cs - course.tunnel[0] + 6, course.tunnel[1] - cs + 6) / 24, 0, 1), n = THREE.MathUtils.smoothstep(s, tune.nightFrom, tune.nightTo), late = s > (course.tunnel[0] + course.tunnel[1]) / 2; st.inTunnel = t;
-  LIGHT.night.value = 0.5 + 0.5 * n; LIGHT.wet.value = tune.wet; LIGHT.time.value = now % 1000; LIGHT.eye.value.copy(camP); course.sky.mat.uniforms.m.value = n; const env = late ? envNight : envDusk; if (world.environment !== env) world.environment = env;
-  sun.color.copy(HOUR.sun[late ? 1 : 0]); sun.intensity = lerp(late ? 1.1 : lerp(3.4, 0.9, n), 0.05, t); mixHour('sky', n, hemi.color).lerp(LAMPLIGHT, t); mixHour('ground', n, hemi.groundColor).lerp(LAMPLIGHT, t * 0.6); hemi.intensity = lerp(lerp(1.5, 1.25, n), 1.0, t); world.environmentIntensity = lerp(lerp(0.95, 1.25, n), 0.35, t);
-  mixHour('fog', n, world.fog.color).lerp(DIM, t * 0.9); mixHour('scatter', n, LIGHT.scatter.value).multiplyScalar(1 - t); mixHour('air', n, LIGHT.air.value).lerp(LAMPLIGHT, t * 0.6); for (const f of course.facades) f.emissiveIntensity = lerp(0.7, 1.7, n); flakes.material.uniforms.amount.value = tune.snow * (1 - t);
-  TRACK.point(s + 14, x, 0, camL); sun.target.position.copy(camL); sun.position.copy(camL).addScaledVector(late ? MOON_DIR : SUN_DIR, 120); course.sky.dome.position.copy(camP); course.water.position.x = camP.x; course.water.position.z = camP.z;
-  TRACK.point(s + 1.6, x, 1.0, beam.position); TRACK.point(s + 26, x + Math.sin(psi) * 26, 0, beam.target.position); beam.intensity = tune.headlight * lerp(0.55, 1, Math.max(n, t)); const post = Math.round((s + 3 - TRACK.S0 - 20) / 38) * 38 + TRACK.S0 + 20; TRACK.point(post, -5.4, 8.6, lamp.position); lamp.intensity = tune.streetLight * LIGHT.night.value * (1 - t) * (1 - clamp(Math.abs(s + 3 - post) / 19, 0, 1) ** 2);
+  LIGHT.night.value = 0.85 + 0.15 * n; LIGHT.wet.value = tune.wet; LIGHT.roadSnow.value = tune.roadSnow; LIGHT.time.value = now % 1000; LIGHT.eye.value.copy(camP); course.sky.mat.uniforms.m.value = n; const env = late ? envNight : envDusk; if (world.environment !== env) world.environment = env;
+  mixHour('sun', n, sun.color); sun.intensity = lerp(1.1, 0.05, t); mixHour('sky', n, hemi.color).lerp(LAMPLIGHT, t); mixHour('ground', n, hemi.groundColor).lerp(LAMPLIGHT, t * 0.6); hemi.intensity = lerp(1.25, 1.0, t); world.environmentIntensity = lerp(1.25, 0.35, t);
+  mixHour('fog', n, world.fog.color).lerp(DIM, t * 0.9); mixHour('scatter', n, LIGHT.scatter.value).multiplyScalar(1 - t); mixHour('air', n, LIGHT.air.value).lerp(LAMPLIGHT, t * 0.6); for (const f of course.facades) f.emissiveIntensity = lerp(1.4, 1.7, n); flakes.material.uniforms.amount.value = tune.snow * (1 - t);
+  TRACK.point(s + 14, x, 0, camL); sun.target.position.copy(camL); sun.position.copy(camL).addScaledVector(MOON_DIR, 120); course.sky.dome.position.copy(camP); course.water.position.x = camP.x; course.water.position.z = camP.z;
+  TRACK.point(s + 1.6, x, 1.0, beam.position); TRACK.point(s + 26, x + Math.sin(psi) * 26, 0, beam.target.position); beam.intensity = tune.headlight * lerp(0.85, 1, Math.max(n, t)); const post = Math.round((s + 3 - TRACK.S0 - 20) / 38) * 38 + TRACK.S0 + 20; TRACK.point(post, -5.4, 8.6, lamp.position); lamp.intensity = tune.streetLight * LIGHT.night.value * (1 - t) * (1 - clamp(Math.abs(s + 3 - post) / 19, 0, 1) ** 2);
   carGlows(s, x, psi, c, now, orbit !== undefined && Math.cos(orbit) < 0); LIGHT.k.value = view.height / (2 * Math.tan(camera.fov * Math.PI / 360)); puff.pos.needsUpdate = puff.col.needsUpdate = puff.siz.needsUpdate = true; if (mark.dirty) { mark.pos.needsUpdate = true; mark.dirty = false; }
   if (!pic) { renderer.render(world, camera); return; }
   // Through the lens: blur streams from the vanishing point, never over the player's car
@@ -431,7 +432,7 @@ function drawWorld(orbit) {
   const size = 1 / (2 * Math.tan(camera.fov * Math.PI / 360) * dist); U.car.value.set(V.x * 0.5 + 0.5, V.y * 0.5 + 0.5, 2.1 * size / camera.aspect, 1.6 * size); U.asp.value = camera.aspect; U.blur.value = orbit === undefined && !CALM ? tune.motionBlur * clamp((c.vx - 14) / 56, 0, 1) * (1 + st.tow * 0.35) : 0; U.bloom.value = tune.bloom; U.grade.value = tune.grade; U.expo.value = tune.exposure;
   TRACK.point(s, x, 0.01, V); pic.draw(V, UP);
 }
-const LAMPLIGHT = new THREE.Color(0xffd9a0);
+const LAMPLIGHT = new THREE.Color(SCENE.light.tunnelLamp);
 function hear() { // sound follows the car once a frame
   if (!audio || muted) return; if (scene !== 'play') { audio.fx.hush(); return; } const c = state.car; let r = null; for (const o of cars) if (o.rival && Math.abs(o.s - c.s) < 45 && (!r || Math.abs(o.s - c.s) < Math.abs(r.gap))) r = { gap: o.s - c.s, rpm: o.rpm || 3000 };
   audio.fx.update({ rpm: c.rpm, thr: c.thr, speed: Math.abs(c.vx), slip: c.squeal || 0, scrape: c.scrape > 0, tow: state.towing ? state.tow : state.tow * 0.4, tunnel: state.inTunnel || 0, rival: r, on: true });

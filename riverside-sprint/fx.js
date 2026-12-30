@@ -1,7 +1,7 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Question: 묵직한 차로 앞차 바람길을 타고 아슬하게 추월하는 경주가 다시 하고 싶게 만드는가?
 // Date: 2026-12-30
-// The look: dusk to night over a wet, snowy road. Noise, normal map, sky, planar reflection,
+// The look: a snowy night over a wet road. Noise, normal map, sky, planar reflection,
 // snow that scatters light, light cones, snowfall, bloom, motion blur and the colour grade.
 'use strict';
 
@@ -12,7 +12,7 @@ float fbm(vec2 p){ return vn(p) * .55 + vn(p * 2.3 + 7.1) * .3 + vn(p * 5.1 + 3.
 `;
 /** Values the shaders share; the game sets them once a frame. */
 const LIGHT = {
-  night: { value: 0 }, refl: { value: null }, reflM: { value: new THREE.Matrix4() }, wet: { value: 1 }, reflOn: { value: 0 },
+  night: { value: 0 }, refl: { value: null }, reflM: { value: new THREE.Matrix4() }, wet: { value: 1 }, roadSnow: { value: 0.5 }, reflOn: { value: 0 },
   scatter: { value: new THREE.Color(0xffffff) }, air: { value: new THREE.Color(0xffffff) }, k: { value: 1 }, time: { value: 0 }, eye: { value: new THREE.Vector3() },
 };
 
@@ -29,18 +29,18 @@ function asphaltNormals() {
 function wetRoad(mat, dark) {
   mat.normalMap = asphaltNormals(); mat.normalScale = new THREE.Vector2(0.4, 0.4);
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uNight: LIGHT.night, uRefl: LIGHT.refl, uReflM: LIGHT.reflM, uWet: LIGHT.wet, uOn: LIGHT.reflOn });
+    Object.assign(s.uniforms, { uNight: LIGHT.night, uRefl: LIGHT.refl, uReflM: LIGHT.reflM, uWet: LIGHT.wet, uSnow: LIGHT.roadSnow, uOn: LIGHT.reflOn });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec4 vR; uniform mat4 uReflM;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wp4 = modelMatrix * vec4(transformed, 1.); vW = wp4.xyz; vR = uReflM * wp4;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec4 vR; uniform sampler2D uRefl; uniform float uNight, uWet, uOn; float gWet, gSlush;\n${NOISE}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec4 vR; uniform sampler2D uRefl; uniform float uNight, uWet, uSnow, uOn; float gWet, gSlush;\n${NOISE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float rx = (vMapUv.x - .5) * 18.2, rs = vMapUv.y * 20.; float under = clamp(${dark.map(([a, b, w]) => `smoothstep(${a.toFixed(1)}, ${(a + w).toFixed(1)}, rs) * smoothstep(${b.toFixed(1)}, ${(b - w).toFixed(1)}, rs)`).join(' + ')}, 0., 1.); // m under a roof, dry
         float lane = abs(fract((rx + 7.) / 3.5) - .5) * 3.5;                       // m from the middle of the lane
         float n1 = fbm(vec2(rx * 1.5, rs * .16)), n2 = fbm(vec2(rx * .55 + 9., rs * .06)), n3 = fbm(vec2(rx * 3.5, rs * 1.6));
         float edge = smoothstep(7.1, 8.8, abs(rx)), track = 1. - smoothstep(.2, .55, abs(lane - .8));
-        gSlush = (1. - under) * clamp(smoothstep(.62, .86, n1 * .62 + n3 * .3 + edge * .8 - track * .3 + smoothstep(1.2, 1.7, lane) * .1), 0., 1.);
+        gSlush = (1. - under) * clamp(smoothstep(.86 - .5 * uSnow, 1.08 - .46 * uSnow, n1 * .62 + n3 * .3 + edge * .8 - track * .3 + smoothstep(1.2, 1.7, lane) * .1), 0., 1.);
         gWet = mix(clamp(.5 + .5 * smoothstep(.36, .62, n2) + track * .25, 0., 1.) * (1. - gSlush * .9), .35, under) * uWet;
         diffuseColor.rgb *= mix(1., .42, gWet);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .77, .86) * (.72 + .5 * n3), gSlush * .88);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SCENE.road.snow.map(v => v.toFixed(3))}) * (.72 + .5 * n3), gSlush * .88);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.86, .3, gWet);')
       .replace('#include <opaque_fragment>', `
         if (uOn > .5) { // the mirrored scene, smeared towards the viewer as a wet road does
@@ -48,7 +48,7 @@ function wetRoad(mat, dark) {
           for (int i = 0; i < 8; i++) { float f = float(i) / 7.; float k = 1. - f * .75; vec2 u = clamp(q + j * (1. + f) + vec2((h21(gl_FragCoord.xy + f) - .5) * .008, f * .11 * (1. - far * .7)), .002, .998); r += min(texture2D(uRefl, u).rgb, vec3(6.)) * k; w += k; }
           float fr = .32 + .68 * pow(1. - clamp(dot(normalize(vViewPosition), normalize(vNormal)), 0., 1.), 3.); outgoingLight = mix(outgoingLight, r / w, clamp(gWet * fr * .92, 0., .85));
         }
-        if (under < 1.) { float ls = abs(fract((rs + ${(-TRACK.S0 - 20).toFixed(1)}) / 38. + .5) - .5) * 38.; float d2 = ls * ls * .55 + (rx + 5.4) * (rx + 5.4); outgoingLight += vec3(1., .74, .42) * uNight * (1. - under) * (exp(-d2 / 26.) * .42 + exp(-d2 / 110.) * .13) * (.35 + diffuseColor.rgb * 2.2); }
+        if (under < 1.) { float ls = abs(fract((rs + ${(-TRACK.S0 - 20).toFixed(1)}) / 38. + .5) - .5) * 38.; float d2 = ls * ls * .55 + (rx + 5.4) * (rx + 5.4); outgoingLight += vec3(${SCENE.road.lampPool.map(v => v.toFixed(3))}) * uNight * (1. - under) * (exp(-d2 / 26.) * .42 + exp(-d2 / 110.) * .13) * (.35 + diffuseColor.rgb * 2.2); }
         #include <opaque_fragment>`);
   };
   return mat;
@@ -70,22 +70,30 @@ function snowy(mat) {
   return mat;
 }
 
-/** Two painted skies on one dome: a burning dusk, then a deep blue night. */
+/** Two painted skies on one dome, the start of the course and later on, from SCENE.sky. */
 function skies() {
-  const paint = (stops, cloud, ridges, R, extra) => {
-    const c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const g = c.getContext('2d'), q = g.createLinearGradient(0, 0, 0, 512); stops.forEach(([p, k]) => q.addColorStop(p, k)); g.fillStyle = q; g.fillRect(0, 0, 2048, 1024); extra(g, R);
-    for (let i = 0; i < 46; i++) { // long lit cloud banks: bright belly, dark back
-      const y = 210 + R() * 270, w = 120 + R() * 330, x = R() * 2048, th = 5 + (y - 200) * 0.03 + R() * 14, near = Math.exp(-(((x - 1475 + 3072) % 2048 - 1024) ** 2) / 260000);
-      for (let j = 0; j < 26; j++) { const a = x + (R() - 0.5) * w * 1.6, b = y + (R() - 0.5) * th, r = th * (0.8 + R() * 1.6); for (const o of [-2048, 0, 2048]) for (const [dy, col, al] of [[-r * 0.3, cloud[0], 0.2], [r * 0.25, near > 0.35 ? cloud[2] : cloud[1], 0.13 + 0.2 * near]]) { g.save(); g.translate(a + o, b + dy); g.scale(3.4, 1); const s = g.createRadialGradient(0, 0, 0, 0, 0, r); s.addColorStop(0, `rgba(${col},${al})`); s.addColorStop(1, `rgba(${col},0)`); g.fillStyle = s; g.fillRect(-r, -r, r * 2, r * 2); g.restore(); } }
+  const K = SCENE.sky, glow = (g, x, y, r, col, k = 0.95) => { const s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, `rgba(${col},${k})`); s.addColorStop(0.35, `rgba(${col},${k * 0.45})`); s.addColorStop(1, `rgba(${col},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  const paint = (stops, cloud, cols, glowCol, seed, k) => {
+    const R = lookRng(seed), c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const g = c.getContext('2d'), q = g.createLinearGradient(0, 0, 0, 512); stops.forEach(([p, v]) => q.addColorStop(p, v)); g.fillStyle = q; g.fillRect(0, 0, 2048, 1024);
+    for (let i = 0; i < K.stars; i++) { const r = R(); g.fillStyle = `rgba(225,236,255,${(0.2 + r * 0.6) * k})`; const z = r > 0.94 ? 2.4 : 1.2; g.fillRect(R() * 2048, R() * 380, z, z); }
+    glow(g, 1475, 505, 400, glowCol, 0.6); glow(g, 500, 508, 380, glowCol, 0.3);
+    for (let i = 0; i < 40; i++) { // long cloud banks: lit belly, dark back
+      const y = 210 + R() * 250, w = 120 + R() * 330, x = R() * 2048, th = 5 + (y - 200) * 0.03 + R() * 14, near = Math.exp(-(((x - 1475 + 3072) % 2048 - 1024) ** 2) / 260000);
+      for (let j = 0; j < 26; j++) { const a = x + (R() - 0.5) * w * 1.6, b = y + (R() - 0.5) * th, r = th * (0.8 + R() * 1.6); for (const o of [-2048, 0, 2048]) for (const [dy, col, al] of [[-r * 0.3, cloud[0], 0.2], [r * 0.25, near > 0.35 ? cloud[2] : cloud[1], 0.12 + 0.16 * near]]) { g.save(); g.translate(a + o, b + dy); g.scale(3.4, 1); const s = g.createRadialGradient(0, 0, 0, 0, 0, r); s.addColorStop(0, `rgba(${col},${al})`); s.addColorStop(1, `rgba(${col},0)`); g.fillStyle = s; g.fillRect(-r, -r, r * 2, r * 2); g.restore(); } }
     }
-    ridges.forEach(([base, amp, col, k]) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, 560); for (let x = 0; x <= 2048; x += 4) { const t = x / 2048 * Math.PI * 2; g.lineTo(x, base - amp * (0.5 + 0.28 * Math.sin(t * k) + 0.16 * Math.sin(t * k * 2 + 1) + 0.1 * Math.sin(t * k * 5 + 2)) - Math.abs(Math.sin(x * 0.9 + k)) * 2.2); } g.lineTo(2048, 560); g.fill(); });
-    g.fillStyle = ridges[ridges.length - 1][2]; g.fillRect(0, 512, 2048, 512); return c;
+    const TX = 1426, bump = x => 46 * Math.exp(-((x - TX) ** 2) / 9000); // the hill the tower stands on, right of the first straight
+    [[512, 44, 5], [516, 28, 8], [521, 16, 13]].forEach(([base, amp, n], i) => {
+      const top = x => { const t = x / 2048 * Math.PI * 2; return base - amp * (0.5 + 0.28 * Math.sin(t * n) + 0.16 * Math.sin(t * n * 2 + 1) + 0.1 * Math.sin(t * n * 5 + 2)) - Math.abs(Math.sin(x * 0.9 + n)) * 2.2 - (i === 1 && K.tower ? bump(x) : 0); };
+      if (i === 1 && K.tower) { // floodlit shaft, a round deck near the top, a mast with a red light
+        const y = top(TX) + 3; glow(g, TX, y - 26, 44, '150,205,255', 0.4); g.fillStyle = '#a9c9e6'; g.fillRect(TX - 1.6, y - 28, 3.2, 28); g.fillStyle = '#dff1ff'; g.beginPath(); g.moveTo(TX - 5.5, y - 34); g.lineTo(TX + 5.5, y - 34); g.lineTo(TX + 4, y - 27); g.lineTo(TX - 4, y - 27); g.fill(); g.fillStyle = '#5f7fa8'; g.fillRect(TX - 5.5, y - 31.5, 11, 1.4); g.fillStyle = '#8fa9c8'; g.fillRect(TX - 0.8, y - 50, 1.6, 17); g.fillStyle = '#ff5a5a'; g.fillRect(TX - 1.3, y - 52, 2.6, 2.6);
+      }
+      g.fillStyle = cols[i]; g.beginPath(); g.moveTo(0, 560); for (let x = 0; x <= 2048; x += 4) g.lineTo(x, top(x)); g.lineTo(2048, 560); g.fill();
+      if (i === 1 && K.skyline) for (let x = 0; x < 2048;) { const w = 5 + R() * 13, tall = (0.35 + 0.65 * Math.abs(Math.sin(x * 0.0043 + 1))) * (R() < 0.06 ? 62 : 14 + R() * 30), y = 514 - tall; g.fillStyle = cols[2]; g.fillRect(x, y, w, tall + 6); for (let a = x + 1.5; a < x + w - 1.5; a += 2.6) for (let b = y + 2; b < 512; b += 3.2) if (R() < 0.34) { g.fillStyle = ['rgba(255,206,130,.6)', 'rgba(255,235,200,.5)', 'rgba(165,205,255,.45)'][(R() * 3) | 0]; g.fillRect(a, b, 1.3, 1.5); } if (tall > 48) { g.fillStyle = '#ff5a5a'; g.fillRect(x + w / 2 - 1, y - 3, 2, 2); } x += w + (R() < 0.25 ? R() * 16 : 1); }
+    });
+    g.fillStyle = cols[2]; g.fillRect(0, 514, 2048, 510); return c;
   };
-  const glow = (g, x, y, r, col) => { const s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, `rgba(${col},.95)`); s.addColorStop(0.35, `rgba(${col},.45)`); s.addColorStop(1, `rgba(${col},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, r * 2, r * 2); };
-  const dusk = paint([[0, '#232250'], [0.35, '#4f3c80'], [0.62, '#a04f8c'], [0.82, '#e87a90'], [0.94, '#fb9a88'], [1, '#ffbfa0']], ['96,44,112', '240,112,150', '255,176,146'], [[512, 44, '#8a5a94', 5], [516, 28, '#5f4478', 8], [521, 16, '#43345f', 13]], lookRng(21), g => { glow(g, 1475, 500, 400, '255,138,104'); glow(g, 1475, 505, 110, '255,214,176'); });
-  const night = paint([[0, '#050b1f'], [0.45, '#0d2350'], [0.75, '#1c4684'], [0.93, '#3a6aa6'], [1, '#5b84b4']], ['8,20,48', '46,84,140', '88,112,158'], [[512, 44, '#1d3a66', 5], [516, 28, '#142b50', 8], [521, 16, '#0e203e', 13]], lookRng(22), (g, R) => { for (let i = 0; i < 420; i++) { const r = R(); g.fillStyle = `rgba(225,236,255,${0.25 + r * 0.7})`; const z = r > 0.93 ? 2.6 : 1.3; g.fillRect(R() * 2048, R() * 400, z, z); } glow(g, 600, 505, 340, '110,130,180'); glow(g, 1500, 505, 380, '120,140,185'); });
-  { const g = night.getContext('2d'), R = lookRng(40); for (let i = 0; i < 620; i++) { g.fillStyle = ['rgba(255,206,130,.9)', 'rgba(255,240,205,.85)', 'rgba(150,200,255,.7)'][(R() * 3) | 0]; g.fillRect(R() * 2048, 497 + R() * 15, 1.6, 1.6); } }
-  const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }, a = tex(dusk), b = tex(night);
+  const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }, a = tex(paint(K.start, K.clouds[0], K.ridges[0], K.glow[0], 21, 0.6)), b = tex(paint(K.later, K.clouds[1], K.ridges[1], K.glow[1], 22, 1));
+  scenePicture('sky', i => { for (const t of [a, b]) { const g = t.image.getContext('2d'); for (const k of [0, 1]) { g.save(); g.translate(k ? 2048 : 0, 0); g.scale(k ? -1 : 1, 1); g.drawImage(i, 0, 4, 1024, 512); g.restore(); } t.needsUpdate = true; } dispatchEvent(new Event('skychange')); }); // mirrored once, so it closes the circle
   const mat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: a }, b: { value: b }, m: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec2 u; uniform sampler2D a, b; uniform float m; void main(){ gl_FragColor = vec4(mix(texture2D(a, u).rgb * 1.15, texture2D(b, u).rgb * 1.1, m), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 24), mat); dome.renderOrder = -10; dome.frustumCulled = false; return { dome, a, b, mat };
 }
