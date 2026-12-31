@@ -96,3 +96,8 @@
   tool: "made by the user in a web image tool on a green screen (art-src/cats5-tail.webp); keyed and shrunk to pixel art by tools/cut-tail.py, which also adds the grey cat's missing tail stripes and white feet leaning right"
   date: 2026-12-27
   ships: true
+- path: "assets/hd/*.webp"
+  origin: you
+  tool: "the smooth pictures the game shows: made from the pictures in assets/ and art-src/ by tools/make-smooth.py (the small poses enlarged, the difficulty buttons' pixel steps rounded off); assets/px/ is no longer used"
+  date: 2027-01-01
+  ships: true

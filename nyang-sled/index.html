@@ -428,10 +428,9 @@ let sr = 7; const srand = () => ((sr = (sr * 16807) % 2147483647) / 2147483647);
 const groundTex = canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#f3f8ff'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 900; i++) { g.fillStyle = srand() < 0.5 ? 'rgba(170,200,235,0.35)' : 'rgba(255,255,255,0.9)'; g.fillRect(srand() * w, srand() * h, 2, 2); }
-  g.fillStyle = 'rgba(160,195,235,0.35)';
-  for (let i = 0; i < 3; i++) { const y = (i + 0.3) * h / 3; for (let x = 0; x < w; x += 4) g.fillRect(x, Math.round((y - 5 * Math.sin(x / w * 2 * Math.PI)) / 4) * 4, 4, 4); }
+  g.strokeStyle = 'rgba(160,195,235,0.35)'; g.lineWidth = 6;
+  for (let i = 0; i < 3; i++) { const y = (i + 0.3) * h / 3; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y - 14, w * 0.7, y + 14, w, y); g.stroke(); }
 }, [40, 120]);
-groundTex.magFilter = THREE.NearestFilter; // square pixels, like the pictures
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 600), new THREE.MeshLambertMaterial({ map: groundTex }));
 ground.rotation.x = -Math.PI / 2; scene3.add(ground);
 // The groomed track: a lighter band with blue edge lines.
@@ -439,7 +438,6 @@ const trackTex = canvasTex(64, 64, (g, w, h) => {
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
   g.fillStyle = 'rgba(150,190,235,0.25)'; for (let x = 4; x < w; x += 10) g.fillRect(x, 0, 2, h);
 }, [6, 120]);
-trackTex.magFilter = THREE.NearestFilter;
 const track = new THREE.Mesh(new THREE.PlaneGeometry(1, 600), new THREE.MeshLambertMaterial({ map: trackTex }));
 track.rotation.x = -Math.PI / 2; track.position.y = 0.02; scene3.add(track);
 const banks = [-1, 1].map(side => {
@@ -450,11 +448,10 @@ const banks = [-1, 1].map(side => {
 const ART = {}; // the user's pictures, loaded once
 function art(file) {
   if (!ART[file]) { const t = new THREE.TextureLoader().load('assets/' + file); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-    if (file.startsWith('px/')) t.magFilter = THREE.NearestFilter; // pixel art: hard pixels when drawn bigger
     ART[file] = t; }
   return ART[file];
 }
-const mountains = new THREE.Mesh(new THREE.PlaneGeometry(470, 470 * 640 / 756), new THREE.MeshBasicMaterial({ map: art('px/backdrop.png'), fog: false, depthWrite: false }));
+const mountains = new THREE.Mesh(new THREE.PlaneGeometry(470, 470 * 640 / 756), new THREE.MeshBasicMaterial({ map: art('hd/backdrop.webp'), fog: false, depthWrite: false }));
 mountains.renderOrder = -1; scene3.add(mountains);
 
 // Figures: the user's pictures. A board stands up facing the camera (it is always behind the sled);
@@ -470,8 +467,8 @@ function mat(file, w, d, y = 0.04) {
   m.rotation.x = -Math.PI / 2; m.position.y = y; g.add(m); g.userData.face = m; return g;
 }
 const FIG = { // picture, height (m), width from the picture's shape
-  snowman: ['px/ob-snowman.png', 2.9, 269 / 364], rock: ['px/ob-rock.png', 1.7, 289 / 244], tree: ['px/ob-tree.png', 4.2, 271 / 381],
-  fish: ['px/fish.png', 0.85, 231 / 181], gold: ['px/fish-gold.png', 1.35, 313 / 255],
+  snowman: ['hd/ob-snowman.webp', 2.9, 269 / 364], rock: ['hd/ob-rock.webp', 1.7, 289 / 244], tree: ['hd/ob-tree.webp', 4.2, 271 / 381],
+  fish: ['hd/fish.webp', 0.85, 231 / 181], gold: ['hd/fish-gold.webp', 1.35, 313 / 255],
 };
 const figBoard = (k, s = 1) => board(FIG[k][0], FIG[k][1] * s, FIG[k][1] * s * FIG[k][2]);
 const makeSnowman = () => figBoard('snowman');
@@ -480,7 +477,7 @@ const makePine = (s = 1) => figBoard('tree', s);
 // One big sheet of ice: the ice picture iceWide times wider, drawn iceLong game metres long (stretched each
 // frame by the view scale, like the gaps between things), so the long ice is felt.
 const ICE_BASE = 4.8;
-const makeIce = () => { const g = mat('px/ob-ice.png', 5.4 * tune.iceWide, ICE_BASE); g.userData.ice = true; return g; };
+const makeIce = () => { const g = mat('hd/ob-ice.webp', 5.4 * tune.iceWide, ICE_BASE); g.userData.ice = true; return g; };
 // Boost pads and ramps stand out: bigger, never faded by the fog, a pulsing glow under them, and a sign
 // floating above (the boost icon over a pad, the ramp's own picture over a ramp).
 const glowTex = canvasTex(128, 128, (g, w, h) => {
@@ -508,9 +505,9 @@ function standOut(g, w, d, color, signFile, signH, signAspect) {
   return g;
 }
 const PAD_W = { boost: 3.6, ramp: 4.0 }; // m wide before padWide
-const makeBoost = () => standOut(mat('px/pad-boost.png', PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0.06), PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0xff8a1a, 'px/ui-boost.png', 2.4, 1);
-const makeRamp = () => { const g = mat('px/pad-ramp.png', PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
-  return standOut(g, PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0x5fc8ff, 'px/pad-ramp.png', 2.2, 317 / 211); };
+const makeBoost = () => standOut(mat('hd/pad-boost.webp', PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0.06), PAD_W.boost * tune.padWide, 4.8 * tune.padLong, 0xff8a1a, 'hd/ui-boost.webp', 2.4, 1);
+const makeRamp = () => { const g = mat('hd/pad-ramp.webp', PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0.3); g.userData.face.rotation.x = -Math.PI / 2 + 0.16;
+  return standOut(g, PAD_W.ramp * tune.padWide, 5.0 * tune.padLong, 0x5fc8ff, 'hd/pad-ramp.webp', 2.2, 317 / 211); };
 const makeFish = (gold = false) => { const g = figBoard(gold ? 'gold' : 'fish'); g.userData.face.position.y = 0; return g; };
 // The cat on the sled, seen from behind, on a board that faces the camera: the user's poses
 // (hold on, cheer, tumble, jump), with 냥병대's standing cat on the title.
@@ -523,24 +520,24 @@ const POSES = ['straight', 'left', 'right', 'stand', 'hold', 'jump', 'jumpRight'
 //   steering left / right on the snow: the back view with the head turned (cat7r- left, cat7l- right);
 //   on a boost: the arms-spread pictures, straight / leaning left / leaning right (files "straight", "left", "right");
 //   in the air: the jump picture, going left or straight; going right, the jump-right picture
-// All of them are pixel art (the user, 2026-12-25): assets/px/<cat>-<pose>.png, 56 pixels to the metre, so a cat
-// on its sled is 128 pixels tall. The smooth pictures they were made from stay in assets/ (cat-, cat7-, pose-).
+// All of them are smooth pictures (the user, 2027-01-01: the pixel art looked awkward): assets/hd/<cat>-<pose>.webp,
+// 224 pixels to the metre, made by tools/make-smooth.py. The pixel-art set stays in assets/px/, unused.
 const POSE_FILE = { stand: 'back', straight: 'back', boostLeft: 'boostl', boostRight: 'boostr', jumpRight: 'jumpr' };
-const CAT_PX = 56; // pixels of a cat picture per m
+const CAT_PX = 224; // pixels of a cat picture per m
 const POSE_H = { straight: 1.5, left: 1.45, right: 1.45, stand: 1.5, hold: 1.5, jump: 1.5, jumpRight: 1.5, cheer: 1.3, tumble: 1.15,
   boost: 1.4, boostLeft: 1.4, boostRight: 1.4 };
-const posePic = (id, pose) => `px/${id}-${POSE_FILE[pose] || pose}.png`;
-const catTex = art(posePic('orange', 'stand')); art('px/sled-far.png'); art('px/sled-near.png');
-['power', 'sled', 'boost'].forEach(k => { art(`px/sled-far-${k}.png`); art(`px/sled-near-${k}.png`); }); // the special sleds' colours
+const posePic = (id, pose) => `hd/${id}-${POSE_FILE[pose] || pose}.webp`;
+const catTex = art(posePic('orange', 'stand')); art('hd/sled-far.webp'); art('hd/sled-near.webp');
+['power', 'sled', 'boost'].forEach(k => { art(`hd/sled-far-${k}.webp`); art(`hd/sled-near-${k}.webp`); }); // the special sleds' colours
 // Load every picture now, so nothing pops in blank the first time it appears.
-[...Object.values(FIG).map(f => f[0]), 'px/ob-ice.png', 'px/pad-boost.png', 'px/pad-ramp.png', 'px/market.png', ...CATS.flatMap(c => POSES.map(p => posePic(c.id, p)))].forEach(art);
+[...Object.values(FIG).map(f => f[0]), 'hd/ob-ice.webp', 'hd/pad-boost.webp', 'hd/pad-ramp.webp', 'hd/market.webp', ...CATS.flatMap(c => POSES.map(p => posePic(c.id, p)))].forEach(art);
 // The sled: the user's picture of it from behind, on a board facing the camera. The cat sits just
 // behind it, so the near backrest covers the cat's bottom as if it sat on the seat.
 function makeSled() {
   const g = new THREE.Group(), w = tune.sledWidth, h = w * 800 / 681;
   // Two layers of the one picture: far (rope, wheels, seat) and near (backrest, legs); the cat goes between.
   g.userData.layers = [];
-  ['px/sled-far.png', 'px/sled-near.png'].forEach((f, i) => {
+  ['hd/sled-far.webp', 'hd/sled-near.webp'].forEach((f, i) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: art(f), transparent: true, alphaTest: 0.08 }));
     m.position.set(0, h / 2 - 0.05, i ? 0.32 : 0.2); m.renderOrder = i ? 3 : 1; g.add(m);
     m.userData.file = f; g.userData.layers.push(m);
@@ -551,8 +548,8 @@ function makeSled() {
 }
 // The slingshot posts are the user's picture (assets/post-left.png, post-right.png) on boards facing the camera.
 const POST = { h: 2.9, w: 2.9 * 274 / 521, x: 1.85, fork: [225 / 274, 120 / 521] }; // fork: where the band ties, as a share of the picture
-const postTex = ['left', 'right'].map(s => art(`px/post-${s}.png`));
-const BANDS = Array.from({ length: 10 }, (_, i) => art(`px/band-${i + 1}.png`));
+const postTex = ['left', 'right'].map(s => art(`hd/post-${s}.webp`));
+const BANDS = Array.from({ length: 10 }, (_, i) => art(`hd/band-${i + 1}.webp`));
 const BAND = { ratio: 154 / 32, knot: 0.17, hook: 0.82 }; // the picture's height ÷ width, where the knot ends and where the hook starts
 const bandTo = new THREE.Vector3(), bandDir = new THREE.Vector3(), bandSide = new THREE.Vector3(), bandAt = new THREE.Vector3();
 /** Lays band `b` from `from` to `to` (in the slingshot's space), facing the camera, with picture `n` (1 to 10). */
@@ -587,7 +584,7 @@ function makeSling() {
   });
   return g;
 }
-const makeMarket = () => board('px/market.png', 13, 13 * 857 / 612);
+const makeMarket = () => board('hd/market.webp', 13, 13 * 857 / 612);
 function makePost() {
   const g = new THREE.Group();
   for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.35, 6), i % 2 ? MAT.white : MAT.red); c.position.y = 0.18 + i * 0.35; g.add(c); }
@@ -678,13 +675,13 @@ function drawDiff(y0) {
   for (const i of [0, 1, 2, 3, 4].filter(n => n !== on).concat(on)) { // the picked one last, over its neighbours
     const d = DIFFS[i], c = DIFF_CELL(i, y0), k = i === on, im = UI[`diff-${i + 1}${k ? '' : '-off'}`];
     ctx.save(); ctx.translate(c.x + c.w / 2, c.y + c.h); if (k) ctx.scale(1.1, 1.1); // from the bottom up, so the picked one stands taller
-    if (im.complete && im.naturalWidth) { const h = c.w * im.naturalHeight / im.naturalWidth; drawPx(im, -c.w / 2, -h, c.w, h); }
+    if (im.complete && im.naturalWidth) { const h = c.w * im.naturalHeight / im.naturalWidth; drawPic(im, -c.w / 2, -h, c.w, h); }
     text(d.name, 0, -45, fitSize(d.name, 25, 86), k ? '#ffffff' : '#d5dde8');
     const s = `×${num(diffFish(i + 1))}`; drawFishIcon(-22, -19, 0.52); text(s, -7, -18, 21, k ? '#fff6d6' : '#d5dde8', 'left', 'rgba(20,24,40,0.85)');
     ctx.restore();
   }
   const n = DIFFS[on].need, s = n ? `권장: 파츠 Lv${n}+` : '권장: 처음부터', im = UI['diff-ribbon'];
-  if (im.complete && im.naturalWidth) { const w = 280, h = w * im.naturalHeight / im.naturalWidth; drawPx(im, W / 2 - w / 2, y0 + 107, w, h); }
+  if (im.complete && im.naturalWidth) { const w = 280, h = w * im.naturalHeight / im.naturalWidth; drawPic(im, W / 2 - w / 2, y0 + 107, w, h); }
   text(s, W / 2, y0 + 127, fitSize(s, 22, 190), '#6b3a1c');
 }
 
@@ -1158,7 +1155,7 @@ scenes.cats = {
       ctx.fillStyle = on ? '#fff3dc' : own ? '#eef5ff' : c.rare ? '#d9cdea' : '#c9d6e6'; rrect(r.x, r.y, r.w, r.h, 22); ctx.fill();
       if (on) { ctx.lineWidth = 7; ctx.strokeStyle = '#ff8a1a'; rrect(r.x, r.y, r.w, r.h, 22); ctx.stroke(); }
       const im = own ? CAT_IMG[c.id] : fogged(c.id);
-      if (im && (im.width || im.naturalWidth)) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; drawPx(im, r.x + 8, r.y + 12, 144 * iw / ih, 144); }
+      if (im && (im.width || im.naturalWidth)) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; drawPic(im, r.x + 8, r.y + 12, 144 * iw / ih, 144); }
       if (!own) text('?', r.x + 55, r.y + 86, 56, '#ffffff', 'center', 'rgba(90,110,150,0.55)');
       const tx = r.x + 108, room = r.w - 114;
       text(own ? c.name : '???', tx, r.y + 30, fitSize(own ? c.name : '???', 26, room), own ? '#1d3d6b' : '#7f8fa8', 'left');
@@ -1198,7 +1195,7 @@ scenes.cats = {
       ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, 640); ctx.scale(s, s);
       if (catFlash.cat) {
         slice9('panel', -230, -200, 460, 400, 80);
-        const im = CAT_IMG[catFlash.cat]; if (im.complete && im.naturalWidth) drawPx(im, -170 * im.naturalWidth / im.naturalHeight / 2, -165, 170 * im.naturalWidth / im.naturalHeight, 170);
+        const im = CAT_IMG[catFlash.cat]; if (im.complete && im.naturalWidth) drawPic(im, -170 * im.naturalWidth / im.naturalHeight / 2, -165, 170 * im.naturalWidth / im.naturalHeight, 170);
         text(CAT_BY[catFlash.cat].name, 0, 52, 52, '#7a5aa6');
         text(catFlash.isNew ? '새 고양이' : `${STARS(catFlash.lv)} UP`, 0, 118, catFlash.isNew ? 34 : 30, catFlash.isNew ? '#e07a10' : '#f0a020');
       } else {
@@ -1241,7 +1238,7 @@ function drawOdds() {
 function catButton(x, y, w, h, small = false) {
   slice9('btn-blue', x, y, w, h, 60);
   const im = CAT_IMG[save.cat], ih = h - 24, iw = ih * (im.naturalWidth / im.naturalHeight || 2 / 3);
-  if (im.complete && im.naturalWidth) drawPx(im, small ? x + (w - iw) / 2 : x + 18, y + 10, iw, ih);
+  if (im.complete && im.naturalWidth) drawPic(im, small ? x + (w - iw) / 2 : x + 18, y + 10, iw, ih);
   if (small) return;
   const c = CAT_BY[save.cat], sk = save.skills[save.cat];
   text(c.name, x + 100, y + h / 2 - (sk ? 18 : 0), 36, '#ffffff', 'left', '#1c5e9a');
@@ -1256,7 +1253,7 @@ function drawSledImg(k, x, y, h, locked = false) {
   const im = UI[locked ? 'sled-back-lock' : k ? `sled-back-${k}` : 'sled-back'];
   if (!(im && im.complete && im.naturalWidth)) return;
   const w = h * im.naturalWidth / im.naturalHeight;
-  ctx.save(); if (locked) ctx.globalAlpha = 0.5; drawPx(im, x - w / 2, y - h / 2, w, h); ctx.restore();
+  ctx.save(); if (locked) ctx.globalAlpha = 0.5; drawPic(im, x - w / 2, y - h / 2, w, h); ctx.restore();
 }
 /** A button showing the riding sled: opens the sleds screen. */
 function sledButton(x, y, w, h, small = false) {
@@ -1270,7 +1267,7 @@ function sledButton(x, y, w, h, small = false) {
   if (r) { const s = `${r.t}단계 · ${SLED_BY[r.k].note(r.t)}`; text(s, x + 126, y + h / 2 + 24, fitSize(s, 22, room), '#fff6d6', 'left', '#1c5e9a'); }
 }
 /** The 3D sled layer `file` in kind `k`'s colour. */
-const sledTex = (file, k) => art(file.replace('.png', `-${k}.png`));
+const sledTex = (file, k) => art(file.replace('.webp', `-${k}.webp`));
 const inR = (r, x, y) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h;
 // The shop at the fish market: three kinds, one card each; the chosen kind goes up a tier, free.
 const MK_CARD = (i) => ({ x: 70, y: 380 + i * 215, w: 580, h: 195 });
@@ -1478,9 +1475,9 @@ scenes.parts = {
 /** A red dot: something to draw for free or to merge. */
 function newsDot(x, y) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#ff3b30'; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill(); }
 const PART_IMG = {}; // the user's pictures: a kind's look at each level
-for (const p of PARTS) for (let l = 1; l <= PART_MAX; l++) { const im = PART_IMG[p.id + l] = new Image(); im.src = `assets/px/part-${p.id}-${l}.png`; }
+for (const p of PARTS) for (let l = 1; l <= PART_MAX; l++) { const im = PART_IMG[p.id + l] = new Image(); im.src = `assets/hd/part-${p.id}-${l}.webp`; }
 /** The picture of part kind `id` at level `l`, centred at (x, y), `size` wide. */
-function partPic(id, l, x, y, size) { const im = PART_IMG[id + l]; if (im.complete && im.naturalWidth) drawPx(im, x - size / 2, y - size / 2, size, size); }
+function partPic(id, l, x, y, size) { const im = PART_IMG[id + l]; if (im.complete && im.naturalWidth) drawPic(im, x - size / 2, y - size / 2, size, size); }
 
 // ---- Drawing: the 3D view and the HUD -------------------------------------------------------
 function placeWorld() {
@@ -1568,27 +1565,30 @@ function render3d() { placeWorld(); renderer.render(scene3, camera); }
 
 // The user's menu pictures, drawn on the 2D layer.
 const UI = {};
-['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear', 'full', 'full-on'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/px/ic-${n}.png`; });
-const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/px/${c.id}-front.png`; }); // cats facing us: the cats screen and buttons
-['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel', 'sled-back', 'sled-back-power', 'sled-back-sled', 'sled-back-boost', 'sled-back-lock', 'diff-ribbon', ...[1, 2, 3, 4, 5].flatMap(i => [`diff-${i}`, `diff-${i}-off`])].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/px/${n}.png`; });
-/** Draws a pixel-art picture: hard pixels when it is drawn bigger than it is, smoothed only when it is drawn smaller. */
-function drawPx(im, x, y, w, h) {
-  const m = ctx.getTransform(), iw = im.naturalWidth || im.width;
-  ctx.imageSmoothingEnabled = Math.hypot(m.a, m.b) * w < iw; ctx.imageSmoothingQuality = 'high';
+['slingshot', 'sled', 'boost', 'fish', 'paw', 'flag', 'cat', 'market', 'sound', 'mute', 'pause', 'again', 'gear', 'full', 'full-on'].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/hd/ic-${n}.webp`; });
+const CAT_IMG = {}; CATS.forEach(c => { CAT_IMG[c.id] = new Image(); CAT_IMG[c.id].src = `assets/hd/${c.id}-front.webp`; }); // cats facing us: the cats screen and buttons
+['btn-orange', 'btn-blue', 'btn-buy', 'btn-off', 'panel', 'sled-back', 'sled-back-power', 'sled-back-sled', 'sled-back-boost', 'sled-back-lock', 'diff-ribbon', ...[1, 2, 3, 4, 5].flatMap(i => [`diff-${i}`, `diff-${i}-off`])].forEach(n => { UI[n] = new Image(); UI[n].src = `assets/hd/${n}.webp`; });
+/** Draws a picture smoothly at any size. */
+function drawPic(im, x, y, w, h) {
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(im, x, y, w, h);
 }
-function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) drawPx(im, x - size / 2, y - size / 2, size, size); }
-const SLICE_PX = 3; // button and panel pictures are pixel art at a third of the size their edges are given in
+function icon(name, x, y, size) { const im = UI[name]; if (im.complete && im.naturalWidth) drawPic(im, x - size / 2, y - size / 2, size, size); }
 function slice9(name, x, y, w, h, edge) { // stretch a button or panel picture without stretching its corners
   const im = UI[name]; if (!(im.complete && im.naturalWidth)) return;
-  const iw = im.naturalWidth, ih = im.naturalHeight, e = Math.floor(Math.min(edge / SLICE_PX, iw / 2, ih / 2));
-  // A picture that is all corner from top to bottom (btn-off) has no middle to stretch: its corners reach the button's middle.
-  const d = ih - 2 * e < 1 ? Math.min(w, h) / 2 : Math.min(e * h / ih * 1.6, w / 2, h / 2, e * SLICE_PX);
-  ctx.imageSmoothingEnabled = false;
-  const sx = [0, e, iw - e, iw], sy = [0, e, ih - e, ih], m = ctx.getTransform();
+  const iw = im.naturalWidth, ih = im.naturalHeight, m = ctx.getTransform();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   // The pieces meet on whole screen pixels, or thin lines show between them.
   const snapX = v => (Math.round(v * m.a + m.e) - m.e) / m.a, snapY = v => (Math.round(v * m.d + m.f) - m.f) / m.d;
-  const dx = [x, x + d, x + w - d, x + w].map(snapX), dy = [y, y + d, y + h - d, y + h].map(snapY);
+  if (iw > ih * 2) { // a button: its round ends keep their shape, and between them goes only as much of the middle as fits
+    const k = h / ih, d = Math.min(h / 2, w / 2), e = d / k, mid = Math.min(iw - 2 * e, (w - 2 * d) / k);
+    const x0 = snapX(x), x1 = snapX(x + d), x2 = snapX(x + w - d), x3 = snapX(x + w), y0 = snapY(y), hh = snapY(y + h) - y0;
+    ctx.drawImage(im, 0, 0, e, ih, x0, y0, x1 - x0, hh);
+    if (x2 > x1) ctx.drawImage(im, (iw - mid) / 2, 0, Math.max(1, mid), ih, x1, y0, x2 - x1, hh);
+    ctx.drawImage(im, iw - e, 0, e, ih, x2, y0, x3 - x2, hh); return;
+  }
+  const e = Math.min(edge, iw / 2, ih / 2), d = Math.min(e * h / ih * 1.6, w / 2, h / 2, e);
+  const sx = [0, e, iw - e, iw], sy = [0, e, ih - e, ih], dx = [x, x + d, x + w - d, x + w].map(snapX), dy = [y, y + d, y + h - d, y + h].map(snapY);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
     ctx.drawImage(im, sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j], dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]);
 }
