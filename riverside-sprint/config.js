@@ -40,10 +40,14 @@ window.CONFIG = {
   missCharge: { value: 0.3, min: 0, max: 1, step: 0.05 },       // gauge gained by a close pass
 
   // ---- 충돌 ----
-  hitDamage: { value: 0.72, min: 0, max: 4, step: 0.05 },       // body % per m/s of closing speed, hitting a car
+  hitDamage: { value: 0.45, min: 0, max: 4, step: 0.05 },       // body % per m/s of closing speed, hitting a car
   hitFree: { value: 4, min: 0, max: 12, step: 0.5 },            // m/s of closing speed that costs nothing
-  wallDamage: { value: 1.7, min: 0, max: 6, step: 0.1 },        // body % per m/s into the barrier
+  wallDamage: { value: 0.9, min: 0, max: 6, step: 0.1 },        // body % per m/s into the barrier
   wallFree: { value: 2, min: 0, max: 8, step: 0.5 },            // m/s into the barrier that costs nothing
+  hitCap: { value: 12, min: 2, max: 100, step: 1 },             // body % that one accident can cost at most
+  hitWindow: { value: 1.5, min: 0, max: 5, step: 0.1 },         // s: knocks this close together are one accident
+  mendWait: { value: 3, min: 0, max: 15, step: 0.5 },           // s without a knock before the body mends
+  mendRate: { value: 2.5, min: 0, max: 20, step: 0.5 },         // body % mended per second of clean driving
   wallScrape: { value: 3.5, min: 0, max: 12, step: 0.5 },       // m/s² lost while rubbing along the barrier
 
   // ---- 라이벌 ----

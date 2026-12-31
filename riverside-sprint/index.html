@@ -203,7 +203,7 @@ function reset() {
   }
   // state is what a check reads: the player's car, the race, what the run gained
   state = { t: 0, count: tune.countdown, place: 6, body: 100, tow: 0, towing: false, misses: 0, top: 0, done: false, wait: 0, gained: '', newBest: false, flash: 0, shake: 0, note: null, wreck: 0,
-    car: { s: 0, x: TRACK.lanes[2], psi: 0, vx: 0, vy: 0, r: 0, ax: 0, ay: 0, gear: 1, shift: 0, rpm: 900, u: 0, thr: 0, brk: 0, slipR: 0, slipF: 0, spin: 0, scrape: 0, hurt: 0, stuck: 0, roll: 0, pitch: 0 },
+    car: { s: 0, x: TRACK.lanes[2], psi: 0, vx: 0, vy: 0, r: 0, ax: 0, ay: 0, gear: 1, shift: 0, rpm: 900, u: 0, thr: 0, brk: 0, slipR: 0, slipF: 0, spin: 0, scrape: 0, hitFrom: -99, hitSum: 0, hurtAt: -99, stuck: 0, roll: 0, pitch: 0 },
     cam: { x: TRACK.lanes[2], psi: 0, dist: tune.camDist, fov: 0 }, finish: [] };
   state.prev = { s: 0, x: state.car.x, psi: 0, cam: { ...state.cam } };
   mark.p.fill(0); mark.dirty = true; puff.life.fill(0); puff.s.fill(0);
@@ -247,7 +247,8 @@ function drive(c, dt, inp, tow) {
 }
 const roadV = c => [c.vx * Math.cos(c.psi) - c.vy * Math.sin(c.psi), c.vx * Math.sin(c.psi) + c.vy * Math.cos(c.psi)];
 function setRoadV(c, a, b) { const co = Math.cos(c.psi), si = Math.sin(c.psi); c.vx = a * co + b * si; c.vy = -a * si + b * co; }
-function hurt(n, k) { if (n <= 0 || state.done) return; state.body = Math.max(0, state.body - n); state.flash = Math.min(1, 0.25 + n / 30); events.push({ type: 'hurt', n, t: state.t }); }
+/** Body damage. One accident is every knock within hitWindow seconds, and costs hitCap at most. */
+function hurt(n) { const c = state.car; if (n <= 0 || state.done) return; if (state.t - c.hitFrom > tune.hitWindow) { c.hitFrom = state.t; c.hitSum = 0; } c.hurtAt = state.t; n = Math.min(n, tune.hitCap - c.hitSum); if (n <= 0) return; c.hitSum += n; state.body = Math.max(0, state.body - n); state.flash = Math.min(1, 0.25 + n / 30); events.push({ type: 'hurt', n, t: state.t }); }
 function sparks(s, x, n, side) { for (let i = 0; i < n; i++) { TRACK.point(s + look() * 1.5, x, 0.3 + look() * 0.6, V); const f = TRACK.frame(s, fr), v = state.car.vx * (0.4 + look() * 0.5), o = side * (1 + look() * 4); emit(V.x, V.y, V.z, Math.sin(f.th) * v + Math.cos(f.th) * o, 1 + look() * 4, -Math.cos(f.th) * v + Math.sin(f.th) * o, 0.1 + look() * 0.08, -0.05, 0.25 + look() * 0.35, 5, 2.4, 0.6, 1, 12); } }
 function walls(c, dt) {
   const lim = TRACK.HALF - 0.98 - Math.abs(Math.sin(c.psi)) * 1.4; c.scrape = Math.max(0, c.scrape - dt); if (Math.abs(c.x) <= lim) return;
@@ -339,6 +340,7 @@ function stepRace(dt, live) {
     for (let i = 0; i < 4; i++) drive(c, dt / 4, inp, st.tow); walls(c, dt); bumps(c); wake(c, dt, inp);
     if (Math.abs(c.psi) > 1.75 || (Math.abs(c.psi) > 0.9 && Math.hypot(c.vx, c.vy) < 9) || (Math.abs(c.vx) < 2.5 && inp.thr > 0.5)) c.stuck += dt; else c.stuck = 0; if (c.stuck > 1.1 && st.wreck <= 0) { c.stuck = 0; Object.assign(c, { psi: 0, vx: 9, vy: 0, r: 0, x: freeLane(c) }); } // back on the road, facing the right way
     st.top = Math.max(st.top, c.vx * 3.6);
+    st.mending = st.body > 0 && st.body < 100 && !st.done && st.t - c.hurtAt > tune.mendWait; if (st.mending) st.body = Math.min(100, st.body + tune.mendRate * dt); // clean driving mends the car
     if (st.body <= 0 && !st.done) { if (!st.wreck) { sfx('crash', 1); buzz(250); } st.wreck += dt; if (look() < 0.5) smoke(c.s + 1.7, c.x + (look() - 0.5), 0.8, 1.8, 0.13, 0.75, 2.2); if (st.wreck > 1.9) finish(false); }
     if (!st.done && st.wreck <= 0 && c.s >= TRACK.FINISH) { st.done = true; st.place = 1 + cars.filter(o => o.time).length; st.wait = 0; const good = st.place <= tune.goalPlace; sfx('chime', good); st.goalSeen = true; }
     if (!st.done) st.place = 1 + cars.filter(o => o.rival && raceS(o) > c.s).length; else { st.wait += dt; if (st.wait > 2.6) finish(true); }
@@ -481,7 +483,7 @@ function hud() {
   const dx = small ? 116 : pads ? 400 : px, dy = small ? top + 262 : pads ? H - 130 : py, revs = clamp(c.rpm / 7600, 0, 1);
   ctx.beginPath(); ctx.arc(dx, dy, R + 8, 0, Math.PI * 2); ctx.fillStyle = SHADE; ctx.fill(); ctx.lineWidth = 11; ctx.lineCap = 'butt'; const A0 = Math.PI * 0.78, A1 = Math.PI * 2.22; ctx.beginPath(); ctx.arc(dx, dy, R - 6, A0, A1); ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.stroke(); ctx.beginPath(); ctx.arc(dx, dy, R - 6, lerp(A0, A1, 0.9), A1); ctx.strokeStyle = RED; ctx.stroke(); ctx.beginPath(); ctx.arc(dx, dy, R - 6, A0, lerp(A0, A1, revs)); ctx.strokeStyle = revs > 0.9 ? '#ff5a4d' : '#fff'; ctx.stroke();
   text(String(kmh), dx, dy - 6, 60, '#fff'); text('km/h', dx, dy + 34, 22, '#e2e8ec'); text(c.vx < -0.5 ? 'R' : String(c.gear), dx, dy + 70, 34, AMBER);
-  const gx = small ? 58 : pads ? 344 : dx - 78, gy = small ? dy + 124 : pads ? dy - 176 : dy - 184, gw = 168; bar(gx, gy, gw, 24, st.tow, st.towing ? '#5fd4ff' : '#a9d9ec', 'wind'); bar(gx, gy + 34, gw, 24, st.body / 100, st.body > 60 ? '#54c57e' : st.body > 30 ? AMBER : '#ff5a4d', 'wrench'); text('바람길', gx + gw / 2, gy + 13, 20, '#fff', 'center', 'rgba(12,18,23,.8)'); text('차체', gx + gw / 2, gy + 47, 20, '#fff', 'center', 'rgba(12,18,23,.8)');
+  const gx = small ? 58 : pads ? 344 : dx - 78, gy = small ? dy + 124 : pads ? dy - 176 : dy - 184, gw = 168; bar(gx, gy, gw, 24, st.tow, st.towing ? '#5fd4ff' : '#a9d9ec', 'wind'); bar(gx, gy + 34, gw, 24, st.body / 100, st.body > 60 ? '#54c57e' : st.body > 30 ? AMBER : '#ff5a4d', 'wrench'); text('바람길', gx + gw / 2, gy + 13, 20, '#fff', 'center', 'rgba(12,18,23,.8)'); text(st.mending ? '차체 +' : '차체', gx + gw / 2, gy + 47, 20, '#fff', 'center', 'rgba(12,18,23,.8)');
   bendSign(c); if (pads) touchPads(c);
   if (st.note) { const k = clamp(st.note.t * 4, 0, 1), y = H * 0.33 - (0.9 - st.note.t) * 26; ctx.globalAlpha = k; ctx.font = `bold 52px ${FONT}`; const w = ctx.measureText(st.note.s).width + 64; plaque(W / 2 - w / 2, y - 42, w, 84, st.note.c, 18); text(st.note.s, W / 2, y + 2, 50, '#fff'); ctx.globalAlpha = 1; }
   if (st.count > 0 || st.goShow > 0) lights(st);
