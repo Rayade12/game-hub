@@ -8,10 +8,14 @@ window.CONFIG = {
   volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
 
   // ---- 조종 ----
-  steerGrip: { value: 0.8, min: 0.4, max: 1.2, step: 0.02 },   // share of the front tyres' peak that full lock asks for
+  steerGrip: { value: 0.98, min: 0.4, max: 1.2, step: 0.02 },   // share of the front tyres' peak that full lock asks for
   steerInRate: { value: 3.4, min: 1, max: 12, step: 0.2 },      // per second: how fast the wheel turns in from the keyboard
-  steerOutRate: { value: 6, min: 1, max: 16, step: 0.5 },       // per second: how fast it comes back
-  steerDrag: { value: 120, min: 50, max: 260, step: 5 },        // screen px of sideways drag for full lock (touch)
+  steerOutRate: { value: 4.5, min: 1, max: 16, step: 0.5 },       // per second: how fast it comes back
+  wheelTurn: { value: 225, min: 90, max: 450, step: 5 },        // degrees the wheel on screen turns each way
+  steerDrag: { value: 200, min: 50, max: 400, step: 5 },        // screen px of sideways drag for full lock, away from the wheel
+  steerCurve: { value: 1.5, min: 1, max: 3, step: 0.05 },       // above 1: gentle near the middle, strong near full lock (touch)
+  straighten: { value: 1.6, min: 0, max: 5, step: 0.1 },        // per second: how fast the car lines up with the road again, wheel let go
+  steady: { value: 9, min: 0, max: 25, step: 0.5 },             // per second: how firmly swinging is taken out of the car
   roadAssist: { value: 0.55, min: 0, max: 1, step: 0.05 },      // help that keeps the car along the road with the wheel let go
   counterSteer: { value: 0.75, min: 0, max: 1.2, step: 0.05 },  // how much the front wheels steer into a slide by themselves
   slideHold: { value: 4, min: 0, max: 12, step: 0.5 },          // how firmly a slide is kept from becoming a spin
@@ -22,8 +26,8 @@ window.CONFIG = {
   mass: { value: 1380, min: 900, max: 2200, step: 10 },         // kg
   power: { value: 235, min: 120, max: 450, step: 5 },           // kW at the wheels
   drag: { value: 0.72, min: 0.3, max: 1.4, step: 0.02 },        // N per (m/s)²: sets the top speed with power
-  gripFront: { value: 1.2, min: 0.6, max: 1.8, step: 0.02 },    // tyre friction, front
-  gripRear: { value: 1.27, min: 0.6, max: 1.8, step: 0.02 },    // tyre friction, rear (above front: stable)
+  gripFront: { value: 1.42, min: 0.6, max: 1.8, step: 0.02 },    // tyre friction, front
+  gripRear: { value: 1.54, min: 0.6, max: 1.8, step: 0.02 },    // tyre friction, rear (above front: stable)
   downforce: { value: 0.9, min: 0, max: 3, step: 0.1 },         // N per (m/s)² of extra tyre load
   brakePower: { value: 1.0, min: 0.4, max: 1.5, step: 0.05 },   // full pedal, in g
   handbrakeGrip: { value: 0.5, min: 0.2, max: 1, step: 0.05 },  // rear sideways grip left under the handbrake

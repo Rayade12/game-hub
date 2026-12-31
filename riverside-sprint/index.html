@@ -118,10 +118,16 @@ const inside = (b, x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y +
 canvas.addEventListener('pointerdown', e => {
   startAudio(); const [x, y] = logical(e); if (e.pointerType !== 'mouse') pads = true;
   const b = buttons.find(q => inside(q, x, y)); if (b) { b.do(); e.preventDefault(); return; } // straight away: full screen and sound need the gesture
-  if (scene === 'play') fingers.set(e.pointerId, { job: x < W / 2 ? 'steer' : 'pedal', x, y, x0: x }); else taps.push([x, y]);
+  if (scene === 'play') fingers.set(e.pointerId, { job: x < W / 2 ? 'steer' : 'pedal', x, y, turn: 0 }); else taps.push([x, y]);
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ } e.preventDefault();
 });
-canvas.addEventListener('pointermove', e => { const f = fingers.get(e.pointerId); if (f) [f.x, f.y] = logical(e); });
+canvas.addEventListener('pointermove', e => { const f = fingers.get(e.pointerId); if (!f) return; const [x, y] = logical(e); if (f.job === 'steer') turnWheel(f, x, y); f.x = x; f.y = y; });
+/** A finger on or near the wheel turns it round its hub; farther out it winds it on sideways. f.turn: -1..1 of wheelTurn. */
+function turnWheel(f, x, y) {
+  const hx = HUB.x, hy = HUB.y(), a = Math.hypot(f.x - hx, f.y - hy), b = Math.hypot(x - hx, y - hy), rim = v => v > 30 && v < 150; let d;
+  if (rim(a) && rim(b)) { d = Math.atan2(y - hy, x - hx) - Math.atan2(f.y - hy, f.x - hx); d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; d /= tune.wheelTurn * Math.PI / 180; } else d = (x - f.x) / tune.steerDrag;
+  f.turn = clamp(f.turn + d, -1, 1);
+}
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(n, e => fingers.delete(e.pointerId));
 addEventListener('contextmenu', e => e.preventDefault());
 // Full screen (Android, PC). iPhone Safari has none for pages, so no button there.
@@ -225,10 +231,14 @@ function drive(c, dt, inp, tow) {
   const cap = muR * FzR; let push = inp.thr * Math.min(cap * 1.25, tune.power * 1000 / Math.max(6, v)) * (c.shift ? 0.15 : 1); c.spin = push > cap * 0.94 ? (push / cap - 0.94) * 3 : 0; push = Math.min(push, cap * 0.95);
   const stop = inp.brk * tune.brakePower * m * G, brF = Math.min(stop * 0.72, muF * FzF * 0.93), brR = Math.min(stop * 0.28 + (inp.hand ? 0.5 * cap : 0), cap * 0.9), dir = c.vx > 0.3 ? 1 : 0;
   let FxF = -brF * dir, FxR = push - brR * dir; if (inp.brk > 0.3 && c.vx < 0.6 && !inp.thr) FxR = -0.35 * m * G * (c.vx > -5 ? 1 : 0); // reverse
-  // Steering: full lock asks the front tyres for a share of their peak, less wheel the faster it goes
-  const travel = v > 4 ? Math.atan2(c.vy, v) : 0, lock = 0.14 * tune.steerGrip + Math.atan(WB / Math.max(5.5, v * v / (muF * G * 1.05))) * tune.steerGrip;
-  let st = inp.u * lock; if (Math.abs(travel) > 0.025) st += tune.counterSteer * (travel - Math.sign(travel) * 0.025);
-  const loose = 1 - Math.abs(inp.u); st += tune.roadAssist * (loose * clamp(-(c.psi + travel) * 0.55, -0.05, 0.05) + k * WB * 1.15); st = clamp(st, -0.62, 0.62); c.st = st;
+  // Steering: the wheel asks for a bend (curvature), evenly from none to the tightest the tyres can hold; the front wheels turn to what that bend needs
+  const travel = v > 4 ? Math.atan2(c.vy, v) : 0, most = Math.min((muF * G * 0.97 + down2 * 0.9 / m) / Math.max(1, v * v), 1 / 5.5), loose = Math.max(0, 1 - Math.abs(inp.u) * 8);
+  const bend = clamp(inp.u * tune.steerGrip * most + tune.roadAssist * (k * 1.15 - loose * clamp((c.psi + travel) * tune.straighten, -0.12, 0.12) / Math.max(8, v)), -most, most), need = bend * v * v * m / WB;
+  const slip = q => Math.sign(q) * Math.tan(Math.asin(Math.min(0.97, Math.abs(q))) / 1.5) / 12; // the slip angle that gives this share of a tyre's peak
+  let st = Math.atan(bend * WB) + (v > 4 ? slip(need * AXLE_R / (muF * FzF)) - slip(need * AXLE_F / (muR * FzR)) : 0);
+  const slide = v > 4 ? Math.atan2(c.vy - AXLE_R * c.r, v) : 0; if (Math.abs(slide) > 0.13) st += tune.counterSteer * (slide - Math.sign(slide) * 0.13);
+  if (v > 8 && !inp.hand) { const go = Math.atan2(c.vy + AXLE_F * c.r, v); st = clamp(st, go - 0.145, go + 0.145); } // never past the front tyres' best angle: full lock always turns hardest
+  st = clamp(st, -0.62, 0.62); c.st = st;
   // Tyres
   const latF = Math.sqrt(Math.max(0.12, 1 - (FxF / (muF * FzF)) ** 2)), latR = Math.sqrt(Math.max(0.12, 1 - (FxR / cap) ** 2)) * (inp.hand && v > 4 ? tune.handbrakeGrip : 1);
   let aF = 0, aR = 0, ax, ay;
@@ -238,6 +248,7 @@ function drive(c, dt, inp, tow) {
     const FyF = -tyre(aF, muF, FzF) * latF, FyR = -tyre(aR, muR, FzR) * latR;
     ax = (FxF * Math.cos(st) + FxR - FyF * Math.sin(st) - air + pull) / m; ay = (FyF * Math.cos(st) + FxF * Math.sin(st) + FyR) / m;
     c.vx += (ax + c.r * c.vy) * dt; c.vy += (ay - c.r * c.vx) * dt; c.r += (AXLE_F * FyF * Math.cos(st) - AXLE_R * FyR) / (m * 1.65) * dt;
+    if (!inp.hand) c.r += (bend * v - c.r) * Math.min(1, tune.steady * dt); // settles on the bend asked for, with no swinging past it and back
     if (Math.abs(aR) > 0.12) c.r -= c.r * tune.slideHold * Math.min(3, Math.abs(aR) / 0.2) * dt; // a slide is easy to hold, hard to spin
   } else { ax = (FxF + FxR - air) / m; if (c.vx > 0 && c.vx + ax * dt < 0 && inp.brk < 0.1) ax = -c.vx / dt; c.vx += ax * dt; ay = c.vx * c.vx * Math.tan(st) / WB; c.r = c.vx * Math.tan(st) / WB; c.vy *= 1 - 8 * dt; }
   c.ax += (ax - c.ax) * Math.min(1, 9 * dt); c.ay += (ay - c.ay) * Math.min(1, 9 * dt); c.slipF = Math.abs(aF); c.slipR = Math.abs(aR);
@@ -318,13 +329,14 @@ function readPedals(dt, live) {
     if (down.has('ArrowLeft') || down.has('KeyA')) u -= 1; if (down.has('ArrowRight') || down.has('KeyD')) u += 1;
     if (down.has('ArrowUp') || down.has('KeyW')) thr = 1; if (down.has('ArrowDown') || down.has('KeyS')) brk = 1; hand = down.has('Space');
     for (const f of fingers.values()) {
-      if (f.job === 'steer') { const d = tune.steerDrag; if (f.x - f.x0 > d) f.x0 = f.x - d; if (f.x - f.x0 < -d) f.x0 = f.x + d; u = (f.x - f.x0) / d; u = Math.sign(u) * Math.abs(u) ** 1.25; touch = true; }
+      if (f.job === 'steer') { u = Math.sign(f.turn) * Math.abs(f.turn) ** tune.steerCurve; touch = true; }
       else if (f.x > PEDAL.split()) thr = 1; else brk = 1;
     }
   }
-  if (touch) c.u += (u - c.u) * Math.min(1, 16 * dt); else c.u = toward(c.u, u, (u === 0 || u * c.u < 0 ? tune.steerOutRate : tune.steerInRate) * dt);
+  if (touch) c.u += (u - c.u) * Math.min(1, 12 * dt); else c.u = toward(c.u, u, (u === 0 || u * c.u < 0 ? tune.steerOutRate : tune.steerInRate * (1 - 0.45 * clamp(c.vx / 65, 0, 1))) * dt);
   c.thr = toward(c.thr, thr, (thr > c.thr ? tune.throttleRate : 9) * dt); c.brk = toward(c.brk, brk, (brk > c.brk ? tune.brakeRate : 12) * dt); return { u: c.u, thr: c.brk > 0.05 ? Math.min(c.thr, 0.2) : c.thr, brk: c.brk, hand };
 }
+const HUB = { x: 150, y: () => H - 158 }; // the steering wheel on screen
 const PEDAL = { split: () => W - 178 }; // left of this is the brake, right of it the accelerator
 function stepRace(dt, live) {
   const c = state.car, st = state; st.prev = { s: c.s, x: c.x, psi: c.psi, cam: { ...st.cam } };
@@ -498,7 +510,7 @@ function bendSign(c) { // a warning plate before each sharp bend, with the speed
 }
 function lights(st) { const n = Math.ceil(tune.countdown), on = st.count > 0 ? n - Math.ceil(st.count) + 1 : 0, w = n * 84 + 28, x = W / 2 - w / 2, y = H * 0.27; rrect(x, y, w, 104, 26); ctx.fillStyle = '#15191d'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); for (let i = 0; i < n; i++) { const go = st.count <= 0, lit = go || i < on; ctx.beginPath(); ctx.arc(x + 56 + i * 84, y + 52, 32, 0, 7); ctx.fillStyle = lit ? (go ? '#37e07c' : '#ff3b30') : '#33393e'; ctx.fill(); ctx.beginPath(); ctx.arc(x + 48 + i * 84, y + 42, 9, 0, 7); ctx.fillStyle = lit ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.1)'; ctx.fill(); } }
 function touchPads(c) { // a steering wheel on the left, two pedals on the right
-  let sx = 150; const sy = H - 158, held = [...fingers.values()].find(f => f.job === 'steer'); ctx.save(); ctx.globalAlpha = held ? 0.95 : 0.72; ctx.translate(sx, sy); ctx.rotate(c.u * 1.5);
+  const sx = HUB.x, sy = HUB.y(), held = [...fingers.values()].find(f => f.job === 'steer'); ctx.save(); ctx.globalAlpha = held ? 0.95 : 0.72; ctx.translate(sx, sy); ctx.rotate(Math.sign(c.u) * Math.abs(c.u) ** (1 / tune.steerCurve) * tune.wheelTurn * Math.PI / 180);
   ctx.beginPath(); ctx.arc(0, 0, 98, 0, 7); ctx.lineWidth = 28; ctx.strokeStyle = 'rgba(16,20,24,.85)'; ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, 98, 0, 7); ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.stroke(); ctx.lineWidth = 22; ctx.strokeStyle = 'rgba(16,20,24,.85)'; ctx.beginPath(); ctx.moveTo(-88, 0); ctx.lineTo(88, 0); ctx.moveTo(0, 0); ctx.lineTo(0, 88); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, 32, 0, 7); ctx.fillStyle = '#22282d'; ctx.fill(); ctx.fillStyle = RED; ctx.fillRect(-7, -112, 14, 28); ctx.restore();
   const ped = (x, y, w, h, k, label, col) => { const p = k * 10; ctx.save(); ctx.globalAlpha = 0.78 + k * 0.2; rrect(x, y + p, w, h - p, 20); ctx.fillStyle = k > 0.1 ? col : 'rgba(28,34,39,.88)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 3; ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,.3)'; for (let i = 0; i < Math.floor((h - 92) / 30); i++) { rrect(x + 18, y + p + 20 + i * 30, w - 36, 11, 5); ctx.fill(); } ctx.restore(); text(label, x + w / 2, y + h - 38, 27, '#fff'); };
   ped(W - 318, H - 192, 130, 150, c.brk, '브레이크', '#b3242b'); ped(W - 166, H - 282, 126, 240, c.thr, '가속', '#1f7a4c');
