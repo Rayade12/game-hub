@@ -21,12 +21,13 @@
 <script src="fx.js"></script>
 <script src="track.js"></script>
 <script src="cars.js"></script>
+<script src="garage.js"></script>
 <script src="sound.js"></script>
 <script src="account.js"></script>
 <script>
 'use strict';
 // 강변 스프린트: 차가 다니는 강변도로 6km, 라이벌 5대. 앞차 뒤 바람길을 타고 추월해 3위 안에 들어오는 경주.
-// 3D는 three.js(#view), 글자와 버튼은 그 위의 2D 캔버스(#game). 도로와 배경의 모습(색·그림·표지판)은 scene.js, 하늘·젖은 길·눈·번짐 fx.js, 코스 track.js, 차 cars.js, 소리 sound.js.
+// 3D는 three.js(#view), 글자와 버튼은 그 위의 2D 캔버스(#game). 도로와 배경의 모습(색·그림·표지판)은 scene.js, 하늘·젖은 길·눈·번짐 fx.js, 코스 track.js, 차 cars.js, 소리 sound.js, 코인·부품·등급 garage.js.
 
 // ---- Built to be checked ----------------------------------------------------------------
 const params = new URLSearchParams(location.search);
@@ -54,17 +55,20 @@ const toward = (v, to, by) => (v < to ? Math.min(to, v + by) : Math.max(to, v - 
 
 // ---- Save -----------------------------------------------------------------------------------
 const SAVE_KEY = 'riverside-sprint-v1';
-const save = { best: 0, place: 0, muted: false, t: 0 }; // t: when a record last changed
+const save = { best: 0, place: 0, muted: false, t: 0, g: null }; // t: when a record last changed
 if (!FRESH) try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* no storage: play without a save */ }
+save.g = Garage.mend(save.g); // the garage: coins, parts, grade, the day's goals
+let up = Garage.effects(save.g); const mine = new Proxy({}, { get: (_, k) => tune[k] * (up[k] || 1) }); // the player's own car: config times its parts
+const dateNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function store() { if (!FRESH) try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* the same */ } }
-const records = () => ({ best: save.best, place: save.place, t: save.t });
+const records = () => ({ best: save.best, place: save.place, t: save.t, g: save.g });
 /** A new record: kept in this browser and, signed in through the game hub, under that ID. */
 function storeRecord() { save.t = Date.now(); store(); if (!FRESH) NyangAccount.push(records()); }
 if (!FRESH) NyangAccount.start({
-  getState: records, fresh: () => ({ best: 0, place: 0, t: 0 }), played: s => s.best > 0 || s.place > 0,
+  getState: records, fresh: () => ({ best: 0, place: 0, t: 0, g: Garage.fresh() }), played: s => s.best > 0 || s.place > 0 || !!(s.g && s.g.earned),
   setState(s) { // the ID's record arrives; this browser's own better one is kept unless it is another ID's
     let owner = null; try { owner = localStorage.getItem('riverside-sprint-owner'); } catch (e) { /* no storage */ } const fb = NyangAccount.fb, mine = !owner || (fb && owner === fb.uid), low = (a, b) => (a && b ? Math.min(a, b) : a || b || 0);
-    const best = mine ? low(save.best, s.best) : s.best || 0, place = mine ? low(save.place, s.place) : s.place || 0, better = best !== s.best || place !== s.place; Object.assign(save, { best, place, t: s.t || 0 }); store(); NyangAccount.took(s); if (better || !s.t) storeRecord();
+    const best = mine ? low(save.best, s.best) : s.best || 0, place = mine ? low(save.place, s.place) : s.place || 0, g = mine ? Garage.further(s.g, save.g) : s.g || Garage.fresh(), better = best !== s.best || place !== s.place || g !== s.g; Object.assign(save, { best, place, t: s.t || 0, g: Garage.mend(g) }); up = Garage.effects(save.g); store(); NyangAccount.took(s); if (better || !s.t) storeRecord();
   },
 });
 
@@ -198,7 +202,7 @@ let scene, state, cars = [], oncoming = [];
 const fr = {}, V = new THREE.Vector3();
 function reset() {
   seed = (Number(params.get('seed')) || CONFIG.seed) + (reset.runs = (reset.runs || 0) + 1) - 1; // each run its own traffic
-  for (const c of cars) if (c.m) giveBack(c.m); cars = [];
+  up = Garage.effects(save.g); for (const c of cars) if (c.m) giveBack(c.m); cars = [];
   RIVALS.forEach((kind, i) => addCar({ rival: true, kind, paint: i, s: 52 - i * 9.5, x: TRACK.lanes[i % 2 ? 2 : 1], v: 0, skill: i / (RIVALS.length - 1), gridLane: i % 2 ? 2 : 1 }));
   let s = 190, last = -1;
   while (s < TRACK.S1 - 260) {
@@ -208,7 +212,7 @@ function reset() {
     s += lerp(tune.trafficGapStart, tune.trafficGapEnd, clamp((s - 300) / 1100, 0, 1)) * (0.55 + rng() * 0.9);
   }
   // state is what a check reads: the player's car, the race, what the run gained
-  state = { t: 0, count: tune.countdown, place: 6, body: 100, tow: 0, towing: false, misses: 0, top: 0, done: false, wait: 0, gained: '', newBest: false, flash: 0, shake: 0, note: null, wreck: 0,
+  state = { t: 0, count: tune.countdown, place: 6, body: 100, tow: 0, towing: false, misses: 0, passes: 0, hits: 0, grade: save.g.grade, pay: null, top: 0, done: false, wait: 0, gained: '', newBest: false, flash: 0, shake: 0, note: null, wreck: 0,
     car: { s: 0, x: TRACK.lanes[2], psi: 0, vx: 0, vy: 0, r: 0, ax: 0, ay: 0, gear: 1, shift: 0, rpm: 900, u: 0, thr: 0, brk: 0, slipR: 0, slipF: 0, spin: 0, scrape: 0, hitFrom: -99, hitSum: 0, hurtAt: -99, stuck: 0, roll: 0, pitch: 0 },
     cam: { x: TRACK.lanes[2], psi: 0, dist: tune.camDist, fov: 0 }, finish: [] };
   state.prev = { s: 0, x: state.car.x, psi: 0, cam: { ...state.cam } };
@@ -222,14 +226,14 @@ const raceS = c => (c.time ? 1e6 - c.time : c.s);
 const GEARS = [13, 8.9, 6.7, 5.25, 4.2, 3.35], AXLE_F = 1.2, AXLE_R = 1.36, WB = AXLE_F + AXLE_R, COG = 0.48, G = 9.81;
 const tyre = (a, mu, load) => mu * load * Math.sin(1.5 * Math.atan(12 * a)); // sideways force: climbs, peaks near 8°, falls away
 function drive(c, dt, inp, tow) {
-  const m = tune.mass, muF = tune.gripFront, muR = tune.gripRear, v = Math.max(0, c.vx), k = TRACK.k(c.s);
+  const m = tune.mass, muF = mine.gripFront, muR = mine.gripRear, v = Math.max(0, c.vx), k = TRACK.k(c.s);
   const down2 = tune.downforce * v * v, FzF = Math.max(500, m * (G * AXLE_R - c.ax * COG) / WB + down2 * 0.45), FzR = Math.max(500, m * (G * AXLE_F + c.ax * COG) / WB + down2 * 0.55);
   // Gearbox: changes itself, with a short cut in power
   const ratio = GEARS[c.gear - 1]; let rpm = c.vx / WHEEL_R * ratio * 9.55; c.shift = Math.max(0, c.shift - dt);
   if (!c.shift) { if (rpm > 7200 && c.gear < 6) { c.gear++; c.shift = 0.16; sfx('shift'); } else if (c.gear > 1 && c.vx / WHEEL_R * GEARS[c.gear - 2] * 9.55 < (inp.brk > 0.2 ? 6300 : 5200)) { c.gear--; c.shift = 0.1; } }
   // Drive and brakes
-  const cap = muR * FzR; let push = inp.thr * Math.min(cap * 1.25, tune.power * 1000 / Math.max(6, v)) * (c.shift ? 0.15 : 1); c.spin = push > cap * 0.94 ? (push / cap - 0.94) * 3 : 0; push = Math.min(push, cap * 0.95);
-  const stop = inp.brk * tune.brakePower * m * G, brF = Math.min(stop * 0.72, muF * FzF * 0.93), brR = Math.min(stop * 0.28 + (inp.hand ? 0.5 * cap : 0), cap * 0.9), dir = c.vx > 0.3 ? 1 : 0;
+  const cap = muR * FzR; let push = inp.thr * Math.min(cap * 1.25, mine.power * 1000 / Math.max(6, v)) * (c.shift ? 0.15 : 1); c.spin = push > cap * 0.94 ? (push / cap - 0.94) * 3 : 0; push = Math.min(push, cap * 0.95);
+  const stop = inp.brk * mine.brakePower * m * G, brF = Math.min(stop * 0.72, muF * FzF * 0.93), brR = Math.min(stop * 0.28 + (inp.hand ? 0.5 * cap : 0), cap * 0.9), dir = c.vx > 0.3 ? 1 : 0;
   let FxF = -brF * dir, FxR = push - brR * dir; if (inp.brk > 0.3 && c.vx < 0.6 && !inp.thr) FxR = -0.35 * m * G * (c.vx > -5 ? 1 : 0); // reverse
   // Steering: the wheel asks for a bend (curvature), evenly from none to the tightest the tyres can hold; the front wheels turn to what that bend needs
   const travel = v > 4 ? Math.atan2(c.vy, v) : 0, most = Math.min((muF * G * 0.97 + down2 * 0.9 / m) / Math.max(1, v * v), 1 / 5.5), loose = Math.max(0, 1 - Math.abs(inp.u) * 8);
@@ -248,7 +252,7 @@ function drive(c, dt, inp, tow) {
     const FyF = -tyre(aF, muF, FzF) * latF, FyR = -tyre(aR, muR, FzR) * latR;
     ax = (FxF * Math.cos(st) + FxR - FyF * Math.sin(st) - air + pull) / m; ay = (FyF * Math.cos(st) + FxF * Math.sin(st) + FyR) / m;
     c.vx += (ax + c.r * c.vy) * dt; c.vy += (ay - c.r * c.vx) * dt; c.r += (AXLE_F * FyF * Math.cos(st) - AXLE_R * FyR) / (m * 1.65) * dt;
-    if (!inp.hand) c.r += (bend * v - c.r) * Math.min(1, tune.steady * dt); // settles on the bend asked for, with no swinging past it and back
+    if (!inp.hand) c.r += (bend * v - c.r) * Math.min(1, mine.steady * dt); // settles on the bend asked for, with no swinging past it and back
     if (Math.abs(aR) > 0.12) c.r -= c.r * tune.slideHold * Math.min(3, Math.abs(aR) / 0.2) * dt; // a slide is easy to hold, hard to spin
   } else { ax = (FxF + FxR - air) / m; if (c.vx > 0 && c.vx + ax * dt < 0 && inp.brk < 0.1) ax = -c.vx / dt; c.vx += ax * dt; ay = c.vx * c.vx * Math.tan(st) / WB; c.r = c.vx * Math.tan(st) / WB; c.vy *= 1 - 8 * dt; }
   c.ax += (ax - c.ax) * Math.min(1, 9 * dt); c.ay += (ay - c.ay) * Math.min(1, 9 * dt); c.slipF = Math.abs(aF); c.slipR = Math.abs(aR);
@@ -259,12 +263,12 @@ function drive(c, dt, inp, tow) {
 const roadV = c => [c.vx * Math.cos(c.psi) - c.vy * Math.sin(c.psi), c.vx * Math.sin(c.psi) + c.vy * Math.cos(c.psi)];
 function setRoadV(c, a, b) { const co = Math.cos(c.psi), si = Math.sin(c.psi); c.vx = a * co + b * si; c.vy = -a * si + b * co; }
 /** Body damage. One accident is every knock within hitWindow seconds, and costs hitCap at most. */
-function hurt(n) { const c = state.car; if (n <= 0 || state.done) return; if (state.t - c.hitFrom > tune.hitWindow) { c.hitFrom = state.t; c.hitSum = 0; } c.hurtAt = state.t; n = Math.min(n, tune.hitCap - c.hitSum); if (n <= 0) return; c.hitSum += n; state.body = Math.max(0, state.body - n); state.flash = Math.min(1, 0.25 + n / 30); events.push({ type: 'hurt', n, t: state.t }); }
+function hurt(n) { const c = state.car; if (n <= 0 || state.done) return; if (state.t - c.hitFrom > tune.hitWindow) { c.hitFrom = state.t; c.hitSum = 0; state.hits++; } c.hurtAt = state.t; n = Math.min(n, mine.hitCap - c.hitSum); if (n <= 0) return; c.hitSum += n; state.body = Math.max(0, state.body - n); state.flash = Math.min(1, 0.25 + n / 30); events.push({ type: 'hurt', n, t: state.t }); }
 function sparks(s, x, n, side) { for (let i = 0; i < n; i++) { TRACK.point(s + look() * 1.5, x, 0.3 + look() * 0.6, V); const f = TRACK.frame(s, fr), v = state.car.vx * (0.4 + look() * 0.5), o = side * (1 + look() * 4); emit(V.x, V.y, V.z, Math.sin(f.th) * v + Math.cos(f.th) * o, 1 + look() * 4, -Math.cos(f.th) * v + Math.sin(f.th) * o, 0.1 + look() * 0.08, -0.05, 0.25 + look() * 0.35, 5, 2.4, 0.6, 1, 12); } }
 function walls(c, dt) {
   const lim = TRACK.HALF - 0.98 - Math.abs(Math.sin(c.psi)) * 1.4; c.scrape = Math.max(0, c.scrape - dt); if (Math.abs(c.x) <= lim) return;
   const side = Math.sign(c.x); let [a, b] = roadV(c); c.x = side * lim; const into = b * side;
-  if (into > 0) { hurt((into - tune.wallFree) * tune.wallDamage); if (into > 1.6) { state.shake = Math.max(state.shake, Math.min(1, into / 9)); sfx('crash', into / 11); buzz(20 + into * 6); sparks(c.s + 1, side * 8.85, 8 + into, -side); } a *= 1 - Math.min(0.45, into * 0.028); b = -side * into * 0.18; c.r *= 0.35; if (c.psi * side > 0) c.psi *= 0.55; }
+  if (into > 0) { hurt((into - tune.wallFree) * mine.wallDamage); if (into > 1.6) { state.shake = Math.max(state.shake, Math.min(1, into / 9)); sfx('crash', into / 11); buzz(20 + into * 6); sparks(c.s + 1, side * 8.85, 8 + into, -side); } a *= 1 - Math.min(0.45, into * 0.028); b = -side * into * 0.18; c.r *= 0.35; if (c.psi * side > 0) c.psi *= 0.55; }
   a -= Math.sign(a) * Math.min(Math.abs(a), tune.wallScrape * dt); setRoadV(c, a, b); if (Math.abs(a) > 3) { c.scrape = 0.1; if (look() < 0.5) sparks(c.s + 1.4, side * 8.85, 1, -side); }
 }
 function bumps(c) { // the player against every other car
@@ -273,12 +277,12 @@ function bumps(c) { // the player against every other car
     const d = o.s - c.s; if (o.dead || Math.abs(d) > 9) continue; const pl = (l0 + o.len) / 2 - Math.abs(d), pw = (w0 + o.wid) / 2 - Math.abs(o.x - c.x); if (pl <= 0 || pw <= 0) continue;
     let [a, b] = roadV(c); const M = tune.mass, q = o.mass / (o.mass + M), side = Math.sign(o.x - c.x) || 1;
     if (pw < pl * 0.55 || pw < 0.35) { // side by side: both are pushed apart
-      const rel = b * side - o.vx * side; c.x -= side * pw * q; o.x += side * pw * (1 - q); if (rel > 0) { b -= side * rel * q * 1.25; o.vx += side * rel * (1 - q) * 1.1; hurt((rel - 1.5) * tune.wallDamage * 0.8); if (rel > 1) { sfx('crash', rel / 10); state.shake = Math.max(state.shake, Math.min(0.7, rel / 8)); sparks(c.s, c.x + side, 6, -side); buzz(25); } }
+      const rel = b * side - o.vx * side; c.x -= side * pw * q; o.x += side * pw * (1 - q); if (rel > 0) { b -= side * rel * q * 1.25; o.vx += side * rel * (1 - q) * 1.1; hurt((rel - 1.5) * mine.wallDamage * 0.8); if (rel > 1) { sfx('crash', rel / 10); state.shake = Math.max(state.shake, Math.min(0.7, rel / 8)); sparks(c.s, c.x + side, 6, -side); buzz(25); } }
       if (o.rival) o.tx = clamp(o.x + side * 0.8, -7.6, 7.6); c.scrape = 0.08; c.r *= 0.7;
     } else { // nose to tail
       const f = Math.sign(d) || 1, rel = (a - o.v) * f; c.s -= f * pl * q; o.s += f * pl * (1 - q);
       if (rel > 0) { a -= f * rel * q * 1.12; o.v = Math.max(0, o.v + f * rel * (1 - q) * 1.12); if (rel > 1) a -= f * 1.8; if (f > 0 && rel > 5 && !o.rival) { o.spin = clamp((o.x - c.x) || 0.3, -1, 1) * Math.min(1, rel / 25) * (o.mass > 5000 ? 0.12 : 0.5); o.shock = 2.5; } if (f > 0) b -= side * Math.min(4, rel * 0.16);
-        hurt((rel - tune.hitFree) * tune.hitDamage * (f > 0 ? 1 : 0.35)); if (rel > 1.5) { state.shake = Math.max(state.shake, Math.min(1.2, rel / 14)); sfx('crash', rel / 22); buzz(30 + rel * 5); sparks(c.s + f * 2.3, c.x, 8 + rel, -side); for (let i = 0; i < Math.min(8, rel / 3); i++) smoke(c.s + f * 2.2, c.x + (look() - 0.5) * 1.6, 0.6, 0.9, 0.35, 0.55); } if (rel > 1.5) events.push({ type: 'crash', kind: o.kind, rel, t: state.t }); }
+        hurt((rel - tune.hitFree) * mine.hitDamage * (f > 0 ? 1 : 0.35)); if (rel > 1.5) { state.shake = Math.max(state.shake, Math.min(1.2, rel / 14)); sfx('crash', rel / 22); buzz(30 + rel * 5); sparks(c.s + f * 2.3, c.x, 8 + rel, -side); for (let i = 0; i < Math.min(8, rel / 3); i++) smoke(c.s + f * 2.2, c.x + (look() - 0.5) * 1.6, 0.6, 0.9, 0.35, 0.55); } if (rel > 1.5) events.push({ type: 'crash', kind: o.kind, rel, t: state.t }); }
     }
     setRoadV(c, a, b);
   }
@@ -291,14 +295,14 @@ function ahead(c, x, reach, half = 2.1) { let g = reach, v = 99; const p = state
 function clearBeside(c, x, back, front) { const p = state.car; for (const o of cars) if (o !== c && !o.dead && Math.abs(o.x - x) < 2.3 && o.s > c.s - back && o.s < c.s + front) return false; return !(Math.abs(p.x - x) < 2.3 && p.s > c.s - back - p.vx * 0.5 && p.s < c.s + front); }
 function stepRival(c, dt) {
   const p = state.car, over = c.time > 0; c.think -= dt;
-  let want = 95; for (let d = 0; d <= 170; d += 17) { const k = Math.abs(TRACK.k(c.s + d)); if (k > 0.0012) want = Math.min(want, Math.sqrt(tune.rivalGrip * (1 - 0.1 * c.skill) * G / k + 2 * tune.rivalBrake * Math.max(0, d - 8))); }
+  let want = 95; for (let d = 0; d <= 170; d += 17) { const k = Math.abs(TRACK.k(c.s + d)); if (k > 0.0012) want = Math.min(want, Math.sqrt(tune.rivalGrip * (1 + tune.gradeGrip * state.grade) * (1 - 0.1 * c.skill) * G / k + 2 * tune.rivalBrake * Math.max(0, d - 8))); }
   if (c.think <= 0) { // pick the lane with the most room
     c.think = 0.22; let best = -1e9; const here = c.tx;
     for (const l of TRACK.lanes) { if (Math.abs(l - c.x) > 4.4) continue; const [g, v] = ahead(c, l, 130, 1.9), room = g < 130 ? g + Math.max(-90, (v - c.v) * 2.4) : 130; let q = room - Math.abs(l - here) * 3 - Math.abs(l - c.x) * 1.5; if (Math.abs(l - c.x) > 1.2 && !clearBeside(c, l, 6.5, 7)) q -= 500; const k = TRACK.k(c.s + 40); q += clamp(k * l * 900, -14, 14); if (q > best) { best = q; c.tx = l; } }
   }
   const [g, v] = ahead(c, c.x, 90, 1.75); if (g < 90) want = Math.min(want, Math.sqrt(Math.max(0, v * v * Math.sign(v) + 2 * 6.5 * Math.max(0, g - 4))) + (g < 4 ? -2 : 0));
   if (over) want = Math.min(want, 24, Math.sqrt(Math.max(0, 2 * 6 * (TRACK.S1 - 230 - c.s))));
-  const band = clamp((p.s - c.s) / tune.rubberRange, -1, 1) * tune.rubber, pw = 1000 * tune.power * tune.rivalPace * (1 - tune.rivalSpread * c.skill) * (1 + band) * (over ? 0.5 : 1); // skill 0 is the quickest
+  const band = clamp((p.s - c.s) / tune.rubberRange, -1, 1) * tune.rubber, pw = 1000 * tune.power * tune.rivalPace * (1 + tune.gradePace * state.grade) * (1 - tune.rivalSpread * c.skill) * (1 + band) * (over ? 0.5 : 1); // skill 0 is the quickest
   const draft = g < 30 ? 0.75 : 1, acc = Math.min(8.6 - c.skill, pw / (tune.mass * Math.max(8, c.v))) - tune.drag * draft * c.v * c.v / tune.mass - 0.15;
   const old = c.v; c.v = c.v > want ? Math.max(want, c.v - 9.5 * dt) : Math.min(want, c.v + acc * dt); c.v = Math.max(0, c.v); c.brake = c.v < old - 2.5 * dt;
   c.rpm = 3800 + (c.v * 95 % 3400); steerTo(c, dt, clamp(c.v * 0.1, 0.4, 4.4), 7);
@@ -333,7 +337,7 @@ function readPedals(dt, live) {
       else if (f.x > PEDAL.split()) thr = 1; else brk = 1;
     }
   }
-  if (touch) c.u += (u - c.u) * Math.min(1, 12 * dt); else c.u = toward(c.u, u, (u === 0 || u * c.u < 0 ? tune.steerOutRate : tune.steerInRate * (1 - 0.45 * clamp(c.vx / 65, 0, 1))) * dt);
+  if (touch) c.u += (u - c.u) * Math.min(1, mine.steerFollow * dt); else c.u = toward(c.u, u, (u === 0 || u * c.u < 0 ? mine.steerOutRate : mine.steerInRate * (1 - 0.45 * clamp(c.vx / 65, 0, 1))) * dt);
   c.thr = toward(c.thr, thr, (thr > c.thr ? tune.throttleRate : 9) * dt); c.brk = toward(c.brk, brk, (brk > c.brk ? tune.brakeRate : 12) * dt); return { u: c.u, thr: c.brk > 0.05 ? Math.min(c.thr, 0.2) : c.thr, brk: c.brk, hand };
 }
 const HUB = { x: 150, y: () => H - 158 }; // the steering wheel on screen
@@ -352,7 +356,7 @@ function stepRace(dt, live) {
     for (let i = 0; i < 4; i++) drive(c, dt / 4, inp, st.tow); walls(c, dt); bumps(c); wake(c, dt, inp);
     if (Math.abs(c.psi) > 1.75 || (Math.abs(c.psi) > 0.9 && Math.hypot(c.vx, c.vy) < 9) || (Math.abs(c.vx) < 2.5 && inp.thr > 0.5)) c.stuck += dt; else c.stuck = 0; if (c.stuck > 1.1 && st.wreck <= 0) { c.stuck = 0; Object.assign(c, { psi: 0, vx: 9, vy: 0, r: 0, x: freeLane(c) }); } // back on the road, facing the right way
     st.top = Math.max(st.top, c.vx * 3.6);
-    st.mending = st.body > 0 && st.body < 100 && !st.done && st.t - c.hurtAt > tune.mendWait; if (st.mending) st.body = Math.min(100, st.body + tune.mendRate * dt); // clean driving mends the car
+    st.mending = st.body > 0 && st.body < 100 && !st.done && st.t - c.hurtAt > tune.mendWait; if (st.mending) st.body = Math.min(100, st.body + mine.mendRate * dt); // clean driving mends the car
     if (st.body <= 0 && !st.done) { if (!st.wreck) { sfx('crash', 1); buzz(250); } st.wreck += dt; if (look() < 0.5) smoke(c.s + 1.7, c.x + (look() - 0.5), 0.8, 1.8, 0.13, 0.75, 2.2); if (st.wreck > 1.9) finish(false); }
     if (!st.done && st.wreck <= 0 && c.s >= TRACK.FINISH) { st.done = true; st.place = 1 + cars.filter(o => o.time).length; st.wait = 0; const good = st.place <= tune.goalPlace; sfx('chime', good); st.goalSeen = true; }
     if (!st.done) st.place = 1 + cars.filter(o => o.rival && raceS(o) > c.s).length; else { st.wait += dt; if (st.wait > 2.6) finish(true); }
@@ -365,7 +369,7 @@ function wake(c, dt, inp) { // the hook: the pull behind a car ahead, and close 
   for (const o of cars) {
     if (o.dead) continue; const d = o.s - c.s - (o.len + 4.5) / 2, big = o.mass > 5000, R = tune.draftRange * (big ? 1.5 : 1), side = Math.abs(o.x - c.x);
     if (d > 0 && d < R && side < tune.draftWidth * (big ? 1.2 : 1) && c.vx > 18) best = Math.max(best, (1 - 0.6 * d / R) * (o.rival ? 1.1 : 1));
-    if (c.vx > o.v + 1 && o.s < c.s - 1 && !o.passed && o.s > c.s - 12) { o.passed = true; const gap = side - (o.wid + 1.96) / 2, pan = clamp((o.x - c.x) / 4, -0.9, 0.9), fast = c.vx - o.v; sfx('whoosh', pan, big); if (o.rival) { say('추월', GREEN); sfx('tick'); events.push({ type: 'overtake', t: st.t }); } if (gap < tune.missGap && gap > 0 && fast > tune.missSpeed && c.hitS !== o) { st.misses++; st.tow = Math.min(1, st.tow + tune.missCharge); if (!o.rival) say('아슬', RED); if (!o.rival && look() < 0.5) sfx('horn', pan, big); } }
+    if (c.vx > o.v + 1 && o.s < c.s - 1 && !o.passed && o.s > c.s - 12) { o.passed = true; const gap = side - (o.wid + 1.96) / 2, pan = clamp((o.x - c.x) / 4, -0.9, 0.9), fast = c.vx - o.v; sfx('whoosh', pan, big); if (o.rival) { st.passes++; say('추월', GREEN); sfx('tick'); events.push({ type: 'overtake', t: st.t }); } if (gap < tune.missGap && gap > 0 && fast > tune.missSpeed && c.hitS !== o) { st.misses++; st.tow = Math.min(1, st.tow + tune.missCharge); if (!o.rival) say('아슬', RED); if (!o.rival && look() < 0.5) sfx('horn', pan, big); } }
     else if (o.passed && o.s > c.s + 4) o.passed = false;
   }
   st.towing = best > 0; st.tow = best > 0 ? Math.min(1, st.tow + best * tune.draftCharge * dt) : Math.max(0, st.tow - tune.draftFade * dt * (inp.brk > 0.3 ? 3 : 1));
@@ -373,7 +377,8 @@ function wake(c, dt, inp) { // the hook: the pull behind a car ahead, and close 
 function say(s, c) { state.note = { s, c, t: 0.9 }; }
 function finish(crossed) {
   const st = state, good = crossed && st.place <= tune.goalPlace; st.gained = crossed ? `${st.place}위 ${clockText(st.t)}` : '차체 파손'; if (audio) audio.fx.hush();
-  let fresh = false; if (good && (!save.best || st.t < save.best)) { save.best = st.t; st.newBest = fresh = true; } if (crossed && (!save.place || st.place < save.place)) { save.place = st.place; fresh = true; } if (fresh) storeRecord(); st.ended = 0; scene = crossed ? 'results' : 'over';
+  if (good && (!save.best || st.t < save.best)) { save.best = st.t; st.newBest = true; } if (crossed && (!save.place || st.place < save.place)) save.place = st.place;
+  st.pay = Garage.pay(save.g, { crossed, good, place: st.place, km: Math.min(TRACK.FINISH, Math.max(0, st.car.s)) / 1000, misses: st.misses, passes: st.passes, hits: st.hits, grade: st.grade }, dateNow()); storeRecord(); st.ended = 0; scene = crossed ? 'results' : 'over';
 }
 const wheelsAt = c => [-1, 1].map(k => [c.s - 1.32 * Math.cos(c.psi) - k * 0.84 * Math.sin(c.psi), c.x - 1.32 * Math.sin(c.psi) + k * 0.84 * Math.cos(c.psi)]);
 function tyresAndDust(c, dt, inp) {
@@ -391,7 +396,7 @@ function spray(s, x, v, big) {
 function moveCamera(c, dt) {
   const m = state.cam, v = clamp(c.vx / 78, 0, 1.15); m.x += (c.x - m.x) * Math.min(1, 7 * dt); m.psi += (clamp(c.psi * 0.5, -0.5, 0.5) - m.psi) * Math.min(1, 5 * dt);
   m.dist += (tune.camDist + clamp(c.ax * 0.09, -0.9, 0.75) + state.tow * 0.35 - m.dist) * Math.min(1, 4 * dt); m.fov += (tune.fovSpeed * (CALM ? 0.3 : 1) * (v ** 1.5 + state.tow * 0.22) - m.fov) * Math.min(1, 3 * dt);
-  c.roll += (clamp(c.ay * 0.0062, -0.09, 0.09) * tune.bodyRoll - c.roll) * Math.min(1, 7 * dt); c.pitch += (clamp(c.ax * 0.0042, -0.055, 0.04) * tune.bodyRoll - c.pitch) * Math.min(1, 7 * dt);
+  c.roll += (clamp(c.ay * 0.0062, -0.09, 0.09) * mine.bodyRoll - c.roll) * Math.min(1, 7 * dt); c.pitch += (clamp(c.ax * 0.0042, -0.055, 0.04) * mine.bodyRoll - c.pitch) * Math.min(1, 7 * dt);
 }
 
 // ---- Drawing the world -----------------------------------------------------------------------------------------------
@@ -412,14 +417,15 @@ function carGlows(s, x, psi, c, now, front) { // front: the player's car is seen
 }
 function place(car, s, x, psi) { TRACK.point(s, x, 0, car.group.position); TRACK.frame(s, fr); car.group.rotation.set(Math.atan(fr.gr), -(fr.th + psi), 0); }
 let drawT = 0;
-function drawWorld(orbit) {
+function drawWorld(orbit, lift = 0) { // lift: share of the screen height the picture is moved up by
   const st = state, c = st.car, p = st.prev, a = ALPHA, s = lerp(p.s, c.s, a), x = lerp(p.x, c.x, a), psi = lerp(p.psi, c.psi, a), now = clock.now(), dt = clamp(now - drawT, 0, 0.1); drawT = now;
   place(player3d, s, x, psi); player3d.body.rotation.set(c.pitch, 0, -c.roll); player3d.body.position.y = CALM ? 0 : Math.sin(s * 1.7) * 0.004 * clamp(c.vx / 30, 0, 1);
   for (const w of player3d.wheels) { w.spin.rotation.x -= c.vx / WHEEL_R * dt * w.side; if (w.front) w.hub.rotation.y = (w.side < 0 ? Math.PI : 0) - (c.st || 0) * 1.3; }
   player3d.tail.material = c.brk > 0.1 || st.wreck > 0 ? LAMP.mineOn : LAMP.mine;
   const flash = (st.t * 2.6 + (scene === 'title' ? now : 0)) % 1 < 0.55;
   for (const o of cars) { // only cars near enough to see have a model
-    const near = !o.dead && o.s > s - 40 && o.s < s + 520; if (near && !o.m) o.m = lease(o.kind, o.paint); else if (!near && o.m) { giveBack(o.m); o.m = null; } if (!o.m) continue;
+    const near = !o.dead && o.s > s - 40 && o.s < s + 520 && !(scene === 'results' && Math.abs(o.s - s) < 16); // the camera circling the finished car never ends up inside another
+    if (near && !o.m) o.m = lease(o.kind, o.paint); else if (!near && o.m) { giveBack(o.m); o.m = null; } if (!o.m) continue;
     place(o.m, lerp(o.ps, o.s, a), lerp(o.px, o.x, a), lerp(o.ppsi, o.psi, a)); o.m.tail.material = o.brake ? LAMP.on : LAMP.off; const hz = o.shock > 0; o.m.left.visible = flash && (hz || o.showTurn === -1); o.m.right.visible = flash && (hz || o.showTurn === 1);
     o.m.body.rotation.z = clamp(o.vx * 0.012, -0.05, 0.05); for (const w of o.m.wheels) w.spin.rotation.x -= o.v / WHEEL_R * dt * w.side;
   }
@@ -431,7 +437,7 @@ function drawWorld(orbit) {
     TRACK.point(s - dist * Math.cos(cy), clamp(cx - dist * Math.sin(cy), -8.1, 8.1), tune.camHeight - (dist - tune.camDist) * 0.15, camP); TRACK.point(s + 9, cx + 9 * Math.sin(cy) * 0.8, lerp(pads ? 0.1 : 0.6, 1.2, wide), camL);
     const j = (CALM ? 0 : tune.camShake) * (st.shake * st.shake * 0.35 + clamp((c.vx - 45) / 40, 0, 1) * 0.011 + (c.scrape ? 0.02 : 0)); camP.x += (look() - 0.5) * j; camP.y += (look() - 0.5) * j; camP.z += (look() - 0.5) * j; camera.fov = base + fov;
   }
-  camera.position.copy(camP); camera.lookAt(camL); if (orbit === undefined) camera.rotateZ(CALM ? 0 : -c.roll * 0.35); camera.updateProjectionMatrix();
+  camera.position.copy(camP); camera.lookAt(camL); if (orbit === undefined) camera.rotateZ(CALM ? 0 : -c.roll * 0.35); if (lift) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * lift, innerWidth, innerHeight); else { if (camera.view) camera.view.enabled = false; camera.updateProjectionMatrix(); }
   // Light: the evening glow goes along the course; inside the tunnel it is lamps only
   const cs = s - dist, t = clamp(Math.min(cs - course.tunnel[0] + 6, course.tunnel[1] - cs + 6) / 24, 0, 1), n = THREE.MathUtils.smoothstep(s, tune.nightFrom, tune.nightTo), late = s > (course.tunnel[0] + course.tunnel[1]) / 2; st.inTunnel = t;
   LIGHT.night.value = 0.85 + 0.15 * n; LIGHT.wet.value = tune.wet; LIGHT.roadSnow.value = tune.roadSnow; LIGHT.time.value = now % 1000; LIGHT.eye.value.copy(camP); course.sky.mat.uniforms.m.value = n; const env = late ? envNight : envDusk; if (world.environment !== env) world.environment = env;
@@ -463,6 +469,16 @@ function glyph(name, x, y, r, c = '#fff') { // icons, drawn
   else if (name === 'cloud') { ctx.arc(-7, 3, 7, 1.57, 4.5); ctx.arc(1, -4, 9, 3.6, 6); ctx.arc(10, 3, 7, 4.9, 1.57); ctx.closePath(); ctx.fill(); }
   else if (name === 'cup') { ctx.moveTo(-9, -13); ctx.lineTo(9, -13); ctx.quadraticCurveTo(9, 3, 0, 4); ctx.quadraticCurveTo(-9, 3, -9, -13); ctx.fill(); ctx.fillRect(-2, 3, 4, 7); ctx.fillRect(-7, 9, 14, 4); ctx.beginPath(); ctx.lineWidth = 2.6; ctx.arc(-9, -8, 5, 1.6, 4.7); ctx.moveTo(9, -13); ctx.arc(9, -8, 5, -1.57, 1.57); ctx.stroke(); }
   else if (name === 'wrench') { ctx.lineWidth = 6; ctx.moveTo(-10, 11); ctx.lineTo(4, -3); ctx.stroke(); ctx.beginPath(); ctx.lineWidth = 5; ctx.arc(7, -7, 6, 0.2, 4.5); ctx.stroke(); }
+  else if (name === 'coin') { ctx.arc(0, 0, 14, 0, 7); ctx.fillStyle = '#ffc21c'; ctx.fill(); ctx.beginPath(); ctx.arc(0, 0, 9.5, 0, 7); ctx.lineWidth = 2.4; ctx.strokeStyle = '#a86a00'; ctx.stroke(); ctx.fillStyle = '#a86a00'; ctx.fillRect(-1.7, -5.5, 3.4, 11); }
+  else if (name === 'back' || name === 'next') { const k = name === 'back' ? 1 : -1; ctx.moveTo(5 * k, -10); ctx.lineTo(-5 * k, 0); ctx.lineTo(5 * k, 10); ctx.lineWidth = 5; ctx.stroke(); }
+  else if (name === 'lock') { rrect(-10, -2, 20, 15, 3); ctx.fill(); ctx.beginPath(); ctx.arc(0, -3, 6.5, 3.14, 0); ctx.stroke(); }
+  else if (name === 'check') { ctx.moveTo(-10, 0); ctx.lineTo(-3, 8); ctx.lineTo(11, -8); ctx.lineWidth = 5; ctx.stroke(); }
+  else if (name === 'engine') { ctx.fillRect(-10, -6, 18, 15); ctx.fillRect(-6, -13, 10, 4); ctx.fillRect(-2.5, -11, 3, 6); ctx.fillRect(-16, -3, 4, 9); ctx.fillRect(-13, 0, 4, 3); ctx.fillRect(8, -2, 6, 8); ctx.fillRect(13, -4, 3, 12); }
+  else if (name === 'tyre') { ctx.arc(0, 0, 12, 0, 7); ctx.lineWidth = 6.5; ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, 3.4, 0, 7); ctx.fill(); ctx.lineWidth = 2.2; ctx.beginPath(); for (let i = 0; i < 5; i++) { const a = i * 1.2566 - 1.57; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9); } ctx.stroke(); }
+  else if (name === 'spring') { ctx.moveTo(-9, -14); ctx.lineTo(9, -14); ctx.moveTo(-9, 14); ctx.lineTo(9, 14); ctx.moveTo(0, -13); for (let i = 0; i < 5; i++) ctx.lineTo(i % 2 ? -9 : 9, -9 + i * 4.5); ctx.lineTo(0, 13); ctx.lineWidth = 3.2; ctx.stroke(); }
+  else if (name === 'steer') { ctx.arc(0, 0, 13, 0, 7); ctx.moveTo(-12, 0); ctx.lineTo(12, 0); ctx.moveTo(0, 0); ctx.lineTo(0, 12); ctx.lineWidth = 4; ctx.stroke(); }
+  else if (name === 'disc') { ctx.arc(0, 0, 12.5, 0, 7); ctx.lineWidth = 3; ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, 4, 0, 7); ctx.fill(); for (let i = 0; i < 6; i++) { const a = i * 1.047; ctx.beginPath(); ctx.arc(Math.cos(a) * 8, Math.sin(a) * 8, 1.4, 0, 7); ctx.fill(); } ctx.beginPath(); ctx.arc(0, 0, 14, -0.7, 0.7); ctx.lineWidth = 7; ctx.lineCap = 'butt'; ctx.stroke(); }
+  else if (name === 'shield') { ctx.moveTo(0, -14); ctx.lineTo(12, -9); ctx.quadraticCurveTo(12, 7, 0, 14); ctx.quadraticCurveTo(-12, 7, -12, -9); ctx.closePath(); ctx.fill(); }
   else if (name === 'wind') { for (const [y0, w] of [[-7, 9], [0, 14], [7, 6]]) { ctx.moveTo(-13, y0); ctx.lineTo(w - 4, y0); ctx.arc(w - 4, y0 - 3.4, 3.4, 1.57, -2.2, true); } ctx.lineWidth = 2.8; ctx.stroke(); }
   ctx.restore();
 }
@@ -502,7 +518,7 @@ function hud() {
   if (st.done) { text(`${st.place}위`, W / 2, H * 0.34, 130, '#fff', 'center', INK); }
 }
 function bendSign(c) { // a warning plate before each sharp bend, with the speed to take it at
-  const b = TRACK.bends.find(q => q.end > c.s + 10 && q.s - c.s < 60 + c.vx * 3.2); if (!b || state.done) return; const v = Math.sqrt(tune.gripFront * G * 0.95 / Math.abs(b.k)), hot = Math.sqrt(v * v + 2 * 9 * Math.max(0, b.s - c.s - 15)) < c.vx, x = W / 2, y = pads && W < 1000 ? safeTop() + 226 : safeTop() + 226, k = Math.sign(b.k);
+  const b = TRACK.bends.find(q => q.end > c.s + 10 && q.s - c.s < 60 + c.vx * 3.2); if (!b || state.done) return; const v = Math.sqrt(mine.gripFront * G * 0.78 / Math.abs(b.k)), hot = Math.sqrt(v * v + 2 * 9 * Math.max(0, b.s - c.s - 15)) < c.vx, x = W / 2, y = pads && W < 1000 ? safeTop() + 226 : safeTop() + 226, k = Math.sign(b.k);
   if (hot && Math.floor(state.t * 7) % 2) return;
   ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4); rrect(-50, -50, 100, 100, 14); ctx.fillStyle = INK; ctx.fill(); rrect(-46, -46, 92, 92, 11); ctx.fillStyle = hot ? '#ff5a4d' : AMBER; ctx.fill(); ctx.restore();
   ctx.save(); ctx.translate(x, y - 4); ctx.scale(k, 1); ctx.strokeStyle = ctx.fillStyle = INK; ctx.lineWidth = 11; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(-13, 34); ctx.lineTo(-13, 6); ctx.quadraticCurveTo(-13, -14, 8, -14); ctx.stroke(); ctx.beginPath(); ctx.moveTo(6, -34); ctx.lineTo(32, -14); ctx.lineTo(6, 6); ctx.closePath(); ctx.fill(); ctx.restore();
@@ -540,12 +556,17 @@ const go = () => pressed('Enter') || pressed('Space') || pressed('NumpadEnter');
 const scenes = {
   figures: { update(dt) { state.t += dt; }, draw: drawLineup },
   title: {
-    update(dt) { state.spin = (state.spin || 0) + dt; if (go()) start(); },
+    update(dt) { state.spin = (state.spin || 0) + dt; if (go()) start(); else if (pressed('KeyG')) openGarage(); else if (pressed('ArrowLeft')) setGrade(-1); else if (pressed('ArrowRight')) setGrade(1); },
     draw() {
       drawWorld(0.55 + Math.sin((state.spin || 0) * 0.22) * 0.75); const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(10,16,21,.35)'); g.addColorStop(0.35, 'rgba(10,16,21,0)'); g.addColorStop(0.6, 'rgba(10,16,21,0)'); g.addColorStop(1, 'rgba(10,16,21,.6)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       const y = 118; plaque(W / 2 - 300, y, 600, 206, GREEN, 24); text(TITLE, W / 2, y + 82, 84, '#fff'); text(`6km · 라이벌 5 · ${tune.goalPlace}위 안`, W / 2, y + 158, 31, '#fff');
-      record(W / 2, y + 226); controls(H - 382); button(W / 2 - 200, H - 182, 400, 116, start, { sign: RED, icon: 'play', label: '출발', size: 52 }); corner(false); const id = NyangAccount.info; if (id) { rrect(22, safeTop(), 250, 56, 16); ctx.fillStyle = SHADE; ctx.fill(); glyph('cloud', 54, safeTop() + 28, 17, id.status === 'err' ? '#ff8a7d' : '#fff'); text(id.name.length > 7 ? id.name.slice(0, 7) + '…' : id.name || '저장', 82, safeTop() + 30, 25, '#fff', 'left'); }
+      coins(W / 2 - 300, y + 226, 270); record(W / 2 + 140, y + 226); gradePick(W / 2, H - 490); controls(H - 382);
+      button(W / 2 - 310, H - 182, 220, 116, openGarage, { sign: '#2c4a78', icon: 'wrench', label: '차고', size: 42 }); if (canBuy()) dot(W / 2 - 96, H - 176); button(W / 2 - 74, H - 182, 384, 116, start, { sign: RED, icon: 'play', label: '출발', size: 52 }); corner(false); const id = NyangAccount.info; if (id) { rrect(22, safeTop(), 250, 56, 16); ctx.fillStyle = SHADE; ctx.fill(); glyph('cloud', 54, safeTop() + 28, 17, id.status === 'err' ? '#ff8a7d' : '#fff'); text(id.name.length > 7 ? id.name.slice(0, 7) + '…' : id.name || '저장', 82, safeTop() + 30, 25, '#fff', 'left'); }
     },
+  },
+  garage: {
+    update(dt) { state.spin = (state.spin || 0) + dt; for (const k in bought) bought[k] = Math.max(0, bought[k] - dt); if (pressed('Escape') || pressed('KeyG')) scene = 'title'; else if (go()) start(); else Garage.PARTS.forEach((p, i) => { if (pressed('Digit' + (i + 1))) upgrade(p.id); }); },
+    draw: drawGarage,
   },
   play: {
     update(dt) { if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; } if (pressed('KeyR')) { start(); return; } stepRace(dt, true); },
@@ -557,17 +578,54 @@ const scenes = {
   },
   over: {
     update(dt) { state.ended += dt; stepPuffs(dt); if (look() < 0.4) smoke(state.car.s + 1.7, state.car.x + (look() - 0.5), 0.8, 1.8, 0.13, 0.7, 2.2); if (pressed('KeyR') || (state.ended > 0.5 && go())) start(); },
-    draw() { drawWorld(); shade(0.42); plaque(W / 2 - 280, H * 0.17, 560, 150, RED, 24); text('차체 파손', W / 2, H * 0.17 + 78, 78, '#fff'); stats(H * 0.17 + 176, [['거리', `${(state.car.s / 1000).toFixed(1)} / 6km`], ['순위', `${state.place}위`], ['최고 속도', `${Math.round(state.top)}km/h`]]); button(W / 2 - 200, H - 300, 400, 116, start, { sign: GREEN, icon: 'again', label: '다시', size: 50 }); home(); corner(false); },
+    draw() { drawWorld(); shade(0.42); plaque(W / 2 - 280, H * 0.17, 560, 150, RED, 24); text('차체 파손', W / 2, H * 0.17 + 78, 78, '#fff'); stats(H * 0.17 + 176, [['거리', `${(state.car.s / 1000).toFixed(1)} / 6km`], ['순위', `${state.place}위`], ['최고 속도', `${Math.round(state.top)}km/h`]]); earned(H * 0.17 + 402); button(W / 2 - 200, H - 300, 400, 116, start, { sign: GREEN, icon: 'again', label: '다시', size: 50 }); home(); corner(false); },
   },
   results: {
     update(dt) { state.ended += dt; state.prev = { s: state.car.s, x: state.car.x, psi: state.car.psi, cam: { ...state.cam } }; for (const c of cars) { c.ps = c.s; c.px = c.x; c.ppsi = c.psi; } if (pressed('KeyR') || (state.ended > 0.5 && go())) start(); },
     draw() {
-      const st = state, good = st.place <= tune.goalPlace, y = H * 0.12; drawWorld(2.5 + st.ended * 0.12); shade(0.3); plaque(W / 2 - 280, y, 560, 250, good ? GREEN : '#2c4a78', 26); if (good) glyph('cup', W / 2 - 176, y + 118, 58, ['#ffd23c', '#dfe6ea', '#e09a5c'][st.place - 1] || '#fff'); text(`${st.place}위`, W / 2 + (good ? 62 : 0), y + 116, 140, '#fff'); text(good ? '완주 성공' : '순위권 밖', W / 2, y + 212, 38, '#fff');
-      stats(y + 274, [['기록', clockText(st.t), st.newBest], ['최고 기록', save.best ? clockText(save.best) : '-'], ['최고 속도', `${Math.round(st.top)}km/h`], ['아슬', `${st.misses}회`]]); button(W / 2 - 200, H - 300, 400, 116, start, { sign: RED, icon: 'again', label: '다시', size: 50 }); home(); corner(false);
+      const st = state, good = st.place <= tune.goalPlace, y = H * 0.09; drawWorld(2.5 + st.ended * 0.12); shade(0.3); plaque(W / 2 - 280, y, 560, 220, good ? GREEN : '#2c4a78', 26); if (good) glyph('cup', W / 2 - 176, y + 104, 54, ['#ffd23c', '#dfe6ea', '#e09a5c'][st.place - 1] || '#fff'); text(`${st.place}위`, W / 2 + (good ? 62 : 0), y + 100, 128, '#fff'); text(good ? '완주 성공' : '순위권 밖', W / 2, y + 186, 36, '#fff');
+      stats(y + 236, [['기록', clockText(st.t), st.newBest], ['최고 기록', save.best ? clockText(save.best) : '-'], ['최고 속도', `${Math.round(st.top)}km/h`], ['아슬', `${st.misses}회`]]); earned(y + 520); button(W / 2 - 200, H - 300, 400, 116, start, { sign: RED, icon: 'again', label: '다시', size: 50 }); home(); corner(false);
     },
   },
 };
-function home() { button(W / 2 - 130, H - 164, 260, 84, () => { reset(); scene = 'title'; }, { sign: '#2c4a78', label: '처음 화면', size: 32 }); }
+function home() { button(W / 2 - 280, H - 164, 270, 84, () => { reset(); openGarage(); }, { sign: '#2c4a78', icon: 'wrench', label: '차고', size: 34 }); if (canBuy()) dot(W / 2 - 16, H - 160); button(W / 2 + 10, H - 164, 270, 84, () => { reset(); scene = 'title'; }, { sign: '#2c4a78', label: '처음 화면', size: 32 }); }
+
+// ---- Coins, grades and the garage: rules in garage.js, drawing here --------------------------------------------
+const bought = {}, num = n => n.toLocaleString('ko-KR'), canBuy = () => Garage.PARTS.some(p => { const q = Garage.price(save.g, p.id); return q && q <= save.g.coins; });
+function openGarage() { fingers.clear(); taps.length = 0; scene = 'garage'; }
+function upgrade(id) { if (!Garage.buy(save.g, id)) { sfx('beep', false); return; } up = Garage.effects(save.g); bought[id] = 0.8; sfx('chime', true); storeRecord(); }
+function setGrade(d) { const g = save.g, n = clamp(g.grade + d, 0, g.open); if (n === g.grade) return; g.grade = n; state.grade = n; sfx('tick'); storeRecord(); }
+function dot(x, y) { ctx.beginPath(); ctx.arc(x, y, 13, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = '#ff3b30'; ctx.fill(); }
+function coins(x, y, w) { rrect(x, y, w, 62, 16); ctx.fillStyle = SHADE; ctx.fill(); glyph('coin', x + 38, y + 31, 24); text(num(save.g.coins), x + w - 22, y + 33, 34, '#fff', 'right'); }
+function gradePick(x, y) { // which rivals to race; the next grade is locked until a top-three finish in the last one
+  const g = save.g, last = g.grade === g.open, top = g.open === Garage.GRADES.length - 1; rrect(x - 310, y, 620, 88, 20); ctx.fillStyle = SHADE; ctx.fill();
+  if (g.grade > 0) button(x - 304, y + 6, 76, 76, () => setGrade(-1), { icon: 'back' }); if (!last) button(x + 228, y + 6, 76, 76, () => setGrade(1), { icon: 'next' }); else if (!top) glyph('lock', x + 266, y + 44, 22, '#93a0a8');
+  text(`${Garage.GRADES[g.grade]} 등급`, x - 100, y + 46, 40, '#fff'); glyph('coin', x + 40, y + 44, 21); text(`×${Garage.gradePay(g.grade)}`, x + 68, y + 46, 32, AMBER, 'left'); if (last && !top) text(`${tune.goalPlace}위 안`, x + 232, y + 46, 24, '#c9d2d8', 'right');
+}
+function goalRows(x, y, w) { // the day's three goals, side by side
+  const q = Garage.goals(Garage.today(save.g, dateNow())), cw = (w - 24) / 3; q.forEach((o, i) => { const a = x + i * (cw + 12); rrect(a, y, cw, 104, 16); ctx.fillStyle = o.done ? 'rgba(27,100,64,.92)' : 'rgba(12,18,23,.82)'; ctx.fill(); text(o.name, a + cw / 2, y + 28, o.name.length > 8 ? 19 : 23, '#fff'); if (o.done) glyph('check', a + cw / 2, y + 68, 22, '#fff'); else { rrect(a + 16, y + 50, cw - 32, 12, 6); ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fill(); if (o.have > 0) { rrect(a + 16, y + 50, Math.max(12, (cw - 32) * o.have / o.need), 12, 6); ctx.fillStyle = AMBER; ctx.fill(); } text(`${o.have} / ${o.need}${o.unit}`, a + cw / 2, y + 82, 22, '#dfe6ea'); } });
+}
+function earned(y) { // what the race paid, line by line
+  const p = state.pay; if (!p) return; const n = p.lines.length, two = Math.ceil(n / 2), h = 74 + two * 38 + 10, x = W / 2 - 280; rrect(x, y, 560, h, 22); ctx.fillStyle = 'rgba(12,18,23,.82)'; ctx.fill();
+  const k = clamp(state.ended / 0.9, 0, 1); glyph('coin', x + 42, y + 40, 25); text(`+${num(Math.round(p.total * k))}`, x + 78, y + 42, 44, AMBER, 'left'); glyph('coin', x + 392, y + 40, 16); text(num(save.g.coins), x + 532, y + 42, 30, '#fff', 'right');
+  p.lines.forEach(([a, b], i) => { const q = x + 30 + (i % 2) * 262, r = y + 92 + Math.floor(i / 2) * 38; text(a, q, r, a.length > 9 ? 19 : 23, '#d5dde2', 'left'); text(`+${num(b)}`, q + 238, r, 24, '#fff', 'right'); });
+  if (p.opened) { const w = 300, q = 0.5 + 0.5 * Math.sin(state.ended * 5); plaque(W / 2 - w / 2, 34, w, 66, '#a86a00', 16); text(`${p.opened} 등급 열림`, W / 2, 69, 32, `rgb(255,${Math.round(225 + 30 * q)},${Math.round(160 + 95 * q)})`); }
+}
+function drawGarage() {
+  const g = save.g; drawWorld((W < 1000 ? 0.4 : 0.75) + Math.sin((state.spin || 0) * 0.25) * (W < 1000 ? 0.32 : 0.6), 0.2); const s = ctx.createLinearGradient(0, 0, 0, H); s.addColorStop(0, 'rgba(10,16,21,.55)'); s.addColorStop(0.14, 'rgba(10,16,21,0)'); s.addColorStop(0.38, 'rgba(10,16,21,.1)'); s.addColorStop(0.5, 'rgba(10,16,21,.72)'); ctx.fillStyle = s; ctx.fillRect(0, 0, W, H);
+  button(22, safeTop(), 68, 68, () => { scene = 'title'; }, { icon: 'back' }); plaque(106, safeTop() - 4, 160, 76, GREEN, 16); text('차고', 186, safeTop() + 36, 38, '#fff'); coins(W / 2 - 74 < 290 ? 290 : W / 2 - 110, safeTop() + 3, 230); corner(false);
+  const wide = Math.min(W - 44, 1060), x0 = W / 2 - wide / 2, cols = W > 1100 ? 3 : 2, cw = (wide - 14 * (cols - 1)) / cols, ch = cols === 2 ? 156 : 176, y0 = H - 168 - (6 / cols) * (ch + 14);
+  goalRows(x0, y0 - 122, wide); text('오늘의 목표', x0 + 4, y0 - 144, 25, '#fff', 'left', 'rgba(12,18,23,.8)');
+  Garage.PARTS.forEach((p, i) => {
+    const x = x0 + (i % cols) * (cw + 14), y = y0 + Math.floor(i / cols) * (ch + 14), n = Garage.level(g, p.id), cost = Garage.price(g, p.id), ok = cost && g.coins >= cost, f = bought[p.id] || 0, pc = k => Math.round(Garage.gain(p, k) * 100);
+    rrect(x, y, cw, ch, 18); ctx.fillStyle = 'rgba(14,20,26,.9)'; ctx.fill(); if (f) { rrect(x, y, cw, ch, 18); ctx.fillStyle = `rgba(255,194,28,${0.45 * f / 0.8})`; ctx.fill(); }
+    rrect(x + 14, y + 14, 60, 60, 14); ctx.fillStyle = '#2c4a78'; ctx.fill(); glyph(p.icon, x + 44, y + 44, 25); text(p.name, x + 88, y + 30, 28, '#fff', 'left'); text(`${p.what} +${pc(n)}%`, x + 88, y + 60, 21, '#c9d2d8', 'left'); if (cost) { ctx.font = `bold 21px ${FONT}`; const tw = ctx.measureText(`${p.what} +${pc(n)}%`).width; text(`▸ ${pc(n + 1)}%`, x + 98 + tw, y + 60, 21, '#6fe39b', 'left'); }
+    for (let j = 0; j < 10; j++) { const a = (cw - 28 - 9 * 5) / 10; rrect(x + 14 + j * (a + 5), y + 84, a, 9, 4); ctx.fillStyle = j < n ? AMBER : 'rgba(255,255,255,.18)'; ctx.fill(); }
+    const by = y + ch - 54; rrect(x + 14, by, cw - 28, 42, 12); ctx.fillStyle = !cost ? '#a86a00' : ok ? '#1f7a4c' : 'rgba(255,255,255,.1)'; ctx.fill(); if (cost) { ctx.font = `bold 27px ${FONT}`; const tw = ctx.measureText(num(cost)).width; glyph('coin', x + cw / 2 - tw / 2 - 12, by + 21, 16); text(num(cost), x + cw / 2 + 14, by + 23, 27, ok ? '#fff' : '#8b979f'); } else text('최고 단계', x + cw / 2, by + 23, 25, '#fff');
+    if (cost) buttons.push({ x, y, w: cw, h: ch, do: () => upgrade(p.id) });
+  });
+  button(W / 2 - 200, H - 142, 400, 112, start, { sign: RED, icon: 'play', label: '출발', size: 50 });
+}
 function stats(y, rows) { const h = 62; rrect(W / 2 - 280, y, 560, rows.length * h + 20, 22); ctx.fillStyle = 'rgba(12,18,23,.82)'; ctx.fill(); rows.forEach(([a, b, fresh], i) => { const q = y + 10 + h * (i + 0.5); text(a, W / 2 - 246, q, 30, '#d5dde2', 'left'); text(b, W / 2 + 246, q, 36, '#fff', 'right'); if (fresh) { rrect(W / 2 - 150, q - 20, 92, 40, 10); ctx.fillStyle = RED; ctx.fill(); text('신기록', W / 2 - 104, q + 1, 24, '#fff'); } }); }
 
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------

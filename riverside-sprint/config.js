@@ -12,6 +12,7 @@ window.CONFIG = {
   steerInRate: { value: 3.4, min: 1, max: 12, step: 0.2 },      // per second: how fast the wheel turns in from the keyboard
   steerOutRate: { value: 4.5, min: 1, max: 16, step: 0.5 },       // per second: how fast it comes back
   wheelTurn: { value: 225, min: 90, max: 450, step: 5 },        // degrees the wheel on screen turns each way
+  steerFollow: { value: 12, min: 3, max: 30, step: 1 },         // per second: how closely the car follows a finger on the wheel
   steerDrag: { value: 200, min: 50, max: 400, step: 5 },        // screen px of sideways drag for full lock, away from the wheel
   steerCurve: { value: 1.5, min: 1, max: 3, step: 0.05 },       // above 1: gentle near the middle, strong near full lock (touch)
   straighten: { value: 1.6, min: 0, max: 5, step: 0.1 },        // per second: how fast the car lines up with the road again, wheel let go
@@ -68,6 +69,32 @@ window.CONFIG = {
   trafficSpeed: { value: 24, min: 10, max: 45, step: 1 },       // m/s, on average
   trafficTurn: { value: 0.055, min: 0, max: 0.4, step: 0.005 }, // chance per second that a car changes lane
   blinkTime: { value: 1.3, min: 0.3, max: 4, step: 0.1 },       // s of indicator before it moves
+
+  // ---- 업그레이드 ---- (garage.js)
+  partPrice: { value: 100, min: 10, max: 1000, step: 10 },      // coins for the first level of a part
+  partGrow: { value: 1.42, min: 1, max: 2, step: 0.02 },        // each next level costs this many times more
+  upEngine: { value: 0.36, min: 0, max: 1, step: 0.02 },        // share gained at level 10: engine power
+  upTyre: { value: 0.16, min: 0, max: 0.6, step: 0.01 },        // tyre friction
+  upSpring: { value: 0.5, min: 0, max: 0.9, step: 0.05 },       // steadiness up, lean down
+  upWheel: { value: 0.6, min: 0, max: 2, step: 0.05 },          // how fast the wheels follow the steering wheel
+  upBrake: { value: 0.3, min: 0, max: 0.6, step: 0.02 },        // braking force
+  upBody: { value: 0.5, min: 0, max: 0.9, step: 0.05 },         // damage down, mending up
+
+  // ---- 코인 ----
+  payPlace: { value: 300, min: 0, max: 2000, step: 10 },        // coins for 1st place
+  payFall: { value: 0.75, min: 0.2, max: 1, step: 0.05 },       // each place below earns this share of the one above
+  payKm: { value: 12, min: 0, max: 100, step: 1 },              // per km driven, wrecked or not
+  payMiss: { value: 4, min: 0, max: 50, step: 1 },              // per close pass
+  missMax: { value: 20, min: 0, max: 100, step: 5 },            // close passes paid in one race
+  payClean: { value: 80, min: 0, max: 500, step: 10 },          // finished without an accident
+  payDay: { value: 200, min: 0, max: 2000, step: 10 },          // first finish of the day
+  payGoal: { value: 120, min: 0, max: 1000, step: 10 },         // each goal of the day
+  payGoals: { value: 200, min: 0, max: 2000, step: 10 },        // all three goals
+
+  // ---- 등급 ----
+  gradePace: { value: 0.13, min: 0, max: 0.3, step: 0.01 },     // rivals' engine strength added per grade
+  gradeGrip: { value: 0.06, min: 0, max: 0.2, step: 0.01 },     // rivals' cornering added per grade, share
+  gradePay: { value: 0.5, min: 0, max: 2, step: 0.05 },         // coins added per grade, share
 
   // ---- 경주 ----
   goalPlace: { value: 3, min: 1, max: 6, step: 1 },             // finish at this place or better
