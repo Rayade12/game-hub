@@ -86,7 +86,7 @@ const HUNT = {
         if (v.glow > 0) { ctx.save(); ctx.globalAlpha = v.glow * 0.6; ellipse(p.x, p.y - 60, 80, 90); ctx.fillStyle = HERO[u.cls].color; ctx.fill(); ctx.restore(); }
         // the assassin's skill: over to the enemy and back
         const [dx, dy] = this.dashAt(u);
-        drawCat(u.id, starsOf(u.id), p.x + step + dx, p.y + dy - walk + Math.sin(state.t * 3 + p.x) * 2, 150, { alpha: a, flash: v.flash * 0.6, rot: dead ? -v.gone : 0 });
+        drawCat(u.id, starsOf(u.id), p.x + step + dx, p.y + dy - walk + Math.sin(state.t * 3 + p.x) * 2, 150, { side: true, alpha: a, flash: v.flash * 0.6, rot: dead ? -v.gone : 0 });
         if (!dead && u.shield > 0) { ellipse(p.x + dx, p.y - 68 + dy, 74, 82); ctx.fillStyle = 'rgba(159,214,255,0.14)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(159,214,255,0.7)'; ctx.stroke(); }
       } else {
         const come = Math.max(0, 1 - v.inT * 2) * 260, s = u.boss ? 210 : 112;

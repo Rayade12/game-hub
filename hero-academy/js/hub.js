@@ -77,7 +77,7 @@ const HUB = {
     }
     ctx.restore();
     panel(530, 84, 710, 618); ctx.save(); rr(552, 106, 666, 236, 14); ctx.clip(); drawHall(n, 552, 106, 666, 236); const b = GROUNDS[zoneOf(n)];
-    HEROES.forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 600 + i * 58, 306 + (i % 2) * 22, 104)); drawMonster(b.mobs[0], 960, 304, 70, state.t); drawMonster(guardOf(n), 1100, 322, 150, state.t); ctx.restore();
+    HEROES.forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 600 + i * 58, 306 + (i % 2) * 22, 104, { side: true })); drawMonster(b.mobs[0], 960, 304, 70, state.t); drawMonster(guardOf(n), 1100, 322, 150, state.t); ctx.restore();
     text(`${n}층`, 552, 376, 34, '#ffe08a', 'left'); if (bigFloor(n)) text(GUARDS[zoneOf(n)][1], 674, 377, 24, '#fff', 'left'); text(`최고 ${save.tower}층`, 1218, 376, 21, '#cdbbf0', 'right');
     text('권장 전투력', 552, 428, 21, '#cdbbf0', 'left'); text(need.toLocaleString(), 868, 428, 27, '#fff', 'right'); text('우리 팀', 552, 470, 21, '#cdbbf0', 'left'); text(mine.toLocaleString(), 868, 470, 30, ok ? '#8dffa8' : '#ff9a8a', 'right');
     text('첫 돌파', 912, 428, 21, '#cdbbf0', 'left'); coinIcon(1110, 427, 13); text(floorGold(n).toLocaleString(), 1218, 428, 27, '#ffd76a', 'right'); const c = nextCardFloor(n), g = floorCard(c); text(`${c}층`, 912, 470, 21, '#cdbbf0', 'left'); text(GRADES[g].name + ' 카드 + 장비', 1218, 470, 22, GRADES[g].color, 'right');
@@ -262,7 +262,7 @@ const HUB = {
     const g = bestGround(), r = idleNow(), hm = ms => `${Math.floor(ms / HOUR)}시간 ${Math.floor(ms % HOUR / 60000)}분`;
     panel(40, 84, 380, 618); text('방치 보상', 230, 118, 26, '#ffe08a');
     ctx.save(); rr(62, 146, 336, 210, 14); ctx.clip(); drawField(Math.max(0, g), 62, 146, 336, 210);
-    if (g >= 0) { drawMonster(GROUNDS[g].boss, 322, 306, 96, state.t); HEROES.slice(0, 3).forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 106 + i * 62, 308 + (i % 2) * 14, 92)); } else { ctx.fillStyle = 'rgba(8,4,24,0.6)'; ctx.fillRect(62, 146, 336, 210); lockIcon(230, 246, 30); }
+    if (g >= 0) { drawMonster(GROUNDS[g].boss, 322, 306, 96, state.t); HEROES.slice(0, 3).forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 106 + i * 62, 308 + (i % 2) * 14, 92, { side: true })); } else { ctx.fillStyle = 'rgba(8,4,24,0.6)'; ctx.fillRect(62, 146, 336, 210); lockIcon(230, 246, 30); }
     ctx.fillStyle = 'rgba(12,6,30,0.72)'; ctx.fillRect(62, 324, 336, 32); ctx.restore(); text(g < 0 ? '1. 풀숲 클리어 필요' : `${g + 1}. ${GROUNDS[g].name}`, 230, 341, 18, '#fff');
     bar(62, 380, 336, 26, r.frac, r.frac >= 1 ? '#ffcf3a' : '#5ab0ff', r.frac >= 1 ? '가득 참' : `${hm(r.ms)} / ${tune.idCap}시간`);
     coinIcon(96, 456, 18); text(r.gold.toLocaleString(), 376, 457, 32, '#ffd76a', 'right'); text('EXP', 80, 508, 22, '#9fd6ff', 'left'); text(r.xp.toLocaleString(), 376, 508, 28, '#9fd6ff', 'right');

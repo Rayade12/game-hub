@@ -23,6 +23,8 @@ function makeQueue() {
 // y 455), and frame-<grade>.webp, the empty card (400x610).
 const ART = {};
 for (let g = 1; g <= TOP; g++) for (const n of ['frame', ...CATS.map(c => c.id)]) { const im = new Image(); im.src = `assets/cats/${n}-${g}.webp`; ART[n + g] = im; }
+// assets/cats/side: the same cats turned to the right, for scenes where they face monsters
+for (let g = 1; g <= TOP; g++) for (const c of CATS) { const im = new Image(); im.src = `assets/cats/side/${c.id}-${g}.webp`; ART['side-' + c.id + g] = im; }
 const artReady = im => im && im.complete && im.naturalWidth > 0;
 const ART_W = 720, ART_H = 1073;
 
@@ -47,9 +49,9 @@ function drawHeroCard(id, x, y, w, star = starsOf(id), opts = {}) {
   if (opts.dim) { rr(x, y, w, h, w * 0.05); ctx.fillStyle = `rgba(10,5,25,${opts.dim})`; ctx.fill(); }
   return h;
 }
-/** The cat alone, standing with its feet at (x, y), h px tall. */
+/** The cat alone, standing with its feet at (x, y), h px tall. opts.side: turned right, to the monsters. */
 function drawCat(id, star, x, y, h, opts = {}) {
-  const im = ART[catId(id) + star], k = h / 400; if (!artReady(im)) return;
+  const key = catId(id) + star, side = opts.side && ART['side-' + key], im = artReady(side) ? side : ART[key], k = h / 400; if (!artReady(im)) return;
   ctx.save(); ctx.translate(x, y);
   ellipse(0, 0, h * 0.34, h * 0.06); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
