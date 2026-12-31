@@ -17,14 +17,6 @@ window.HUB = {
 
 window.GAMES = [
   {
-    title: "영웅의 시작",
-    url: "https://hero-begins-v4.onrender.com/",
-    icon: "⚔️",
-    tags: ["카드", "RPG"],
-    color: "#e0a63a",
-    login: true,
-  },
-  {
     title: "냥냥 선반",
     url: "./nyang-shelf/", // 허브 아이디로 저장 (Firebase nyangshelf), 예전 서버 기록은 한 번 가져옴
     icon: "🐱",
