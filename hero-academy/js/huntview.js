@@ -71,7 +71,7 @@ const HUNT = {
     } else if (e.k === 'heal' && !e.seen && this.prayT > 0) { // the number and the bar wait for the light
       e.seen = true; v.owed = (v.owed || 0) + e.n; SKILLFX.after(this.prayT, () => { v.owed = Math.max(0, v.owed - e.n); this.show(e); });
     } else if (e.k === 'heal') { floatText('+' + shortNum(e.n), m.x, m.y - 20, '#8dffa8', 24); const p = this.at(e.u); SKILLFX.play('bless', p.x, p.y + 6, { size: 0.75, rate: 1.4, alpha: 0.85, fade: 0.4 }); }
-    else if (e.k === 'skill') { v.glow = 0.5; v.act = null; this.prayT = SKILLFX.cast(e.u, this.f) || 0; if (e.u.cls === 'priest') { if (this.prayT) { HITSFX.play('holy'); SKILLFX.after(tune.st_heal * 0.42, () => sfx.heal()); } else sfx.heal(); } else HITSFX.play({ knight: 'guard', archer: 'bow', mage: 'magic', assassin: 'slash' }[e.u.cls]); }
+    else if (e.k === 'skill') { v.glow = 0.5; v.act = null; this.prayT = SKILLFX.cast(e.u, this.f) || 0; if (e.u.cls === 'priest') { if (this.prayT) { HITSFX.play('holy'); SKILLFX.after(tune.st_heal * 0.42, () => sfx.heal()); } else sfx.heal(); } else if (e.u.cls !== 'knight') HITSFX.play({ archer: 'bow', mage: 'magic', assassin: 'slash' }[e.u.cls]); }
     else if (e.k === 'smash') { v.lunge = 1; shake(0.5); }
     else if (e.k === 'die') { burst(m.x, m.y, e.u.cat ? '#8d86a0' : '#c58cff', e.u.boss ? 40 : 14, 280, 5); if (!e.u.cat) sfx.coin(); else sfx.hurt(); }
   },

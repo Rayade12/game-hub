@@ -31,15 +31,22 @@ for (const g of [1, 2, 3, 6]) WEAPONS['choco' + g] = WEAPONS['black' + g];
 /** Motions drawn in six moments (assets/cats/move/<cat>-<grade>-<motion>.webp, tools/cut-motion-sheet.py; frames of 600 x 500, feet at
  * 205, 480): the part of the motion at which each moment begins, and the staff's head in it. */
 const FILMS = {
+ priest: { ox: 205,
   attack: { at: [0, 0.07, 0.2, 0.4, 0.48, 0.76], head: [[342, 189], [342, 128], [279, 60], [410, 188], [513, 274], [384, 152]] },
   heal: { at: [0, 0.14, 0.25, 0.38, 0.72, 0.87], head: [[395, 310], [357, 142], [353, 94], [355, 103], [345, 159], [348, 180]] },
+ },
+ knight: { ox: 270, // the sword needs room behind the cat
+  attack: { at: [0, 0.05, 0.16, 0.31, 0.37, 0.66] },
+  guard: { at: [0, 0.12, 0.24, 0.4, 0.6, 0.86] },
+ },
 };
-const FILMED = { white: '123456', mint: '123456' }; // the grades of a cat that have both motions
-/** The strip of a motion for a cat's key (white3), loaded with its pair the first time it is asked for; null until both are there. */
+const FILMED = { white: '123456', mint: '123456', orange: '123456', bengal: '123456' }; // the grades of a cat that have its motions, or { motion: grades }
+/** The strip of a motion for a cat's key (white3), loaded with the cat's other motions the first time it is asked for; null until all are there. */
 function filmArt(key, name) {
-  const id = key.slice(0, -1), g = key.slice(-1); if (!FILMED[id] || !FILMED[id].includes(g)) return null;
-  for (const k of Object.keys(FILMS)) if (!ART[`film-${key}-${k}`]) { const im = new Image(); im.src = `assets/cats/move/${id}-${g}-${k}.webp`; ART[`film-${key}-${k}`] = im; }
-  return Object.keys(FILMS).every(k => artReady(ART[`film-${key}-${k}`])) ? ART[`film-${key}-${name}`] : null;
+  const id = key.slice(0, -1), g = key.slice(-1); if (!FILMED[id]) return null;
+  const own = Object.keys(FILMS[CAT[id].cls]).slice(1).filter(k => (FILMED[id][k] ?? FILMED[id]).includes(g)); if (!own.includes(name)) return null;
+  for (const k of own) if (!ART[`film-${key}-${k}`]) { const im = new Image(); im.src = `assets/cats/move/${id}-${g}-${k}.webp`; ART[`film-${key}-${k}`] = im; }
+  return own.every(k => artReady(ART[`film-${key}-${k}`])) ? ART[`film-${key}-${name}`] : null;
 }
 
 /** Sounds of the fight, made on the spot. The same one is not repeated within 60 ms. */
@@ -89,8 +96,8 @@ const ATTACK = {
   clear() { this.shots = []; this.marks = []; this.rays = []; },
   /** The moment of a drawn motion at k (0..1), or null for a cat without the drawings. */
   film(u, name, k) {
-    const im = filmArt(u.id + starsOf(u.id), name), f = FILMS[name]; if (!im) return null;
-    let i = 5; while (i > 0 && k < f.at[i]) i--; return { im, i, head: f.head[i], k: k - f.at[i] };
+    const im = filmArt(u.id + starsOf(u.id), name), f = im && FILMS[u.cls][name]; if (!im) return null;
+    let i = 5; while (i > 0 && k < f.at[i]) i--; return { im, i, ox: FILMS[u.cls].ox, head: f.head && f.head[i], k: k - f.at[i] };
   },
   /** The cat lifts its staff and prays; returns the seconds until the light leaves it, 0 for a cat without the motion. */
   pray(u, pals) {
@@ -98,6 +105,10 @@ const ATTACK = {
     const wait = T * 0.42; this.rays.push({ u, t: -wait, T: T * 0.45 });
     SKILLFX.after(wait, () => { const a = this.tip(u); for (const p of pals) { const q = HUNT.at(p); this.shots.push({ cls: 'priest', soft: true, a, b: { x: q.x, y: q.y - 70 }, t: 0, wait: 0, fly: tune.st_heal_fly, color: '#a8ffb8' }); } });
     return wait + tune.st_heal_fly;
+  },
+  /** The knight sets its shield before the team; returns the seconds until the shields stand, 0 for a cat without the motion. */
+  guard(u) {
+    if (!this.film(u, 'guard', 0)) return 0; const T = tune.st_guard; HUNT.look(u).act = { t: 0, T, guard: true, turn: false }; return T * 0.4;
   },
   /** Where the head of the staff is now. */
   tip(u) {
@@ -112,6 +123,9 @@ const ATTACK = {
       const busy = v.act && v.act.heal, wait = busy ? T * 0.2 : T * 0.5, b = HUNT.mid(foe); if (!busy) v.act = { t: 0, T, foe, turn: false }; // a prayer is not broken off
       SKILLFX.after(wait, () => { if (u.hp > 0 || v.hold > 0) HITSFX.play(s.go); });
       this.shots.push({ cls: u.cls, u, a: this.tip(u), b, t: -wait, wait, fly: tune.at_fly, color: s.color }); return wait + tune.at_fly;
+    }
+    if (v.act && v.act.guard) { // the guard is held first, then the cat runs
+      const wait = Math.max(0, v.act.T * 0.7 - v.act.t); SKILLFX.after(wait, () => { if (u.hp > 0 || v.hold > 0) v.act = { t: 0, T, foe, turn: false }; }); SKILLFX.after(wait + T * 0.26, () => HITSFX.play(s.go)); return wait + T * 0.4;
     }
     v.act = { t: 0, T, foe, turn: v.act ? !v.act.turn : false };
     if (s.near) { SKILLFX.after(T * 0.26, () => HITSFX.play(s.go)); return T * 0.4; }
@@ -133,14 +147,19 @@ const ATTACK = {
   },
   /** How far a cat that fights with a blade has run from its place. */
   runAt(u) {
-    const a = HUNT.look(u).act; if (!a || !STYLE[u.cls].near) return [0, 0];
+    const a = HUNT.look(u).act; if (!a || !a.foe || !STYLE[u.cls].near) return [0, 0];
     const p = HUNT.at(u), q = HUNT.at(a.foe), k = a.t / a.T, w = k < 0.6 ? ease(k / 0.28) : 1 - ease((k - 0.6) / 0.4), low = u.cls === 'assassin';
     return [(q.x - (a.foe.boss ? 140 : 92) - (low ? 14 : 0) - p.x) * w, (q.y + (low ? 16 : -4) - p.y) * w];
   },
   /** Pose of a cat: lean (radians), and for a blade its turn and how far the hand has moved. */
   pose(u) {
     const a = HUNT.look(u).act; if (!a || (u.hp <= 0 && !HUNT.look(u).hold)) return null; const k = a.t / a.T;
-    const film = STYLE[u.cls].near ? null : this.film(u, a.heal ? 'heal' : 'attack', k);
+    const film = this.film(u, a.heal ? 'heal' : a.guard ? 'guard' : 'attack', k);
+    if (film && u.cls === 'knight') {
+      const give = 0.04 * Math.max(0, 1 - film.k * a.T / 0.09), low = film.i === 0 || film.i > 2;
+      if (a.guard) return { film, lean: 0, back: 9 * ease((k - 0.38) / 0.06) * (1 - ease((k - 0.8) / 0.18)), lift: 7 * ease((k - 0.2) / 0.1) * (1 - ease((k - 0.36) / 0.05)), tall: 1 + (low ? -give : give) };
+      return { film, lean: 0.05 * ease((k - 0.05) / 0.1) * (1 - ease((k - 0.5) / 0.2)), back: 0, lift: 0, tall: 1 + (low ? -give : give), arc: k > 0.28 && k < 0.6 ? (k - 0.28) / 0.32 : -1 };
+    }
     if (film) { // the drawings hold the pose; the code adds the float, the push and a small give as each one comes
       const give = 0.035 * Math.max(0, 1 - film.k * a.T / 0.09), up = a.heal ? ease((k - 0.22) / 0.16) * (1 - ease((k - 0.72) / 0.15)) : 0, hit = a.heal ? 0 : ease((k - 0.4) / 0.1) * (1 - ease((k - 0.7) / 0.28));
       return { film, lean: a.heal ? 0 : -0.03 * ease(k / 0.25) * (1 - ease((k - 0.38) / 0.08)), back: 12 * hit, lift: 18 * up + Math.sin(k * 16) * 2 * up, tall: 1 + (film.i === 0 || film.i === 4 ? -give : give) };

@@ -58,8 +58,8 @@ function drawCat(id, star, x, y, h, opts = {}) {
   if (opts.rot) ctx.rotate(opts.rot);
   const pose = opts.pose; if (pose) { ctx.translate(pose.back, -(pose.lift || 0)); ctx.rotate(pose.lean); if (pose.tall) ctx.scale(2 - pose.tall, pose.tall); }
   if (opts.flash) ctx.filter = `brightness(${1 + opts.flash * 1.5})`;
-  const film = pose && pose.film || (!pose && still ? { im: still, i: 0 } : null); // it stands in the clothes it fights in
-  if (film) { ctx.drawImage(film.im, film.i * 600, 0, 600, 500, -205 * k, -480 * k, 600 * k, 500 * k); ctx.restore(); return; }
+  const film = pose && pose.film || (!pose && still ? { im: still, i: 0, ox: FILMS[CAT[catId(id)].cls].ox } : null); // it stands in the clothes it fights in
+  if (film) { ctx.drawImage(film.im, film.i * 600, 0, 600, 500, -film.ox * k, -480 * k, 600 * k, 500 * k); ctx.restore(); return; }
   const cut = pose && pose.hand && im === side && ATTACK.parts(key);
   ctx.drawImage(cut ? cut.body : im, -240 * k, -455 * k, 480 * k, 470 * k);
   if (cut) { ctx.translate((cut.x - 240 + pose.hand[0]) * k, (cut.y - 455 + pose.hand[1]) * k); ctx.rotate(pose.turn); ctx.drawImage(cut.arm, -cut.x * k, -cut.y * k, 480 * k, 470 * k); }
