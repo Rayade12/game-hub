@@ -28,6 +28,20 @@ const WEAPONS = {
 };
 for (const g of [1, 2, 3, 6]) WEAPONS['choco' + g] = WEAPONS['black' + g];
 
+/** Motions drawn in six moments (assets/cats/move/<cat>-<grade>-<motion>.webp, tools/cut-motion-sheet.py; frames of 600 x 500, feet at
+ * 205, 480): the part of the motion at which each moment begins, and the staff's head in it. */
+const FILMS = {
+  attack: { at: [0, 0.07, 0.2, 0.4, 0.48, 0.76], head: [[342, 189], [342, 128], [279, 60], [410, 188], [513, 274], [384, 152]] },
+  heal: { at: [0, 0.14, 0.25, 0.38, 0.72, 0.87], head: [[395, 310], [357, 142], [353, 94], [355, 103], [345, 159], [348, 180]] },
+};
+const FILMED = ['white']; // these cats have both motions in all six grades
+/** The strip of a motion for a cat's key (white3), loaded with its pair the first time it is asked for; null until both are there. */
+function filmArt(key, name) {
+  const id = key.slice(0, -1), g = key.slice(-1); if (!FILMED.includes(id)) return null;
+  for (const k of Object.keys(FILMS)) if (!ART[`film-${key}-${k}`]) { const im = new Image(); im.src = `assets/cats/move/${id}-${g}-${k}.webp`; ART[`film-${key}-${k}`] = im; }
+  return Object.keys(FILMS).every(k => artReady(ART[`film-${key}-${k}`])) ? ART[`film-${key}-${name}`] : null;
+}
+
 /** Sounds of the fight, made on the spot. The same one is not repeated within 60 ms. */
 const HITSFX = {
   last: {}, buf: null,
@@ -71,11 +85,35 @@ const STYLE = {
 const ease = k => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
 
 const ATTACK = {
-  shots: [], marks: [], cut: {},
-  clear() { this.shots = []; this.marks = []; },
+  shots: [], marks: [], rays: [], cut: {},
+  clear() { this.shots = []; this.marks = []; this.rays = []; },
+  /** The moment of a drawn motion at k (0..1), or null for a cat without the drawings. */
+  film(u, name, k) {
+    const im = filmArt(u.id + starsOf(u.id), name), f = FILMS[name]; if (!im) return null;
+    let i = 5; while (i > 0 && k < f.at[i]) i--; return { im, i, head: f.head[i], k: k - f.at[i] };
+  },
+  /** The cat lifts its staff and prays; returns the seconds until the light leaves it, 0 for a cat without the motion. */
+  pray(u, pals) {
+    if (!this.film(u, 'heal', 0)) return 0; const v = HUNT.look(u), T = tune.st_heal; v.act = { t: 0, T, heal: true, turn: false };
+    const wait = T * 0.42; this.rays.push({ u, t: -wait, T: T * 0.45 });
+    SKILLFX.after(wait, () => { const a = this.tip(u); for (const p of pals) { const q = HUNT.at(p); this.shots.push({ cls: 'priest', soft: true, a, b: { x: q.x, y: q.y - 70 }, t: 0, wait: 0, fly: tune.st_heal_fly, color: '#a8ffb8' }); } });
+    return wait + tune.st_heal_fly;
+  },
+  /** Where the head of the staff is now. */
+  tip(u) {
+    const p = HUNT.at(u), q = this.pose(u) || { film: this.film(u, 'attack', 0), lean: 0, back: 0, lift: 0, tall: 1 }, k = 150 / 400; if (!q.film) return { x: p.x + 48, y: p.y - 109 };
+    const x = (q.film.head[0] - 205) * k * (2 - q.tall), y = (q.film.head[1] - 480) * k * q.tall, a = Math.cos(q.lean), b = Math.sin(q.lean);
+    return { x: p.x + q.back + x * a - y * b, y: p.y - q.lift + x * b + y * a };
+  },
   /** A cat begins its attack on foe; returns the seconds until the blow is seen. */
   start(u, foe) {
-    const s = STYLE[u.cls], v = HUNT.look(u), T = tune.at_time; v.act = { t: 0, T, foe, turn: v.act ? !v.act.turn : false };
+    const s = STYLE[u.cls], v = HUNT.look(u), drawn = !s.near && !!this.film(u, 'attack', 0), T = drawn ? tune.st_time : tune.at_time;
+    if (drawn) {
+      const busy = v.act && v.act.heal, wait = busy ? T * 0.2 : T * 0.5, b = HUNT.mid(foe); if (!busy) v.act = { t: 0, T, foe, turn: false }; // a prayer is not broken off
+      SKILLFX.after(wait, () => { if (u.hp > 0 || v.hold > 0) HITSFX.play(s.go); });
+      this.shots.push({ cls: u.cls, u, a: this.tip(u), b, t: -wait, wait, fly: tune.at_fly, color: s.color }); return wait + tune.at_fly;
+    }
+    v.act = { t: 0, T, foe, turn: v.act ? !v.act.turn : false };
     if (s.near) { SKILLFX.after(T * 0.26, () => HITSFX.play(s.go)); return T * 0.4; }
     const p = HUNT.at(u), a = { x: p.x + s.from[0], y: p.y + s.from[1] }, b = HUNT.mid(foe), wait = T * 0.3, fly = tune.at_fly;
     if (u.cls === 'archer') HITSFX.play('draw');
@@ -89,7 +127,8 @@ const ATTACK = {
   },
   update(dt) {
     for (const [, v] of HUNT.seen) if (v.act && (v.act.t += dt) >= v.act.T) { v.last = v.act.turn; v.act = null; }
-    for (const s of this.shots) s.t += dt; this.shots = this.shots.filter(s => s.t < s.fly);
+    for (const s of this.shots) { if (s.u && s.t < 0) s.a = this.tip(s.u); s.t += dt; }
+    for (const r of this.rays) r.t += dt; this.rays = this.rays.filter(r => r.t < r.T && r.u.hp > 0); this.shots = this.shots.filter(s => s.t < s.fly);
     for (const m of this.marks) m.t += dt; this.marks = this.marks.filter(m => m.t < 0.26);
   },
   /** How far a cat that fights with a blade has run from its place. */
@@ -101,6 +140,11 @@ const ATTACK = {
   /** Pose of a cat: lean (radians), and for a blade its turn and how far the hand has moved. */
   pose(u) {
     const a = HUNT.look(u).act; if (!a || (u.hp <= 0 && !HUNT.look(u).hold)) return null; const k = a.t / a.T;
+    const film = STYLE[u.cls].near ? null : this.film(u, a.heal ? 'heal' : 'attack', k);
+    if (film) { // the drawings hold the pose; the code adds the float, the push and a small give as each one comes
+      const give = 0.035 * Math.max(0, 1 - film.k * a.T / 0.09), up = a.heal ? ease((k - 0.22) / 0.16) * (1 - ease((k - 0.72) / 0.15)) : 0, hit = a.heal ? 0 : ease((k - 0.4) / 0.1) * (1 - ease((k - 0.7) / 0.28));
+      return { film, lean: a.heal ? 0 : -0.03 * ease(k / 0.25) * (1 - ease((k - 0.38) / 0.08)), back: 12 * hit, lift: 18 * up + Math.sin(k * 16) * 2 * up, tall: 1 + (film.i === 0 || film.i === 4 ? -give : give) };
+    }
     if (!STYLE[u.cls].near) { const d = u.cls === 'archer' ? -0.09 : -0.05; return { lean: k < 0.3 ? d * ease(k / 0.3) : -d * 1.2 * (1 - ease((k - 0.3) / 0.4)), back: k < 0.3 ? -5 * ease(k / 0.3) : 6 * (1 - ease((k - 0.3) / 0.4)) }; }
     const up = ease(k / 0.26), go = ease((k - 0.26) / 0.18), home = ease((k - 0.62) / 0.38), kn = u.cls === 'knight';
     return { lean: (-0.1 * up + 0.28 * go) * (1 - home), back: 0, turn: (kn ? -0.5 * up + 3.2 * go : -1.1 * up + 2.7 * go) * (1 - home), hand: kn ? [95 * go * (1 - home), -20 * go * (1 - home)] : [14 * go * (1 - home), 0], arc: k > 0.28 && k < 0.6 ? (k - 0.28) / 0.32 : -1 };
@@ -137,6 +181,14 @@ const ATTACK = {
     ctx.beginPath(); ctx.moveTo(-36, 0); ctx.lineTo(-46, -7); ctx.lineTo(-54, -7); ctx.lineTo(-47, 0); ctx.lineTo(-54, 7); ctx.lineTo(-46, 7); ctx.closePath(); ctx.fillStyle = '#ff6a5a'; ctx.fill(); ctx.stroke(); ctx.restore();
   },
   draw() {
+    for (const r of this.rays) { // the light of a prayer, round the head of the staff
+      const p = this.tip(r.u), on = r.t < 0 ? ease(1 + r.t / 0.3) : 1 - ease((r.t / r.T - 0.5) / 0.5); if (on <= 0) continue;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 62); g.addColorStop(0, `rgba(255,246,190,${0.7 * on})`); g.addColorStop(0.4, `rgba(190,255,190,${0.2 * on})`); g.addColorStop(1, 'rgba(160,255,190,0)'); ctx.fillStyle = g; ctx.fillRect(-74, -74, 148, 148);
+      ctx.fillStyle = `rgba(255,250,210,${0.34 * on})`; for (let i = 0; i < 8; i++) { const a = state.t * 0.9 + i * Math.PI / 4, R = (i % 2 ? 46 : 70) * (0.7 + 0.3 * on); ctx.beginPath(); ctx.moveTo(Math.cos(a - 0.09) * 14, Math.sin(a - 0.09) * 14); ctx.lineTo(Math.cos(a) * R, Math.sin(a) * R); ctx.lineTo(Math.cos(a + 0.09) * 14, Math.sin(a + 0.09) * 14); ctx.closePath(); ctx.fill(); }
+      if (r.t > 0) { const w = Math.min(1, r.t / 0.4); ctx.globalAlpha = 1 - w; ctx.strokeStyle = '#eaffd8'; ctx.lineWidth = 7 * (1 - w) + 1; ellipse(0, 0, 18 + 70 * w, 18 + 70 * w); ctx.stroke(); }
+      ctx.restore();
+    }
     for (const s of this.shots) {
       const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y, rise = s.cls === 'archer' ? 26 : 34, at = k => ({ x: s.a.x + dx * k, y: s.a.y + dy * k - Math.sin(k * Math.PI) * rise }), k = Math.max(0, s.t / s.fly), p = at(k), ch = s.t < 0 ? 1 + s.t / s.wait : 1;
       if (s.cls === 'archer') {
@@ -146,6 +198,7 @@ const ATTACK = {
         const n = at(Math.min(1, k + 0.02)), o = at(Math.min(1, k + 0.02) - 0.02); this.arrowAt(p.x, p.y, Math.atan2(n.y - o.y, n.x - o.x)); continue;
       }
       ctx.save(); ctx.shadowColor = s.color; ctx.shadowBlur = 16;
+      if (s.soft) { for (let i = 5; i >= 0; i--) { const q = at(Math.max(0, k - i * 0.05)); ctx.globalAlpha = 0.9 - i * 0.15; this.star(q.x, q.y, 15 - i * 2, state.t * 5 + i, i ? s.color : '#fff'); } ctx.restore(); continue; }
       if (s.t < 0) { ctx.globalAlpha = ch; ellipse(p.x, p.y, 4 + 9 * ch, 4 + 9 * ch); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = s.color; ellipse(p.x, p.y, 30 - 16 * ch, 30 - 16 * ch); ctx.stroke(); ctx.restore(); continue; }
       for (let i = 6; i > 0; i--) { const q = at(Math.max(0, k - i * 0.035)); ctx.globalAlpha = 0.5 - i * 0.07; ellipse(q.x, q.y, 12 - i * 1.4, 12 - i * 1.4); ctx.fillStyle = s.color; ctx.fill(); }
       ctx.globalAlpha = 1; if (s.cls === 'priest') this.star(p.x, p.y, 17, state.t * 6, s.color); else { ellipse(p.x, p.y, 14, 14); ctx.fillStyle = s.color; ctx.fill(); }

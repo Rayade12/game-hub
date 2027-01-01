@@ -31,7 +31,7 @@ const SKILLFX = {
     if (u.cls === 'knight') for (const c of pals) { const q = HUNT.at(c); this.play('shield', q.x, q.y - 4, { life: tune.fx_shield, size: 0.87, fade: 0.4, on: c }); }
     else if (u.cls === 'archer') { this.play('leaf', p.x, p.y + 8, { size: 0.8 }); }
     else if (u.cls === 'mage') { this.play('rune', p.x, p.y, { back: true, size: 1.25 }); this.play('stars', 975, 515, { rate: 1.5, size: 1.1 }); }
-    else if (u.cls === 'priest') { this.play('heal', 312, 480, { back: true, rate: 1.4 }); }
+    else if (u.cls === 'priest') { const d = ATTACK.pray(u, pals); this.play('heal', 312, 480, { back: true, rate: 1.4, wait: d ? tune.st_heal * 0.42 : 0 }); return d; }
     else HUNT.look(u).dash = 1;
   },
   /** Seconds until the blow of a skill is seen: number i of that skill. */

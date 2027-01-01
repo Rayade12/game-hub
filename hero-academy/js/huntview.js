@@ -19,7 +19,7 @@ const HUNT = {
   },
   leave() { if (!this.pay) { this.f.over = 'lose'; this.finish(); } },
   finish() {
-    this.pay = this.floor ? payTower(this.f) : payHunt(this.f); this.payT = 0; fx.floats = []; SKILLFX.waits = []; const p = this.pay;
+    this.pay = this.floor ? payTower(this.f) : payHunt(this.f); this.payT = 0; fx.floats = []; SKILLFX.waits = []; for (const [, v] of this.seen) v.owed = 0; const p = this.pay;
     events.push({ type: 'huntEnd', win: p.win, gold: p.gold }); p.win ? sfx.win() : sfx.lose();
     if (p.win) { burst(W / 2, 260, '#ffd76a', 60, 420, 6); fx.flash = 0.2; fx.flashColor = '#fff3c0'; }
   },
@@ -68,8 +68,10 @@ const HUNT = {
       floatText(shortNum(e.n), m.x + (vr() - 0.5) * 50, m.y - 10, e.u.cat ? '#ff8a8a' : e.big ? '#ffd76a' : '#fff', e.big ? 32 : 22);
       if (e.big) { burst(m.x, m.y, '#ffd76a', 7, 220, 4); shake(0.12); }
       if (!e.by.cat) HITSFX.play('thump'); else if (e.sk) HITSFX.play(STYLE[e.by.cls].hit); else ATTACK.land(e.by.cls, m, e.u.boss);
+    } else if (e.k === 'heal' && !e.seen && this.prayT > 0) { // the number and the bar wait for the light
+      e.seen = true; v.owed = (v.owed || 0) + e.n; SKILLFX.after(this.prayT, () => { v.owed = Math.max(0, v.owed - e.n); this.show(e); });
     } else if (e.k === 'heal') { floatText('+' + shortNum(e.n), m.x, m.y - 20, '#8dffa8', 24); const p = this.at(e.u); SKILLFX.play('bless', p.x, p.y + 6, { size: 0.75, rate: 1.4, alpha: 0.85, fade: 0.4 }); }
-    else if (e.k === 'skill') { v.glow = 0.5; SKILLFX.cast(e.u, this.f); v.act = null; if (e.u.cls === 'priest') sfx.heal(); else HITSFX.play({ knight: 'guard', archer: 'bow', mage: 'magic', assassin: 'slash' }[e.u.cls]); }
+    else if (e.k === 'skill') { v.glow = 0.5; v.act = null; this.prayT = SKILLFX.cast(e.u, this.f) || 0; if (e.u.cls === 'priest') { if (this.prayT) { HITSFX.play('holy'); SKILLFX.after(tune.st_heal * 0.42, () => sfx.heal()); } else sfx.heal(); } else HITSFX.play({ knight: 'guard', archer: 'bow', mage: 'magic', assassin: 'slash' }[e.u.cls]); }
     else if (e.k === 'smash') { v.lunge = 1; shake(0.5); }
     else if (e.k === 'die') { burst(m.x, m.y, e.u.cat ? '#8d86a0' : '#c58cff', e.u.boss ? 40 : 14, 280, 5); if (!e.u.cat) sfx.coin(); else sfx.hurt(); }
   },
@@ -96,7 +98,7 @@ const HUNT = {
         if (!dead) bar(p.x + come - (u.boss ? 75 : 40), p.y + 12, u.boss ? 150 : 80, u.boss ? 13 : 9, Math.min(1, (u.hp + (v.due || 0)) / u.max), '#ff5a5a', '');
       }
     }
-    for (const u of f.cats) if (u.hp > 0) { const p = this.at(u), [dx, dy] = this.dashAt(u); bar(p.x - 46 + dx, p.y + 12 + dy, 92, 10, u.hp / u.max, u.hp / u.max < 0.3 ? '#ff5a5a' : '#5fe07a', ''); }
+    for (const u of f.cats) if (u.hp > 0) { const p = this.at(u), [dx, dy] = this.dashAt(u); const hp = Math.max(0.02, (u.hp - (this.look(u).owed || 0)) / u.max); bar(p.x - 46 + dx, p.y + 12 + dy, 92, 10, hp, hp < 0.3 ? '#ff5a5a' : '#5fe07a', ''); }
     ATTACK.draw();
     SKILLFX.draw(false);
     // top: the ground, the waves, the time
