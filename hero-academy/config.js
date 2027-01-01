@@ -106,8 +106,9 @@ window.CONFIG = {
 
   at_time: { value: 0.55, min: 0.2, max: 1.5, step: 0.05 },        // 일반 공격 동작 시간 (초)
   at_fly: { value: 0.24, min: 0.05, max: 1, step: 0.02 },          // 화살·마법이 날아가는 시간 (초)
-  st_time: { value: 0.75, min: 0.2, max: 1.5, step: 0.05 },        // 흰둥이 공격 동작 시간 (초)
+  st_time: { value: 0.75, min: 0.2, max: 1.5, step: 0.05 },        // 사제·마법사 공격 동작 시간 (초)
   st_heal: { value: 1.3, min: 0.4, max: 3, step: 0.1 },            // 흰둥이 회복 기도 동작 시간 (초)
+  st_spell: { value: 1.1, min: 0.4, max: 3, step: 0.1 },           // 마법사 전체 공격 동작 시간 (초)
   st_guard: { value: 1.1, min: 0.4, max: 3, step: 0.1 },           // 기사 방패 방어 동작 시간 (초)
   st_heal_fly: { value: 0.35, min: 0.05, max: 1, step: 0.05 },     // 회복 빛이 동료에게 날아가는 시간 (초)
   at_vol: { value: 0.8, min: 0, max: 2, step: 0.1 },               // 공격 소리 크기

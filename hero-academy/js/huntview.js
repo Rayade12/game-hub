@@ -52,14 +52,14 @@ const HUNT = {
     for (const u of [...f.cats, ...f.mobs]) { const v = this.look(u); v.hold = Math.max(0, (v.hold || 0) - dt * this.speed); if (u.hp <= 0 && !v.hold) v.gone += dt; }
     for (const u of f.cats) { const v = this.look(u); v.dash = Math.max(0, (v.dash || 0) - dt * this.speed * 1.4); } SKILLFX.update(dt * this.speed); ATTACK.update(dt * this.speed);
     for (const e of f.log.splice(0)) this.show(e);
-    if (f.over && (this.endT = (this.endT || 0) + dt) > 0.7) { this.endT = 0; this.finish(); }
+    if (f.over && !SKILLFX.waits.length && (this.endT = (this.endT || 0) + dt) > 0.7) { this.endT = 0; this.finish(); }
   },
   show(e) {
     if (e.k === 'wave') { fx.banner = null; this.waveT = state.t; this.f.mobs.forEach(m => this.look(m)); if (e.last) { shake(0.4); sfx.hurt(); } return; }
     const m = this.mid(e.u), v = this.look(e.u);
     if (e.k === 'hit' && e.sk && !e.seen) { // a skill's blow: its picture first, then the number
       SKILLFX.strike(e, m, e.sk - 1); e.seen = true; if (e.by.cls === 'assassin') this.look(e.by).foe = e.u;
-      this.wait(e, v, SKILLFX.delay(e.by.cls, e.sk - 1)); return;
+      this.wait(e, v, SKILLFX.delay(e.by, e.sk - 1)); return;
     }
     if (e.k === 'hit' && e.by.cat && !e.seen) { e.seen = true; this.wait(e, v, ATTACK.start(e.by, e.u)); return; } // a plain attack: the move first
     if (e.k === 'die' && v.hold > 0 && !e.seen) { e.seen = true; SKILLFX.after(v.hold, () => this.show(e)); return; } // it falls when the blow is seen

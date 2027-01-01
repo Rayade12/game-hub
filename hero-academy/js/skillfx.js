@@ -30,15 +30,15 @@ const SKILLFX = {
     const p = HUNT.at(u), pals = f.cats.filter(c => c.hp > 0);
     if (u.cls === 'knight') { const wait = ATTACK.guard(u); SKILLFX.after(wait, () => HITSFX.play('guard')); for (const c of pals) { const q = HUNT.at(c); this.play('shield', q.x, q.y - 4, { life: tune.fx_shield, size: 0.87, fade: 0.4, on: c, wait }); } }
     else if (u.cls === 'archer') { this.play('leaf', p.x, p.y + 8, { size: 0.8 }); }
-    else if (u.cls === 'mage') { this.play('rune', p.x, p.y, { back: true, size: 1.25 }); this.play('stars', 975, 515, { rate: 1.5, size: 1.1 }); }
+    else if (u.cls === 'mage') { const wait = ATTACK.spell(u); this.play('rune', p.x, p.y, { back: true, size: 1.25 }); this.play('stars', 975, 515, { rate: 1.5, size: 1.1, wait }); }
     else if (u.cls === 'priest') { const d = ATTACK.pray(u, pals); this.play('heal', 312, 480, { back: true, rate: 1.4, wait: d ? tune.st_heal * 0.42 : 0 }); return d; }
     else HUNT.look(u).dash = 1;
   },
-  /** Seconds until the blow of a skill is seen: number i of that skill. */
-  delay(cls, i) { return cls === 'archer' ? 0.12 + i * 0.09 : cls === 'mage' ? 0.4 : cls === 'assassin' ? 0.42 : 0; },
+  /** Seconds until the blow of a skill is seen: number i of the skill of cat u. */
+  delay(u, i) { const cls = u.cls; return cls === 'archer' ? 0.12 + i * 0.09 : cls === 'mage' ? 0.4 + (ATTACK.film(u, 'skill', 0) ? tune.st_spell * 0.34 : 0) : cls === 'assassin' ? 0.42 : 0; },
   /** What flies to the target before that. */
   strike(e, m, i) {
-    const a = HUNT.mid(e.by), p = HUNT.at(e.u), d = this.delay(e.by.cls, i);
+    const a = HUNT.mid(e.by), p = HUNT.at(e.u), d = this.delay(e.by, i);
     if (e.by.cls === 'archer') { const y = a.y + (i % 3 - 1) * 14, t = 0.2; this.play('arrow', a.x + 40, y, { wait: Math.max(0, d - t), life: t, to: m, size: 0.8, fade: 0.01 }); this.play('spark', m.x, m.y + 75, { wait: d, size: 0.9 }); }
     else if (e.by.cls === 'assassin') { this.play('flurry', p.x - (e.u.boss ? 150 : 125), p.y - (e.u.boss ? 30 : 0), { rate: 1.3, size: e.u.boss ? 1.15 : 0.9 }); this.play('crit', m.x, m.y + 30, { wait: d, size: 0.75 }); }
   },
