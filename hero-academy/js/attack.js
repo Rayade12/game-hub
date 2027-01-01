@@ -34,10 +34,10 @@ const FILMS = {
   attack: { at: [0, 0.07, 0.2, 0.4, 0.48, 0.76], head: [[342, 189], [342, 128], [279, 60], [410, 188], [513, 274], [384, 152]] },
   heal: { at: [0, 0.14, 0.25, 0.38, 0.72, 0.87], head: [[395, 310], [357, 142], [353, 94], [355, 103], [345, 159], [348, 180]] },
 };
-const FILMED = ['white']; // these cats have both motions in all six grades
+const FILMED = { white: '123456', mint: '123456' }; // the grades of a cat that have both motions
 /** The strip of a motion for a cat's key (white3), loaded with its pair the first time it is asked for; null until both are there. */
 function filmArt(key, name) {
-  const id = key.slice(0, -1), g = key.slice(-1); if (!FILMED.includes(id)) return null;
+  const id = key.slice(0, -1), g = key.slice(-1); if (!FILMED[id] || !FILMED[id].includes(g)) return null;
   for (const k of Object.keys(FILMS)) if (!ART[`film-${key}-${k}`]) { const im = new Image(); im.src = `assets/cats/move/${id}-${g}-${k}.webp`; ART[`film-${key}-${k}`] = im; }
   return Object.keys(FILMS).every(k => artReady(ART[`film-${key}-${k}`])) ? ART[`film-${key}-${name}`] : null;
 }
