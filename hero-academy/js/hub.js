@@ -11,10 +11,10 @@ const GAME_INFO = {
 };
 const TABS = [['hunt', '사냥'], ['tower', '탑'], ['cats', '고양이'], ['gear', '장비'], ['draw', '뽑기'], ['games', '게임'], ['gift', '보상']];
 const HUB = {
-  tab: 'hunt', ground: 0, cat: 'orange', sel: 2, diff: 0, resetArm: 0, chain: false, gc: 0, gs: 0, item: null, weakArm: 0, breakArm: null, note: '', noteOk: true, show: null,
-  reset() { this.resetArm = 0; this.item = null; this.weakArm = 0; this.show = null; this.ground = save.open; },
+  tab: 'hunt', ground: 0, cat: 'orange', sel: 2, diff: 0, chain: false, gc: 0, gs: 0, item: null, weakArm: 0, breakArm: null, note: '', noteOk: true, show: null,
+  reset() { this.item = null; this.weakArm = 0; this.show = null; this.ground = save.open; },
   update(dt) {
-    this.resetArm = Math.max(0, this.resetArm - dt); this.weakArm = Math.max(0, this.weakArm - dt);
+    this.weakArm = Math.max(0, this.weakArm - dt);
     if (this.show) { this.updateShow(dt); clicks = []; return; }
     TABS.forEach(([id], i) => { if (btnClicked('tab-' + id) || pressed('Digit' + (i + 1))) { this.tab = id; this.note = ''; sfx.click(); } });
     this[this.tab + 'Update']();
@@ -93,7 +93,6 @@ const HUB = {
     if (btnClicked('chain')) { this.chain = !this.chain; sfx.click(); }
     for (let g = 1; g < TOP; g++) for (const n of [3, 5]) if (btnClicked(`m-${g}-${n}`)) this.merge(g, n);
     if (btnClicked('awaken')) { const n = awaken(this.cat); if (n) { this.show = { kind: 'awaken', cat: this.cat, n, t: 0 }; events.push({ type: 'awaken', cat: this.cat, n }); sfx.up(); shake(0.5); burst(W / 2, 330, GRADES[TOP].color, 70, 440, 6); burst(W / 2, 330, '#ffd76a', 30, 320, 5); fx.flash = 0.25; fx.flashColor = GRADES[TOP].color; } }
-    if (btnClicked('reset')) { if (this.resetArm > 0) { save = freshSave(); writeSave(); this.reset(); this.cat = 'orange'; } else this.resetArm = 3; }
   },
   merge(g, n) {
     let ok = 0, bad = 0; const before = gradeOf(this.cat);
@@ -112,7 +111,6 @@ const HUB = {
       awBadge(c.id, x + w - 16, y + 18);
       if (anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id))) dot(x + w - 6, y + ch - 4);
     });
-    button('reset', 30, 668, 170, 34, this.resetArm ? '한 번 더 = 초기화' : '처음부터', { color: this.resetArm ? '#a0303a' : '#3a2448', size: 15 });
     const id = this.cat, c = CAT[id], h = HERO[c.cls], g = gradeOf(id), k = save.cats[id], x = 806, lv = levelOf(id), cap = levelCap(g);
     panel(x, 78, 446, 624);
     drawPortrait(id, x + 20, 98, 96, 96, Math.max(1, g), { dim: g ? 0 : 0.6 });
