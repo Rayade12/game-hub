@@ -88,4 +88,12 @@ window.GAMES = [
     color: "#e5484d",
     login: true, // 허브 아이디로 저장 (Firebase riversidesprint)
   },
+  {
+    title: "용의 결투",
+    url: "./dragon-clash/",
+    icon: "🐲",
+    tags: ["온라인 대결", "가위바위보"],
+    color: "#f59b2a",
+    login: true, // 온라인 1:1 대결 (Realtime Database clashLobby, clashRooms), 저장 기록 없음
+  },
 ];

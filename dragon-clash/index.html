@@ -1,0 +1,629 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: 5초 안에 고르는 불꽃·방패·칼 심리전이 계속 다시 하고 싶을 만큼 재미있는가? -->
+<!-- Date: 2027-01-01 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>용의 결투</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; touch-action: manipulation; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #login { position: fixed; left: 50%; top: 52%; transform: translate(-50%, -50%); display: none; height: 44px; overflow: hidden; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="login"></div>
+<script src="config.js"></script>
+<script src="account.js"></script>
+<script src="net.js"></script>
+<script>
+'use strict';
+// The one-shot's starter: only what the checks read. Keep the fixed step, the clock hook,
+// window.game and the play and figures scenes. Everything else is the game's own: replace
+// what is marked "the game", and draw every figure in the brief's look, in 2D or with three.js.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const W = 1280, H = 720;        // logical size; a pixel look lowers it and sets PIXEL
+const PIXEL = false;            // pixel looks: whole-number scale, no smoothing
+const FONT = 'Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+const TITLE = '용의 결투';
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+function fit() { // fills the window at any size and pixel ratio
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
+  const r = PIXEL ? 1 : s * (devicePixelRatio || 1);
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  canvas.style.imageRendering = PIXEL ? 'pixelated' : 'auto';
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL;
+}
+addEventListener('resize', fit); fit();
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+function text(s, x, y, size, c, align = 'center') {
+  ctx.font = `800 ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size * 0.16); ctx.strokeStyle = '#1b1230';
+  ctx.strokeText(s, x, y); ctx.fillStyle = c; ctx.fillText(s, x, y);
+}
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+let buttons = []; // 화면에 그린 버튼. 누르면 같은 일을 하는 키가 눌린 것으로 친다
+let mouse = { x: -1, y: -1 };
+function toLogical(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+const under = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+addEventListener('pointerdown', e => {
+  startAudio();
+  const p = toLogical(e), b = buttons.find(b => under(p, b));
+  if (b) hit.add(b.code);
+});
+addEventListener('pointermove', e => {
+  mouse = e.pointerType === 'mouse' ? toLogical(e) : { x: -1, y: -1 };
+  canvas.style.cursor = buttons.some(b => under(mouse, b)) ? 'pointer' : 'default';
+});
+addEventListener('blur', () => down.clear());
+
+// ---- Audio: started on first input, mute on M --------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted)); // the tweak panel (an add-on), when added, moved a value: the volume follows
+function tone(freq, dur, type = 'square', vol = 0.3) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+
+// ---- 그림 ------------------------------------------------------------------------------
+const CW = 440, CH = 400, FOOT = 385; // 용 시트의 한 칸 (tools/cut-art.py와 같은 값)
+const POSE = { idle: 0, fire: 1, shield: 2, sword: 3, hurt: 4, win: 5 };
+const HURT_FACE = 1; // 피격 그림만은 네 마리 모두 원본이 오른쪽을 본다
+const DRAGONS = [ // face: 나머지 동작의 원본이 보는 방향 (1 오른쪽, -1 왼쪽)
+  { id: 'blue-baby', name: '아기 푸른 용', face: 1, color: '#4fb4ff' },
+  { id: 'red-baby', name: '아기 붉은 용', face: -1, color: '#ff7a5c' },
+  { id: 'blue-adult', name: '어른 푸른 용', face: -1, color: '#4f8dff', hasWin: true },
+  { id: 'red-adult', name: '어른 붉은 용', face: -1, color: '#ff4b3e' },
+];
+const img = {};
+for (const n of [...DRAGONS.map(d => d.id), 'fire', 'shield', 'sword', 'arena']) {
+  img[n] = new Image(); img[n].src = `assets/${n}.webp`;
+}
+const ready = i => i.complete && i.naturalWidth > 0;
+
+// ---- 규칙 ------------------------------------------------------------------------------
+const SKILLS = ['fire', 'shield', 'sword'];
+const NAME = { fire: '불꽃', shield: '방패', sword: '칼' };
+const COLOR = { fire: '#ff8a2b', shield: '#ffd24a', sword: '#bfe4ff' };
+const BEATS = { fire: 'shield', shield: 'sword', sword: 'fire' };
+const COUNTER = { shield: 'fire', sword: 'shield', fire: 'sword' }; // 그 기술을 이기는 기술
+/** 한 턴의 결과: 1 내가 이김, -1 AI가 이김, 0 비김. mine이 null이면 시간 초과. */
+function judge(mine, ai) {
+  if (!mine || !ai) return mine ? 1 : ai ? -1 : 0; // 온라인에서는 상대도 시간을 넘길 수 있다
+  return mine === ai ? 0 : BEATS[mine] === ai ? 1 : -1;
+}
+/** AI의 선택. 지난 턴의 기록만 보며, 턴이 시작될 때 정해져 내 이번 선택을 볼 수 없다. */
+function aiChoose(history, round) {
+  const past = history.map(h => h.mine).filter(Boolean).slice(-tune.ai_memory);
+  if (round > tune.ai_random_rounds && past.length && rng() < tune.ai_read_chance) {
+    const n = SKILLS.map(s => past.filter(p => p === s).length), top = Math.max(...n);
+    const likely = SKILLS.filter((s, i) => n[i] === top);
+    return COUNTER[likely[Math.floor(rng() * likely.length)]];
+  }
+  return SKILLS[Math.floor(rng() * 3)];
+}
+
+// ---- 소리 ------------------------------------------------------------------------------
+function noise(dur, from, to, vol) {
+  if (!audio || muted) return;
+  const { ac, out } = audio, t = ac.currentTime, n = Math.floor(ac.sampleRate * dur);
+  const buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; // 소리 재료일 뿐 승패와 무관
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = buf; f.type = 'bandpass'; f.Q.value = 0.8;
+  f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f).connect(g).connect(out); s.start(t);
+}
+const SFX = {
+  pick: () => { tone(520, 0.08, 'triangle', 0.35); tone(780, 0.14, 'triangle', 0.25); },
+  tick: () => tone(880, 0.06, 'sine', 0.3),
+  hurry: () => tone(1250, 0.09, 'triangle', 0.4),
+  fire: () => noise(0.7, 300, 1400, 0.8),
+  shield: () => { tone(330, 0.5, 'triangle', 0.5); tone(497, 0.4, 'sine', 0.35); tone(1210, 0.2, 'sine', 0.2); },
+  sword: () => { noise(0.22, 2500, 7000, 0.7); tone(2100, 0.3, 'sine', 0.15); },
+  hurt: () => { noise(0.3, 500, 90, 1); tone(95, 0.3, 'sine', 0.7); },
+  draw: () => { tone(620, 0.25, 'triangle', 0.4); tone(930, 0.2, 'sine', 0.25); },
+};
+const WIN_NOTES = [523, 659, 784, 1047], LOSE_NOTES = [392, 349, 294, 220];
+
+// ---- 상태 ------------------------------------------------------------------------------
+let scene, state, chosen = 0;
+let wallSeed = Number(params.get('seed')) || (params.get('manual') === '1' ? CONFIG.seed : Date.now() | 0);
+/** 새 판. foe 가 있으면 온라인 상대의 용 번호. */
+function reset(foe) {
+  seed = wallSeed; wallSeed = (wallSeed + 7919) | 0; // 판마다 다른 시드
+  const rivals = [0, 1, 2, 3].filter(i => i !== chosen);
+  state = {
+    t: 0, me: chosen, net: foe !== undefined, rival: foe ?? rivals[Math.floor(rng() * rivals.length)],
+    hp: tune.max_hp, aiHp: tune.max_hp, round: 1, phase: 'ready', pt: 0,
+    mine: null, ai: null, result: null, history: [], bits: [], shake: 0, struck: false, left: 0, claimT: 0, endT: 0, gained: '',
+  };
+  state.ai = state.net ? null : aiChoose(state.history, 1);
+}
+function go(phase) {
+  if (state.phase === 'pick') state.left = Math.max(0, tune.pick_time - state.pt); // 고른 순간의 남은 시간
+  state.phase = phase; state.pt = 0; }
+function burst(x, y, kind, n, dir = 0) { // 보이기만 하는 조각. 승패에 쓰지 않는다
+  for (let i = 0; i < n; i++) {
+    const a = dir ? (Math.random() - 0.5) * 0.9 + (dir > 0 ? 0 : Math.PI) : Math.random() * 6.283;
+    const v = 120 + Math.random() * 420;
+    state.bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, r: 6 + Math.random() * 14,
+      life: 0.4 + Math.random() * 0.5, t: 0, kind, a: Math.random() * 6 });
+  }
+}
+function updateBits(dt) {
+  state.shake = Math.max(0, state.shake - dt * 2.5);
+  for (const b of state.bits) {
+    b.t += dt; b.x += b.vx * dt; b.y += b.vy * dt; b.a += dt * 5;
+    b.vy += (b.kind === 'fire' ? -260 : 620) * dt;
+  }
+  state.bits = state.bits.filter(b => b.t < b.life);
+}
+function strike() { // 충돌 순간: 체력을 깎고 소리와 조각을 낸다
+  const s = state; s.struck = true;
+  if (s.result === 0) {
+    SFX.draw(); burst(W / 2, 330, 'spark', 26); s.shake = 0.5;
+  } else {
+    const skill = s.result > 0 ? s.mine : s.ai, x = s.result > 0 ? RX : LX; // 이긴 쪽은 언제나 기술을 냈다
+    if (s.result > 0) s.aiHp = Math.max(0, s.aiHp - (s.ai ? tune.hit_damage : tune.timeout_damage));
+    else s.hp = Math.max(0, s.hp - (s.mine ? tune.hit_damage : tune.timeout_damage));
+    SFX[skill](); SFX.hurt(); burst(x, 380, skill === 'fire' ? 'fire' : 'spark', 40); s.shake = 1;
+  }
+  s.history.push({ mine: s.mine, ai: s.ai, result: s.result });
+  events.push({ type: 'round', round: s.round, mine: s.mine, ai: s.ai, result: s.result, hp: s.hp, aiHp: s.aiHp });
+}
+
+// ---- 그리기 도구 -----------------------------------------------------------------------
+const LX = 330, RX = 950, FLOOR = 552, DOCK = 566;
+const ease = t => 1 - (1 - t) ** 3, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+function box(x, y, w, h, r, fill, stroke, lw = 3) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+function dragon(i, pose, x, y, dir, size, o = {}) { // x, y는 두 발 사이의 바닥
+  const d = DRAGONS[i], im = img[d.id];
+  if (!o.noShadow) {
+    ctx.fillStyle = 'rgba(15,8,30,.38)'; ctx.beginPath();
+    ctx.ellipse(x, o.floor ?? y, 120 * size, 17 * size, 0, 0, 6.3); ctx.fill();
+  }
+  if (!ready(im)) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot || 0);
+  ctx.scale(size * dir * (pose === 'hurt' ? HURT_FACE : d.face) * (o.sx || 1), size * (o.sy || 1)); ctx.globalAlpha *= o.alpha ?? 1;
+  ctx.drawImage(im, POSE[pose] * CW, 0, CW, CH, -CW / 2, -FOOT, CW, CH);
+  ctx.restore();
+}
+function icon(s, x, y, size, o = {}) {
+  if (!ready(img[s])) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot || 0); ctx.globalAlpha *= o.alpha ?? 1;
+  ctx.scale(o.flip ? -1 : 1, 1);
+  ctx.drawImage(img[s], -size / 2, -size / 2, size, size); ctx.restore();
+}
+function arena() {
+  const k = state.shake * tune.shake, x = Math.sin(state.t * 91) * k, y = Math.cos(state.t * 77) * k;
+  if (ready(img.arena)) ctx.drawImage(img.arena, -10 + x, -10 + y, W + 20, H + 11);
+  else clear('#4a3a6a');
+  return [x, y];
+}
+function dock() {
+  const g = ctx.createLinearGradient(0, DOCK, 0, H);
+  g.addColorStop(0, '#33254f'); g.addColorStop(1, '#1a1230');
+  ctx.fillStyle = g; ctx.fillRect(0, DOCK, W, H - DOCK);
+  ctx.fillStyle = '#c79a45'; ctx.fillRect(0, DOCK, W, 4);
+}
+function button(x, y, w, h, code, label, main) {
+  const b = { x, y, w, h, code }, over = under(mouse, b); buttons.push(b);
+  box(x, y, w, h, 18, main ? (over ? '#ffb84d' : '#f59b2a') : (over ? '#5b4788' : '#47366d'), main ? '#ffe2a8' : '#8d78bd');
+  text(label, x + w / 2, y + h / 2 + 1, 28, '#fff');
+}
+function smallButtons(pause) { // 오른쪽 아래: 일시정지와 음소거
+  const mk = (x, code) => {
+    const b = { x, y: 606, w: 72, h: 72, code }; buttons.push(b);
+    box(x, 606, 72, 72, 18, under(mouse, b) ? '#5b4788' : '#47366d', '#8d78bd'); ctx.fillStyle = ctx.strokeStyle = '#fff';
+  };
+  if (pause) {
+    mk(1094, 'KeyP');
+    if (scene === 'pause') { ctx.beginPath(); ctx.moveTo(1119, 624); ctx.lineTo(1147, 642); ctx.lineTo(1119, 660); ctx.fill(); }
+    else { ctx.fillRect(1115, 626, 10, 32); ctx.fillRect(1135, 626, 10, 32); }
+  }
+  mk(1180, 'KeyM');
+  ctx.beginPath(); ctx.moveTo(1196, 635); ctx.lineTo(1205, 635); ctx.lineTo(1217, 624); ctx.lineTo(1217, 660);
+  ctx.lineTo(1205, 649); ctx.lineTo(1196, 649); ctx.fill();
+  ctx.lineWidth = 4; ctx.beginPath();
+  if (muted) { ctx.moveTo(1224, 635); ctx.lineTo(1238, 649); ctx.moveTo(1238, 635); ctx.lineTo(1224, 649); }
+  else { ctx.arc(1217, 642, 11, -0.9, 0.9); ctx.moveTo(1229, 627); ctx.arc(1217, 642, 19, -0.9, 0.9); }
+  ctx.stroke();
+}
+function beatsRow(x, y, s, size = 30) { // 기술 > 이기는 기술
+  icon(s, x - size * 1.1, y, size * 1.3);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.beginPath();
+  ctx.moveTo(x - 5, y - 9); ctx.lineTo(x + 6, y); ctx.lineTo(x - 5, y + 9); ctx.stroke();
+  icon(BEATS[s], x + size * 1.1, y, size * 1.3);
+}
+function hpBar(side, i, hp) { // side: -1 왼쪽(나), 1 오른쪽(AI)
+  const max = tune.max_hp, w = 440, x0 = side < 0 ? 40 : W - 40 - w, gap = 7, cw = (w - 24 - gap * (max - 1)) / max;
+  box(x0, 56, w, 44, 14, '#1b1230', '#e9c77b', 4);
+  for (let k = 0; k < max; k++) { // 가운데 쪽부터 닳는다
+    const x = side < 0 ? x0 + 12 + k * (cw + gap) : x0 + w - 12 - cw - k * (cw + gap), full = k < hp;
+    box(x, 66, cw, 24, 7, full ? (hp <= 1 && Math.sin(state.t * 9) > 0 ? '#ffd0c0' : hp <= 1 ? '#ff4b3e' : '#62dc6a') : '#43355f');
+    if (full) box(x + 4, 69, cw - 8, 6, 3, 'rgba(255,255,255,.45)');
+  }
+  const left = side < 0;
+  text(left ? '나' : state.net ? '상대' : 'AI', left ? x0 + 4 : x0 + w - 4, 31, 30, '#ffe08a', left ? 'left' : 'right');
+  text(DRAGONS[i].name, left ? x0 + 52 : x0 + w - (state.net ? 76 : 52), 32, 24, '#fff', left ? 'left' : 'right');
+  state.history.slice(-7).reverse().forEach((h, k) => { // 최근에 낸 기술, 바깥쪽이 최신
+    const s = left ? h.mine : h.ai, won = left ? h.result > 0 : h.result < 0, lost = left ? h.result < 0 : h.result > 0;
+    const x = left ? x0 + 24 + k * 54 : x0 + w - 24 - k * 54;
+    ctx.globalAlpha = k ? 0.85 : 1;
+    box(x - 23, 109, 46, 46, 12, '#2b1e47', won ? '#62dc6a' : lost ? '#ff5b4a' : '#a79bc4', 3);
+    if (s) icon(s, x, 132, 38); else text('–', x, 132, 26, '#fff');
+    ctx.globalAlpha = 1;
+  });
+}
+function timer5() {
+  const s = state, left = s.phase === 'pick' ? Math.max(0, tune.pick_time - s.pt) : s.phase === 'ready' ? tune.pick_time : s.phase === 'wait' ? Math.max(0, s.left - s.pt) : s.left;
+  const hot = left <= 2, r = 50 + (hot && s.phase === 'pick' ? 5 * Math.abs(Math.sin(s.pt * 6.28)) : 0);
+  ctx.beginPath(); ctx.arc(W / 2, 80, r, 0, 6.3); ctx.fillStyle = '#1b1230'; ctx.fill();
+  ctx.lineWidth = 11; ctx.strokeStyle = '#43355f'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(W / 2, 80, r, -1.571, -1.571 + 6.283 * left / tune.pick_time);
+  ctx.strokeStyle = hot ? '#ff5b4a' : '#ffc94d'; ctx.stroke();
+  text(`${Math.ceil(left)}`, W / 2, 82, 50, hot ? '#ff9a8c' : '#fff');
+  text(`${s.round}턴`, W / 2, 158, 24, '#fff');
+}
+function drawBits() {
+  for (const b of state.bits) {
+    const k = 1 - b.t / b.life; ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a); ctx.globalAlpha = k;
+    if (b.kind === 'fire') { // 불씨: 물방울 모양 두 겹
+      for (const [c, z] of [['#ff6a1f', 1], ['#ffd95a', 0.55]]) {
+        const r = b.r * z * (0.6 + k); ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(0, -r * 1.7);
+        ctx.quadraticCurveTo(r * 1.3, 0, 0, r); ctx.quadraticCurveTo(-r * 1.3, 0, 0, -r * 1.7); ctx.fill();
+      }
+    } else { // 불티: 네 갈래 별
+      const r = b.r * (0.5 + k); ctx.fillStyle = '#fff3c4'; ctx.beginPath();
+      for (let i = 0; i < 8; i++) ctx.lineTo(Math.cos(i * 0.785) * (i % 2 ? r * 0.3 : r), Math.sin(i * 0.785) * (i % 2 ? r * 0.3 : r));
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+function fighters() {
+  const s = state, over = scene === 'over' || scene === 'results', HIT = 0.28;
+  for (const side of [-1, 1]) {
+    const i = side < 0 ? s.me : s.rival, mine = side < 0 ? s.mine : s.ai, dir = -side;
+    const won = s.result === -side, lost = s.result === side;
+    let pose = 'idle', x = side < 0 ? LX : RX, y = FLOOR, o = { floor: FLOOR };
+    const breathe = Math.sin(s.t * 2.6 + side); o.sy = 1 + breathe * 0.012; o.sx = 1 - breathe * 0.006;
+    if (over) {
+      const winner = scene === 'results' ? side < 0 : side > 0;
+      if (winner) {
+        if (DRAGONS[i].hasWin) pose = 'win';
+        else { const j = Math.abs(Math.sin(s.endT * 4.2)); y -= j * 62; o.sy = 0.96 + j * 0.07; }
+      } else { pose = 'hurt'; o.rot = -dir * 0.22; y += 6; }
+    } else if (s.phase === 'reveal' || s.phase === 'clash') {
+      pose = mine || 'idle'; const k = s.phase === 'reveal' ? ease(clamp(s.pt / 0.2)) : 1;
+      x += dir * 24 * k;
+      if (s.phase === 'clash') {
+        if (won || s.result === 0) x += dir * (won ? 130 : 60) * Math.sin(clamp(s.pt / (HIT * 2.4)) * Math.PI);
+        if (lost && s.struck) {
+          pose = 'hurt'; const h = clamp((s.pt - HIT) / 0.5); x -= dir * 75 * Math.sin(h * Math.PI * 0.75);
+          y -= 46 * Math.sin(h * Math.PI); o.alpha = s.pt < HIT + 0.5 && Math.sin(s.pt * 60) > 0.3 ? 0.45 : 1;
+        }
+      }
+    }
+    dragon(i, pose, x, y, dir, 0.94, o);
+  }
+  if (s.phase === 'clash' && s.struck && s.result && !over) { // 이긴 기술의 궤적
+    const k = clamp((s.pt - HIT) / 0.4), skill = s.result > 0 ? s.mine : s.ai, x = s.result > 0 ? RX : LX, d = s.result;
+    if (k < 1) {
+      ctx.save(); ctx.translate(x, 380); ctx.scale(d, 1); ctx.globalAlpha = 1 - k; ctx.lineCap = 'round';
+      ctx.strokeStyle = COLOR[skill];
+      if (skill === 'sword') {
+        for (const [q, lw, c] of [[0, 30, '#8fd0ff'], [0, 13, '#fff']]) {
+          ctx.lineWidth = lw * (1 - k * 0.7); ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(-120 + q, 0, 190, -1 + k * 0.3, 0.2 + k); ctx.stroke();
+        }
+      } else if (skill === 'shield') {
+        for (const r of [60, 110]) { ctx.lineWidth = 16 * (1 - k); ctx.beginPath(); ctx.arc(0, 0, r + k * 120, 0, 6.3); ctx.stroke(); }
+      } else icon('fire', 0, 0, 220 + k * 190, { flip: d < 0 });
+      ctx.restore();
+    }
+  }
+}
+function skillClash() { // 머리 위 말풍선과 가운데로 날아오는 기술 그림
+  const s = state;
+  if (s.phase === 'pick' || s.phase === 'wait' || s.phase === 'lock') {
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? LX : RX, set = side < 0 ? !!s.mine : !s.net || ClashNet.view(s.round).chosen, y = 196 + Math.sin(s.t * 4 + side) * 4;
+      box(x - 42, y - 30, 84, 60, 24, set ? '#fff' : 'rgba(255,255,255,.75)', '#1b1230', 4);
+      if (side < 0 && s.mine) icon(s.mine, x, y, 50);
+      else if (side > 0 && set) text('?', x, y + 1, 36, '#ffd24a');
+      else for (let k = 0; k < 3; k++) {
+        ctx.fillStyle = '#4a3a6a'; ctx.beginPath(); ctx.arc(x - 18 + k * 18, y + Math.sin(s.t * 7 - k) * 4, 5, 0, 6.3); ctx.fill();
+      }
+    }
+  }
+  if (s.phase === 'reveal' || (s.phase === 'clash' && s.pt < 1)) {
+    const inn = s.phase === 'reveal' ? ease(clamp(s.pt / 0.35)) : 1, hitK = s.phase === 'clash' ? clamp(s.pt / 0.28) : 0;
+    const post = s.struck ? clamp((s.pt - 0.28) / 0.6) : 0;
+    for (const side of [-1, 1]) {
+      const sk = side < 0 ? s.mine : s.ai, lost = s.result === side, won = s.result === -side;
+      if (!sk) continue;
+      let x = W / 2 + side * (230 - 145 * inn - 45 * hitK), y = 300, size = 150 * inn, o = { flip: side > 0 && sk !== 'shield', alpha: 1 };
+      if (s.struck && lost) { x += side * post * 130; y += post * 120 - 60 * Math.sin(post * 3.14); o.rot = side * post * 2.4; o.alpha = 1 - post; }
+      if (s.struck && won) { x += (W / 2 - x) * post; size *= 1 + 0.35 * Math.sin(post * 3.14); o.alpha = 1 - clamp(post * 2 - 1); }
+      if (s.struck && !s.result) { x += side * post * 70; o.alpha = 1 - clamp(post * 2 - 1); }
+      icon(sk, x, y, size, o);
+      if (s.phase === 'reveal') text(NAME[sk], x, 398, 30, COLOR[sk]);
+    }
+  }
+  if (s.phase === 'ready') {
+    const k = ease(clamp(s.pt / 0.25)); ctx.globalAlpha = k;
+    text(`${s.round}턴`, W / 2, 300, 50 + 30 * k, '#ffe08a'); ctx.globalAlpha = 1;
+  }
+  if (s.phase === 'reveal' && (!s.mine || !s.ai)) text(s.mine ? '상대 시간 초과' : '시간 초과', W / 2, 225, 50, '#ff8f80');
+  if (s.phase === 'wait' && s.pt > s.left + 1) text('상대 기다리는 중', W / 2, 300, 36, '#fff');
+  if (s.phase === 'clash' && s.struck) {
+    const [m, c] = s.result > 0 ? ['명중!', '#8cf28f'] : s.result < 0 ? ['맞았다!', '#ff8f80'] : ['비김', '#fff'];
+    text(m, W / 2, 235 - 12 * ease(clamp((s.pt - 0.28) / 0.3)), 60, c);
+  }
+}
+function skillDock() {
+  dock(); const s = state, open = scene === 'play' && s.phase === 'pick';
+  SKILLS.forEach((k, i) => {
+    const b = { x: 232 + i * 276, y: 582, w: 260, h: 124, code: `Digit${i + 1}` }, over = open && under(mouse, b), sel = s.mine === k && s.phase !== 'ready';
+    if (open) buttons.push(b);
+    ctx.globalAlpha = open || sel ? 1 : 0.5;
+    const y = b.y - (over ? 4 : 0);
+    box(b.x, y, b.w, b.h, 20, over || sel ? '#62509a' : '#47366d', sel ? '#fff' : COLOR[k], sel ? 6 : 4);
+    icon(k, b.x + 66, y + 62, 108);
+    text(NAME[k], b.x + 186, y + 38, 34, '#fff'); beatsRow(b.x + 186, y + 88, k);
+    box(b.x + 8, y + 8, 30, 30, 9, '#1b1230'); text(`${i + 1}`, b.x + 23, y + 24, 20, '#fff');
+    ctx.globalAlpha = 1;
+  });
+  smallButtons(true);
+}
+function battle() {
+  ctx.save(); const [x, y] = arena(); ctx.translate(x, y); fighters(); drawBits(); ctx.restore();
+  skillClash(); hpBar(-1, state.me, state.hp); hpBar(1, state.rival, state.aiHp); timer5();
+}
+function endDraw(won) {
+  const k = ease(clamp(state.endT / 0.4)); battle0();
+  ctx.globalAlpha = k; text(won ? '승리!' : '패배', W / 2, 262, 70 + 40 * k, won ? '#ffe08a' : '#c9c2e6');
+  text(state.gained, W / 2, 342, 28, '#fff'); ctx.globalAlpha = 1;
+  button(372, 596, 260, 92, 'Enter', state.net ? '다음 상대' : '다시 대결', true); button(656, 596, 260, 92, 'KeyC', '용 고르기'); smallButtons(false);
+}
+function battle0() { // 결과 화면의 배경: 턴 숫자 없이
+  arena(); fighters(); drawBits(); hpBar(-1, state.me, state.hp); hpBar(1, state.rival, state.aiHp); dock();
+}
+function endUpdate(dt) {
+  state.t += dt; state.endT += dt; updateBits(dt);
+  if (scene === 'results' && Math.random() < 0.12) burst(200 + Math.random() * 300, 210, 'spark', 2); // 축하 조각
+  if (state.endT < 0.5) return;
+  if (pressed('Enter') || pressed('Space') || pressed('KeyR')) { SFX.pick(); if (state.net) findRival(); else { reset(); scene = 'play'; } }
+  else if (pressed('KeyC') || pressed('Escape')) { SFX.pick(); scene = 'title'; }
+}
+function jingle(notes) { notes.forEach((f, i) => { if (audio && !muted) setTimeout(() => tone(f, 0.35, 'triangle', 0.45), i * 150); }); }
+
+/** 대결을 한 스텝 진행한다. 온라인에서는 나가기 확인 창 뒤에서도 계속 흐른다. */
+function stepBattle(dt) {
+  const s = state; s.t += dt; s.pt += dt; updateBits(dt);
+  if (s.phase === 'ready') { if (s.pt >= tune.ready_time) go('pick'); }
+  else if (s.phase === 'pick') {
+    const i = SKILLS.findIndex((_, i) => pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`));
+    const before = Math.ceil(tune.pick_time - s.pt + dt), now = Math.ceil(tune.pick_time - s.pt);
+    if (i >= 0) { s.mine = SKILLS[i]; SFX.pick(); if (s.net) ClashNet.commit(s.round, s.mine); go(s.net ? 'wait' : 'lock'); }
+    else if (s.pt >= tune.pick_time && s.net) { ClashNet.commit(s.round, null); go('wait'); }
+    else if (s.pt >= tune.pick_time) { s.result = judge(null, s.ai); go('reveal'); }
+    else if (now < before) (now <= 2 ? SFX.hurry : SFX.tick)();
+  } else if (s.phase === 'wait') { // 온라인: 둘 다 고르고 공개될 때까지
+    const v = ClashNet.view(s.round);
+    if (v.open) { s.ai = v.pick; go('lock'); }
+  } else if (s.phase === 'lock') {
+    if (s.pt >= tune.lock_time) { s.result = judge(s.mine, s.ai); go('reveal'); }
+  } else if (s.phase === 'reveal') { if (s.pt >= tune.reveal_time) go('clash'); }
+  else if (s.phase === 'clash') {
+    if (!s.struck && s.pt >= 0.28) strike();
+    const ended = s.hp <= 0 || s.aiHp <= 0;
+    if (s.pt >= (ended ? tune.end_time : tune.clash_time)) {
+      if (ended) {
+        const won = s.aiHp <= 0, wins = s.history.filter(h => h.result > 0).length;
+        s.gained = `${s.round}턴 · ${wins}승 ${s.history.filter(h => !h.result).length}무 ${s.history.filter(h => h.result < 0).length}패`;
+        finish(won);
+      } else {
+        s.round++; s.mine = null; s.result = null; s.struck = false;
+        s.ai = s.net ? null : aiChoose(s.history, s.round); go('ready');
+      }
+    }
+  }
+  if (s.net && (s.phase === 'pick' || s.phase === 'wait')) watchRival(dt);
+}
+function finish(won) {
+  scene = won ? 'results' : 'over'; jingle(won ? WIN_NOTES : LOSE_NOTES); events.push({ type: 'end', won });
+  if (state.net) ClashNet.leave();
+}
+/** 온라인: 상대가 나갔거나 답이 없으면 승리를 신청하고, 먼저 정해진 결과를 따른다. */
+function watchRival(dt) {
+  const s = state, v = ClashNet.view(s.round), idle = s.history.slice(-3);
+  if (v.won !== null) { s.gained = v.won ? '상대 나감' : '연결 끊김'; finish(v.won); return; }
+  if (idle.length === 3 && idle.every(h => !h.mine && !h.ai)) { s.gained = '둘 다 자리 비움'; finish(false); return; }
+  if (!v.open && (v.gone > tune.gone_grace || (s.phase === 'wait' && s.pt > s.left + tune.net_wait))) {
+    ClashNet.claim(); s.claimT += dt;
+    if (s.claimT > 6) { s.gained = '연결 끊김'; finish(false); } // 내 인터넷이 끊겨 답을 못 받음
+  }
+}
+/** 온라인 상대 찾기 화면으로. */
+function findRival() {
+  reset(); scene = 'match'; ClashAccount.start();
+  ClashNet.join(chosen, foe => { SFX.shield(); reset(clamp(foe, 0, 3)); scene = 'play'; });
+}
+
+// ---- Scenes ------------------------------------------------------------------------------
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      clear('#6d5f93');
+      DRAGONS.forEach((d, i) => { dragon(i, 'idle', 170 + i * 313, 430, 1, 0.75); text(d.name, 170 + i * 313, 480, 26, '#fff'); });
+      SKILLS.forEach((s, i) => { icon(s, 400 + i * 240, 590, 130); text(NAME[s], 400 + i * 240, 685, 24, '#fff'); });
+    },
+  },
+  title: {
+    update(dt) {
+      state.t += dt; const was = chosen;
+      if (pressed('ArrowRight')) chosen = (chosen + 1) % 4;
+      if (pressed('ArrowLeft')) chosen = (chosen + 3) % 4;
+      DRAGONS.forEach((_, i) => { if (pressed(`Card${i}`)) chosen = i; });
+      if (was !== chosen) SFX.pick();
+      if (pressed('Enter') || pressed('Space')) { SFX.pick(); reset(); scene = 'play'; }
+      else if (pressed('KeyO')) { SFX.pick(); findRival(); }
+    },
+    draw() {
+      state.shake = 0; arena(); text(TITLE, W / 2, 78, 82, '#ffe08a');
+      DRAGONS.forEach((d, i) => {
+        const b = { x: 62 + i * 294, y: 150, w: 274, h: 386, code: `Card${i}` }, on = chosen === i; buttons.push(b);
+        box(b.x, b.y, b.w, b.h, 24, on ? 'rgba(92,70,148,.94)' : under(mouse, b) ? 'rgba(66,49,108,.9)' : 'rgba(40,28,70,.82)', on ? '#ffd24a' : '#8d78bd', on ? 7 : 3);
+        const j = on ? Math.abs(Math.sin(state.t * 3.2)) * 14 : 0;
+        ctx.save(); ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 24); ctx.clip();
+        dragon(i, 'idle', b.x + b.w / 2, 452 - j, 1, 0.64, { floor: 452 }); ctx.restore();
+        text(d.name, b.x + b.w / 2, 503, 27, on ? '#fff' : '#d8d0ee');
+      });
+      dock();
+      SKILLS.forEach((s, i) => beatsRow(130 + i * 138, 642, s, 32));
+      button(520, 592, 270, 100, 'Enter', 'AI 대결', true);
+      button(810, 592, 270, 100, 'KeyO', '온라인 대결', true); smallButtons(false);
+    },
+  },
+  play: {
+    update(dt) {
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      stepBattle(dt);
+    },
+    draw() { battle(); skillDock(); },
+  },
+  match: { // 온라인 상대 찾기
+    update(dt) {
+      state.t += dt;
+      if (pressed('KeyC') || pressed('Escape')) { ClashNet.leave(); scene = 'title'; }
+      else if (pressed('Enter')) { ClashNet.leave(); reset(); scene = 'play'; }
+    },
+    draw() {
+      arena(); dragon(chosen, 'idle', LX, FLOOR, 1, 0.94);
+      ctx.fillStyle = 'rgba(15,8,30,.38)'; ctx.beginPath(); ctx.ellipse(RX, FLOOR, 113, 16, 0, 0, 6.3); ctx.fill();
+      text('?', RX, 400 + Math.sin(state.t * 3) * 10, 190, '#ffd24a');
+      const st = ClashNet.status;
+      text({ wait: '로그인 확인 중', login: '로그인 필요', search: '상대 찾는 중', offline: '온라인 연결 안 됨', found: '상대 발견!' }[st] || '', W / 2, 110, 56, st === 'offline' ? '#ff8f80' : '#fff');
+      if (st === 'search') for (let k = 0; k < 3; k++) { ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(W / 2 - 34 + k * 34, 190 + Math.sin(state.t * 6 - k) * 8, 9, 0, 6.3); ctx.fill(); }
+      dock(); button(372, 596, 260, 92, 'KeyC', '취소'); button(656, 596, 260, 92, 'Enter', 'AI 대결'); smallButtons(false);
+    },
+  },
+  pause: { // 온라인에서는 멈추지 않고 나갈지만 묻는다
+    update(dt) {
+      if (pressed('KeyP') || pressed('Escape') || pressed('Enter')) scene = 'play';
+      else if (pressed('KeyC')) { if (state.net) ClashNet.leave(); scene = 'title'; }
+      else if (state.net) stepBattle(dt);
+    },
+    draw() { // 멈춘 동안 기록을 보며 시간을 벌지 못하게 가린다
+      arena(); ctx.fillStyle = 'rgba(20,12,38,.88)'; ctx.fillRect(0, 0, W, DOCK); dock();
+      text(state.net ? '대결 진행 중' : '일시정지', W / 2, 280, 72, '#fff');
+      if (state.net) timer5();
+      button(372, 596, 260, 92, 'KeyP', '계속', true); button(656, 596, 260, 92, 'KeyC', state.net ? '나가기' : '그만하기'); smallButtons(true);
+    },
+  },
+  over: { update: endUpdate, draw() { endDraw(false); } },
+  results: { update: endUpdate, draw() { endDraw(true); } },
+};
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP; // draw between steps, so the view never judders
+  drawFrame();
+}
+const loginBox = document.getElementById('login');
+function drawFrame() {
+  buttons = []; scenes[scene].draw();
+  const ask = scene === 'match' && ClashNet.status === 'login';
+  if (ask) ClashAccount.loginButton(loginBox);
+  loginBox.style.display = ask ? 'block' : 'none';
+}
+function frame() { tick(); requestAnimationFrame(frame); }
+// A headless browser on a time budget runs timers but almost no animation frames: a timer
+// ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; }, // the loop steps; a check empties it
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
