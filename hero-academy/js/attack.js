@@ -39,12 +39,16 @@ const FILMS = {
   attack: { at: [0, 0.07, 0.2, 0.4, 0.48, 0.76], head: [[342, 189], [342, 128], [279, 60], [410, 188], [513, 274], [384, 152]] },
   skill: { at: [0, 0.1, 0.2, 0.34, 0.74, 0.88], head: [[389, 315], [356, 150], [347, 104], [350, 112], [341, 165], [342, 189]] },
  },
+ archer: { ox: 250, // head: where the arrow leaves the bow (tools/cut-archer-sheet.py)
+  attack: { at: [0, 0.1, 0.24, 0.36, 0.48, 0.78], head: Array(6).fill([440, 276]) },
+  skill: { at: [0, 0.12, 0.24, 0.4, 0.6, 0.84], head: Array(6).fill([345, 130]) },
+ },
  knight: { ox: 270, // the sword needs room behind the cat
   attack: { at: [0, 0.05, 0.16, 0.31, 0.37, 0.66] },
   guard: { at: [0, 0.12, 0.24, 0.4, 0.6, 0.86] },
  },
 };
-const FILMED = { white: '123456', mint: '123456', orange: '123456', bengal: '123456', blue: '123456', siamese: '123456' }; // the grades of a cat that have its motions, or { motion: grades }
+const FILMED = { white: '123456', mint: '123456', orange: '123456', bengal: '123456', blue: '123456', siamese: '123456', grey: '123456', calico: '123456' }; // the grades of a cat that have its motions, or { motion: grades }
 /** The strip of a motion for a cat's key (white3), loaded with the cat's other motions the first time it is asked for; null until all are there. */
 function filmArt(key, name) {
   const id = key.slice(0, -1), g = key.slice(-1); if (!FILMED[id]) return null;
@@ -114,6 +118,10 @@ const ATTACK = {
   spell(u) {
     if (!this.film(u, 'skill', 0)) return 0; const T = tune.st_spell, wait = T * 0.34; HUNT.look(u).act = { t: 0, T, heal: true, name: 'skill', turn: false }; this.rays.push({ u, t: -wait, T: T * 0.45, blue: true }); return wait;
   },
+  /** The archer leaps and shoots at the sky; returns the seconds until the arrows leave the bow, 0 for a cat without the motion. */
+  volley(u) {
+    if (!this.film(u, 'skill', 0)) return 0; const T = tune.st_volley; HUNT.look(u).act = { t: 0, T, heal: true, name: 'skill', turn: false }; return T * 0.4;
+  },
   /** The knight sets its shield before the team; returns the seconds until the shields stand, 0 for a cat without the motion. */
   guard(u) {
     if (!this.film(u, 'guard', 0)) return 0; const T = tune.st_guard; HUNT.look(u).act = { t: 0, T, guard: true, turn: false }; return T * 0.4;
@@ -121,14 +129,14 @@ const ATTACK = {
   /** Where the head of the staff is now. */
   tip(u) {
     const p = HUNT.at(u), q = this.pose(u) || { film: this.film(u, 'attack', 0), lean: 0, back: 0, lift: 0, tall: 1 }, k = 150 / 400; if (!q.film) return { x: p.x + 48, y: p.y - 109 };
-    const x = (q.film.head[0] - 205) * k * (2 - q.tall), y = (q.film.head[1] - 480) * k * q.tall, a = Math.cos(q.lean), b = Math.sin(q.lean);
+    const x = (q.film.head[0] - q.film.ox) * k * (2 - q.tall), y = (q.film.head[1] - 480) * k * q.tall, a = Math.cos(q.lean), b = Math.sin(q.lean);
     return { x: p.x + q.back + x * a - y * b, y: p.y - q.lift + x * b + y * a };
   },
   /** A cat begins its attack on foe; returns the seconds until the blow is seen. */
   start(u, foe) {
     const s = STYLE[u.cls], v = HUNT.look(u), drawn = !s.near && !!this.film(u, 'attack', 0), T = drawn ? tune.st_time : tune.at_time;
     if (drawn) {
-      const busy = v.act && v.act.heal, wait = busy ? T * 0.2 : T * 0.5, b = HUNT.mid(foe); if (!busy) v.act = { t: 0, T, foe, turn: false }; // a prayer is not broken off
+      const busy = v.act && v.act.heal, wait = busy ? T * 0.2 : T * 0.5, b = HUNT.mid(foe); if (!busy) { v.act = { t: 0, T, foe, turn: false }; if (u.cls === 'archer') HITSFX.play('draw'); } // a prayer is not broken off
       SKILLFX.after(wait, () => { if (u.hp > 0 || v.hold > 0) HITSFX.play(s.go); });
       this.shots.push({ cls: u.cls, u, a: this.tip(u), b, t: -wait, wait, fly: tune.at_fly, color: s.color }); return wait + tune.at_fly;
     }
@@ -170,6 +178,7 @@ const ATTACK = {
     }
     if (film) { // the drawings hold the pose; the code adds the float, the push and a small give as each one comes
       const give = 0.035 * Math.max(0, 1 - film.k * a.T / 0.09), up = a.heal ? ease((k - 0.22) / 0.16) * (1 - ease((k - 0.72) / 0.15)) : 0, hit = a.heal ? 0 : ease((k - 0.4) / 0.1) * (1 - ease((k - 0.7) / 0.28));
+      if (a.heal && u.cls === 'archer') return { film, lean: 0, back: 0, lift: 34 * ease((k - 0.1) / 0.18) * (1 - ease((k - 0.66) / 0.18)), tall: 1 + (film.i === 0 || film.i === 5 ? -give : give) };
       return { film, lean: a.heal ? 0 : -0.03 * ease(k / 0.25) * (1 - ease((k - 0.38) / 0.08)), back: 12 * hit, lift: 18 * up + Math.sin(k * 16) * 2 * up, tall: 1 + (film.i === 0 || film.i === 4 ? -give : give) };
     }
     if (!STYLE[u.cls].near) { const d = u.cls === 'archer' ? -0.09 : -0.05; return { lean: k < 0.3 ? d * ease(k / 0.3) : -d * 1.2 * (1 - ease((k - 0.3) / 0.4)), back: k < 0.3 ? -5 * ease(k / 0.3) : 6 * (1 - ease((k - 0.3) / 0.4)) }; }
@@ -219,6 +228,7 @@ const ATTACK = {
     for (const s of this.shots) {
       const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y, rise = s.cls === 'archer' ? 26 : 34, at = k => ({ x: s.a.x + dx * k, y: s.a.y + dy * k - Math.sin(k * Math.PI) * rise }), k = Math.max(0, s.t / s.fly), p = at(k), ch = s.t < 0 ? 1 + s.t / s.wait : 1;
       if (s.cls === 'archer') {
+        if (s.t < 0 && s.u) continue; // the drawing holds the arrow
         if (s.t < 0) { this.arrowAt(p.x + 14 - ch * 16, p.y, Math.atan2(dy - rise * 3, dx) * 0.6, Math.min(1, ch * 3)); continue; }
         const q = at(Math.max(0, k - 0.12)), g = ctx.createLinearGradient(q.x, q.y, p.x, p.y); g.addColorStop(0, 'rgba(255,240,200,0)'); g.addColorStop(1, 'rgba(255,240,200,0.75)');
         ctx.save(); ctx.strokeStyle = g; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.restore();
