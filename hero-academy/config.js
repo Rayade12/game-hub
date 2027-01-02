@@ -111,6 +111,7 @@ window.CONFIG = {
   st_spell: { value: 1.1, min: 0.4, max: 3, step: 0.1 },           // 마법사 전체 공격 동작 시간 (초)
   st_volley: { value: 1.1, min: 0.4, max: 3, step: 0.1 },          // 궁수 화살비 동작 시간 (초)
   sk_aim: { value: 50, min: 20, max: 80, step: 5 },                // 궁수 화살비를 쏘는 각도 (도)
+  st_ambush: { value: 1, min: 0.4, max: 3, step: 0.1 },            // 암살자 뛰어들기 동작 시간 (초)
   st_guard: { value: 1.1, min: 0.4, max: 3, step: 0.1 },           // 기사 방패 방어 동작 시간 (초)
   st_heal_fly: { value: 0.35, min: 0.05, max: 1, step: 0.05 },     // 회복 빛이 동료에게 날아가는 시간 (초)
   at_vol: { value: 0.8, min: 0, max: 2, step: 0.1 },               // 공격 소리 크기
