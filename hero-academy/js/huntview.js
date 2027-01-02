@@ -5,7 +5,7 @@ const HUNT = {
   f: null, pay: null, gi: 0, floor: 0, speed: 1, auto: true, again: false, seen: null,
   /** Starts a ground, or a floor of the tower (then the ground gives the monsters). */
   start(gi, floor = 0) {
-    this.gi = gi; this.floor = floor; this.f = makeHunt(gi, rng, floor); this.pay = null; this.payT = 0; this.seen = new Map(); ATTACK.clear(); SKILLFX.clear();
+    this.gi = gi; this.floor = floor; this.f = makeHunt(gi, rng, floor); this.pay = null; this.payT = 0; this.freeze = this.calm = 0; this.seen = new Map(); ATTACK.clear(); SKILLFX.clear();
     fx.parts = []; fx.floats = []; fx.banner = null; state.mode = 'hunt'; events.push({ type: 'hunt', ground: gi, floor });
   },
   /** What the screen remembers of a unit: lunge, flash, how long it is down. */
@@ -46,9 +46,10 @@ const HUNT = {
     if (btnClicked('hunt-auto')) { this.auto = !this.auto; sfx.click(); }
     if (btnClicked('hunt-loop')) { this.again = !this.again; sfx.click(); }
     f.cats.forEach((u, i) => { if ((btnClicked('sk-' + i) || pressed('Digit' + (i + 1))) && u.hp > 0 && u.sk >= 1) u.want = true; });
-    f.auto = this.auto;
+    f.auto = this.auto; this.calm = Math.max(0, (this.calm || 0) - dt);
+    if (this.freeze > 0) { this.freeze -= dt * this.speed; return; } // the heavy blow: everything holds its breath
     for (let i = 0; i < this.speed; i++) f.step(dt);
-    for (const [, v] of this.seen) { v.lunge = Math.max(0, v.lunge - dt * 4); v.flash = Math.max(0, v.flash - dt * 5); v.glow = Math.max(0, v.glow - dt * 1.5); v.inT += dt; }
+    for (const [, v] of this.seen) { v.lunge = Math.max(0, v.lunge - dt * 4); v.flash = Math.max(0, v.flash - dt * 5); v.glow = Math.max(0, v.glow - dt * 1.5); v.push = Math.max(0, (v.push || 0) - dt * 4.5); v.inT += dt; }
     for (const u of [...f.cats, ...f.mobs]) { const v = this.look(u); v.hold = Math.max(0, (v.hold || 0) - dt * this.speed); if (u.hp <= 0 && !v.hold) v.gone += dt; }
     for (const u of f.cats) { const v = this.look(u); v.dash = Math.max(0, (v.dash || 0) - dt * this.speed * 1.4); } SKILLFX.update(dt * this.speed); ATTACK.update(dt * this.speed);
     for (const e of f.log.splice(0)) this.show(e);
@@ -66,15 +67,19 @@ const HUNT = {
     if (e.k === 'hit') {
       if (!e.by.cat || (e.sk && e.by.cls === 'archer' && !ATTACK.film(e.by, 'skill', 0))) this.look(e.by).lunge = 1; v.flash = 1; if (e.by.cat) v.due = Math.max(0, (v.due || 0) - e.n);
       floatText(shortNum(e.n), m.x + (vr() - 0.5) * 50, m.y - 10, e.u.cat ? '#ff8a8a' : e.big ? '#ffd76a' : '#fff', e.big ? 32 : 22);
-      if (e.big) { burst(m.x, m.y, '#ffd76a', 7, 220, 4); shake(0.12); }
+      v.push = 1; if (e.by.cat && STYLE[e.by.cls].near) this.look(e.by).stick = tune.hit_stick;
+      if (e.big && e.by.cls === 'assassin') this.heavy(0.45); else if (e.big) shake(0.12 * tune.hit_shake);
+      if (!e.by.cat && !e.big) { const q = this.at(e.u); SKILLFX.hit(e.by.boss ? 'blunt' : 'claw', { x: q.x, y: q.y - 60 }, e.by.boss ? 0.9 : 0.7, { flip: true, on: e.u }); if (e.by.boss) shake(0.14 * tune.hit_shake); }
       if (!e.by.cat) HITSFX.play('thump'); else if (e.sk) HITSFX.play(STYLE[e.by.cls].hit); else ATTACK.land(e.by.cls, m, e.u.boss);
     } else if (e.k === 'heal' && !e.seen && this.prayT > 0) { // the number and the bar wait for the light
       e.seen = true; v.owed = (v.owed || 0) + e.n; SKILLFX.after(this.prayT, () => { v.owed = Math.max(0, v.owed - e.n); this.show(e); });
     } else if (e.k === 'heal') { floatText('+' + shortNum(e.n), m.x, m.y - 20, '#8dffa8', 24); const p = this.at(e.u); SKILLFX.play('bless', p.x, p.y + 6, { size: 0.75, rate: 1.4, alpha: 0.85, fade: 0.4 }); }
     else if (e.k === 'skill') { v.glow = 0.5; v.act = null; this.prayT = SKILLFX.cast(e.u, this.f) || 0; if (e.u.cls === 'priest') { if (this.prayT) { HITSFX.play('holy'); SKILLFX.after(tune.st_heal * 0.42, () => sfx.heal()); } else sfx.heal(); } else if (e.u.cls !== 'knight' && e.u.cls !== 'archer' && !(e.u.cls === 'assassin' && v.act)) HITSFX.play({ mage: 'magic', assassin: 'slash' }[e.u.cls]); }
-    else if (e.k === 'smash') { v.lunge = 1; shake(0.5); }
-    else if (e.k === 'die') { burst(m.x, m.y, e.u.cat ? '#8d86a0' : '#c58cff', e.u.boss ? 40 : 14, 280, 5); if (!e.u.cat) sfx.coin(); else sfx.hurt(); }
+    else if (e.k === 'smash') { v.lunge = 1; SKILLFX.play('slam', 312, 500, { back: true, size: 1.2 }); this.heavy(0.5); }
+    else if (e.k === 'die') { if (e.u.cat) burst(m.x, m.y, '#8d86a0', 14, 280, 5); else SKILLFX.hit('poof', m, e.u.boss ? 1.9 : 0.95); if (e.u.boss) { this.calm = 0; this.heavy(0.6, 2); } if (!e.u.cat) sfx.coin(); else sfx.hurt(); }
   },
+  /** A heavy blow: the screen shakes and the fight stops for a blink, at most twice a second. */
+  heavy(s, n = 1) { shake(s * tune.hit_shake); HITSFX.play('boom'); if (this.calm > 0) return; this.calm = 0.5; this.freeze = tune.hit_stop * n; },
   /** Shows a blow d seconds later; until then the bar keeps what it will take. */
   wait(e, v, d) { v.hold = Math.max(v.hold || 0, d); v.due = (v.due || 0) + e.n; SKILLFX.after(d, () => this.show(e)); },
   draw() {
@@ -83,18 +88,17 @@ const HUNT = {
     const units = [...f.cats, ...f.mobs].sort((a, b) => foot(a) - foot(b));
     for (const u of units) {
       const p = this.at(u), v = this.look(u), dead = u.hp <= 0 && !v.hold; if (dead && v.gone > 0.5) continue;
-      const a = dead ? 1 - v.gone * 2 : 1, step = Math.sin(v.lunge * Math.PI) * 26;
+      const a = dead ? 1 - v.gone * 2 : 1, step = Math.sin(v.lunge * Math.PI) * 26, hit = (v.push || 0) ** 2, push = hit * tune.hit_push * (u.boss ? 0.5 : 1);
       if (u.cat) {
         const walk = f.mobs.some(m => m.hp > 0) ? 0 : Math.abs(Math.sin(state.t * 9 + p.x)) * 10;
         if (v.glow > 0) { ctx.save(); ctx.globalAlpha = v.glow * 0.6; ellipse(p.x, p.y - 60, 80, 90); ctx.fillStyle = HERO[u.cls].color; ctx.fill(); ctx.restore(); }
         // the assassin's skill: over to the enemy and back
         const [dx, dy] = this.dashAt(u), pose = v.dash > 0 ? null : ATTACK.pose(u);
-        drawCat(u.id, starsOf(u.id), p.x + step + dx, p.y + dy - walk + Math.sin(state.t * 3 + p.x) * 2, 150, { side: true, alpha: a, flash: v.flash * 0.6, rot: dead ? -v.gone : 0, pose });
-        if (pose && pose.arc >= 0) ATTACK.drawArc(u, p.x + dx, p.y + dy, pose.arc);
+        drawCat(u.id, starsOf(u.id), p.x + step + dx - push * 0.7, p.y + dy - walk + Math.sin(state.t * 3 + p.x) * 2, 150, { side: true, alpha: a, flash: v.flash * 0.6, rot: dead ? -v.gone : 0, pose });
         if (!dead && u.shield > 0) { ellipse(p.x + dx, p.y - 68 + dy, 74, 82); ctx.fillStyle = 'rgba(159,214,255,0.14)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(159,214,255,0.7)'; ctx.stroke(); }
       } else {
         const come = Math.max(0, 1 - v.inT * 2) * 260, s = u.boss ? 210 : 112;
-        ctx.save(); ctx.globalAlpha = a; drawMonster(u.kind, p.x - step + come, p.y, s, state.t, { flash: v.flash * 0.5 }); ctx.restore();
+        ctx.save(); ctx.globalAlpha = a; ctx.translate(p.x - step + come + push, p.y); ctx.scale(1 - hit * 0.12, 1 + hit * 0.07); drawMonster(u.kind, 0, 0, s, state.t + p.x * 0.0033, { flash: v.flash * 0.5 }); ctx.restore();
         if (!dead) bar(p.x + come - (u.boss ? 75 : 40), p.y + 12, u.boss ? 150 : 80, u.boss ? 13 : 9, Math.min(1, (u.hp + (v.due || 0)) / u.max), '#ff5a5a', '');
       }
     }

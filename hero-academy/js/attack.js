@@ -90,6 +90,7 @@ const HITSFX = {
     holy(p) { this.tone(1046 * p, 0.24, 'sine', 0.13); this.tone(1568 * p, 0.3, 'sine', 0.07); },
     light(p) { this.tone(1318 * p, 0.2, 'sine', 0.12, 1.2); this.noise(0.1, 5000, 7500, 0.08, 2); },
     guard() { this.tone(620, 0.3, 'triangle', 0.2, 0.9); this.tone(1480, 0.35, 'sine', 0.1); this.noise(0.12, 3200, 1400, 0.25, 1); },  // 기사 스킬
+    boom(p) { this.tone(95 * p, 0.28, 'sine', 0.6, 0.35); this.noise(0.16, 900, 120, 0.4, 0.7, 'lowpass'); },                           // 큰 한 방
     thump(p) { this.tone(120 * p, 0.12, 'sine', 0.35, 0.5); this.noise(0.06, 700, 260, 0.2, 0.8); },                                    // 몬스터
   },
 };
@@ -104,8 +105,8 @@ const STYLE = {
 const ease = k => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
 
 const ATTACK = {
-  shots: [], marks: [], rays: [], cut: {},
-  clear() { this.shots = []; this.marks = []; this.rays = []; },
+  shots: [], rays: [], cut: {},
+  clear() { this.shots = []; this.rays = []; },
   /** The moment of a drawn motion at k (0..1), or null for a cat without the drawings. */
   film(u, name, k) {
     const im = filmArt(u.id + starsOf(u.id), name), f = im && FILMS[u.cls][name]; if (!im) return null;
@@ -151,25 +152,31 @@ const ATTACK = {
     }
     const busy = v.act && (v.act.guard || v.act.name === 'skill');
     if (busy) { // the guard is held, or the leap ends, before the cat runs
-      const wait = Math.max(0, v.act.T * (v.act.guard ? 0.7 : 0.97) - v.act.t); SKILLFX.after(wait, () => { if ((u.hp > 0 || v.hold > 0) && !(v.act && v.act.name === 'skill' && v.act.t < v.act.T * 0.9)) v.act = { t: 0, T, foe, turn: false }; }); SKILLFX.after(wait + T * 0.26, () => HITSFX.play(s.go)); return wait + T * 0.4;
+      const wait = Math.max(0, v.act.T * (v.act.guard ? 0.7 : 0.97) - v.act.t); SKILLFX.after(wait, () => { if ((u.hp > 0 || v.hold > 0) && !(v.act && v.act.name === 'skill' && v.act.t < v.act.T * 0.9)) v.act = { t: 0, T, foe, turn: false }; }); SKILLFX.after(wait + T * 0.26, () => HITSFX.play(s.go)); this.blade(u, foe, wait + T * 0.4); return wait + T * 0.4;
     }
     v.act = { t: 0, T, foe, turn: v.act ? !v.act.turn : false };
-    if (s.near) { SKILLFX.after(T * 0.26, () => HITSFX.play(s.go)); return T * 0.4; }
+    if (s.near) { SKILLFX.after(T * 0.26, () => HITSFX.play(s.go)); this.blade(u, foe, T * 0.4); return T * 0.4; }
     const p = HUNT.at(u), a = { x: p.x + s.from[0], y: p.y + s.from[1] }, b = HUNT.mid(foe), wait = T * 0.3, fly = tune.at_fly;
     if (u.cls === 'archer') HITSFX.play('draw');
     SKILLFX.after(wait, () => { if (u.hp > 0 || v.hold > 0) HITSFX.play(s.go); });
     this.shots.push({ cls: u.cls, a, b, t: -wait, wait, fly, color: s.color }); return wait + fly;
   },
-  /** The blow lands at m. */
+  /** The blow lands at m; big: on a boss. */
   land(cls, m, big) {
-    HITSFX.play(STYLE[cls].hit); this.marks.push({ cls, x: m.x, y: m.y, t: 0, big, r: vr() * 0.5 - 0.25 });
-    if (cls === 'knight') burst(m.x, m.y, '#ffe9b0', 5, 240, 3); else if (cls === 'mage') burst(m.x, m.y, '#8fc0ff', 7, 170, 4); else if (cls === 'priest') burst(m.x, m.y, '#fff0a8', 6, 130, 3);
+    HITSFX.play(STYLE[cls].hit); const r = (vr() - 0.5) * 16, at = { x: m.x + r, y: m.y + r * 0.6 };
+    if (cls === 'knight') SKILLFX.hit('spark', at, big ? 1.1 : 0.85); else if (cls === 'archer') SKILLFX.hit('pierce', at, big ? 1 : 0.75);
+    else if (cls === 'mage') SKILLFX.hit('zap', at, big ? 1.15 : 0.8, { rate: 1.3 }); else if (cls === 'priest') SKILLFX.play('smite', m.x, m.y + (big ? 100 : 56), { size: big ? 0.7 : 0.42, rate: 1.3 });
+  },
+  /** The path of a blade: round the knight as it swings, across the foe for the two daggers. go: when the blow lands. */
+  blade(u, foe, go) {
+    const p = HUNT.at(u); if (u.cls === 'knight') { SKILLFX.play('slash', p.x + 26, p.y + 4, { wait: Math.max(0, go - 0.09), size: 0.78, on: u }); return; }
+    SKILLFX.hit('twin', HUNT.mid(foe), foe.boss ? 1.2 : 0.85, { wait: Math.max(0, go - 0.1) });
   },
   update(dt) {
-    for (const [, v] of HUNT.seen) if (v.act && (v.act.t += dt) >= v.act.T) { v.last = v.act.turn; v.act = null; }
+    for (const [, v] of HUNT.seen) if (v.stick > 0) v.stick -= dt; else if (v.act && (v.act.t += dt) >= v.act.T) { v.last = v.act.turn; v.act = null; }
     for (const s of this.shots) { if (s.u && s.t < 0) s.a = this.tip(s.u); s.t += dt; }
     for (const r of this.rays) r.t += dt; this.rays = this.rays.filter(r => r.t < r.T && r.u.hp > 0); this.shots = this.shots.filter(s => s.t < s.fly);
-    for (const m of this.marks) m.t += dt; this.marks = this.marks.filter(m => m.t < 0.26);
+   
   },
   /** How far a cat that fights with a blade has run from its place. */
   runAt(u) {
@@ -188,11 +195,11 @@ const ATTACK = {
     if (film && u.cls === 'knight') {
       const give = 0.04 * Math.max(0, 1 - film.k * a.T / 0.09), low = film.i === 0 || film.i > 2;
       if (a.guard) return { film, lean: 0, back: 9 * ease((k - 0.38) / 0.06) * (1 - ease((k - 0.8) / 0.18)), lift: 7 * ease((k - 0.2) / 0.1) * (1 - ease((k - 0.36) / 0.05)), tall: 1 + (low ? -give : give) };
-      return { film, lean: 0.05 * ease((k - 0.05) / 0.1) * (1 - ease((k - 0.5) / 0.2)), back: 0, lift: 0, tall: 1 + (low ? -give : give), arc: k > 0.28 && k < 0.6 ? (k - 0.28) / 0.32 : -1 };
+      return { film, lean: 0.05 * ease((k - 0.05) / 0.1) * (1 - ease((k - 0.5) / 0.2)), back: 0, lift: 0, tall: 1 + (low ? -give : give) };
     }
     if (film && u.cls === 'assassin') {
       const give = 0.04 * Math.max(0, 1 - film.k * a.T / 0.08), low = a.heal ? film.i === 0 || film.i > 3 : film.i !== 1;
-      return { film, lean: 0, back: 0, lift: a.heal ? 95 * ease((k - 0.1) / 0.2) * (1 - ease((k - 0.38) / 0.12)) : 0, tall: 1 + (low ? -give : give), arc: !a.heal && k > 0.28 && k < 0.6 ? (k - 0.28) / 0.32 : -1 };
+      return { film, lean: 0, back: 0, lift: a.heal ? 95 * ease((k - 0.1) / 0.2) * (1 - ease((k - 0.38) / 0.12)) : 0, tall: 1 + (low ? -give : give) };
     }
     if (film) { // the drawings hold the pose; the code adds the float, the push and a small give as each one comes
       const give = 0.035 * Math.max(0, 1 - film.k * a.T / 0.09), up = a.heal ? ease((k - 0.22) / 0.16) * (1 - ease((k - 0.72) / 0.15)) : 0, hit = a.heal ? 0 : ease((k - 0.4) / 0.1) * (1 - ease((k - 0.7) / 0.28));
@@ -201,7 +208,7 @@ const ATTACK = {
     }
     if (!STYLE[u.cls].near) { const d = u.cls === 'archer' ? -0.09 : -0.05; return { lean: k < 0.3 ? d * ease(k / 0.3) : -d * 1.2 * (1 - ease((k - 0.3) / 0.4)), back: k < 0.3 ? -5 * ease(k / 0.3) : 6 * (1 - ease((k - 0.3) / 0.4)) }; }
     const up = ease(k / 0.26), go = ease((k - 0.26) / 0.18), home = ease((k - 0.62) / 0.38), kn = u.cls === 'knight';
-    return { lean: (-0.1 * up + 0.28 * go) * (1 - home), back: 0, turn: (kn ? -0.5 * up + 3.2 * go : -1.1 * up + 2.7 * go) * (1 - home), hand: kn ? [95 * go * (1 - home), -20 * go * (1 - home)] : [14 * go * (1 - home), 0], arc: k > 0.28 && k < 0.6 ? (k - 0.28) / 0.32 : -1 };
+    return { lean: (-0.1 * up + 0.28 * go) * (1 - home), back: 0, turn: (kn ? -0.5 * up + 3.2 * go : -1.1 * up + 2.7 * go) * (1 - home), hand: kn ? [95 * go * (1 - home), -20 * go * (1 - home)] : [14 * go * (1 - home), 0] };
   },
   /** The side picture in two parts, cat and weapon, cut once. */
   parts(key) {
@@ -211,21 +218,6 @@ const ATTACK = {
       g.globalCompositeOperation = op; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); if (edge) { g.lineWidth = edge; g.lineJoin = 'round'; g.stroke(); } return c; // the edge takes the outline that was left standing
     };
     return (this.cut[key] = { body: make('destination-out', 12), arm: make('destination-in'), x: WEAPONS[key][1], y: WEAPONS[key][2] });
-  },
-  /** The bright path of a blade in front of a cat with its feet at (x, y). */
-  drawArc(u, x, y, k) {
-    const kn = u.cls === 'knight', col = STYLE[u.cls].color, one = (cx, cy, r, a0, a1, w) => {
-      const s = a0 + (a1 - a0) * Math.max(0, k * 1.6 - 0.6), e = a0 + (a1 - a0) * Math.min(1, k * 1.9), n = 16; if (Math.abs(e - s) < 0.05) return;
-      for (const [ww, c, al] of [[w, col, 0.55], [w * 0.5, '#fff', 0.95]]) {
-        ctx.beginPath(); for (let i = 0; i <= n; i++) { const a = s + (e - s) * i / n; ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
-        for (let i = n; i >= 0; i--) { const a = s + (e - s) * i / n, q = r - ww * Math.sin(Math.PI * Math.pow(i / n, 1.6)); ctx.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); }
-        ctx.closePath(); ctx.fillStyle = c; ctx.globalAlpha = al * Math.min(1, (1 - k) * 2.5); ctx.fill();
-      }
-    };
-    ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = 14;
-    if (kn) one(x + 12, y - 62, 92, -2.2, 0.95, 34);
-    else { one(x + 34, y - 58, 66, -1.7, 0.9, 22); one(x + 34, y - 52, 66, 1.5, -1.0, 18); }
-    ctx.restore();
   },
   arrowAt(x, y, r, a = 1) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(r); ctx.globalAlpha = a; ctx.lineCap = 'round';
@@ -258,13 +250,6 @@ const ATTACK = {
       for (let i = 6; i > 0; i--) { const q = at(Math.max(0, k - i * 0.035)); ctx.globalAlpha = 0.5 - i * 0.07; ellipse(q.x, q.y, 12 - i * 1.4, 12 - i * 1.4); ctx.fillStyle = s.color; ctx.fill(); }
       ctx.globalAlpha = 1; if (s.cls === 'priest') this.star(p.x, p.y, 17, state.t * 6, s.color); else { ellipse(p.x, p.y, 14, 14); ctx.fillStyle = s.color; ctx.fill(); }
       ellipse(p.x, p.y, 8, 8); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
-    }
-    for (const m of this.marks) {
-      const k = m.t / 0.26, s = m.big ? 1.4 : 1; ctx.save(); ctx.globalAlpha = 1 - k; ctx.translate(m.x, m.y); ctx.shadowColor = STYLE[m.cls].color; ctx.shadowBlur = 12; ctx.lineCap = 'round';
-      if (m.cls === 'knight' || m.cls === 'assassin') for (const r of m.cls === 'knight' ? [0.75] : [0.7, -0.7]) { ctx.save(); ctx.rotate(r + m.r); const L = 62 * s * ease(k * 3), w = (m.cls === 'knight' ? 8 : 5) * (1 - k); ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(0, -w); ctx.lineTo(L, 0); ctx.lineTo(0, w); ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
-      else if (m.cls === 'archer') { ctx.strokeStyle = '#fff3d0'; ctx.lineWidth = 3; for (let i = 0; i < 6; i++) { const a = i * 1.047 + m.r, r0 = 10 + 20 * k, r1 = 18 + 34 * k; ctx.beginPath(); ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.stroke(); } }
-      else { ctx.strokeStyle = STYLE[m.cls].color; ctx.lineWidth = 6 * (1 - k) + 1; ellipse(0, 0, 14 + 40 * k * s, 14 + 40 * k * s); ctx.stroke(); if (m.cls === 'priest') this.star(0, 0, 30 * (1 - k * 0.5), m.r, '#fff6c8'); }
-      ctx.restore();
     }
   },
   star(x, y, r, a, color) { ctx.beginPath(); for (let i = 0; i < 8; i++) { const q = i % 2 ? r * 0.38 : r, b = a + i * Math.PI / 4; ctx.lineTo(x + Math.cos(b) * q, y + Math.sin(b) * q); } ctx.closePath(); ctx.fillStyle = color; ctx.fill(); },

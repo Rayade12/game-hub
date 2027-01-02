@@ -3,11 +3,15 @@
 // hunt. Drawing only; js/hunt.js decides what a skill does.
 'use strict';
 for (const k of Object.keys(FX_SHEETS)) { const im = new Image(); im.src = `assets/fx/${k}.webp`; ART['fx-' + k] = im; }
+/** Where the middle of a blow lies in its sheet: to the right of the anchor and above it. */
+const FX_MID = { spark: [0, 24], twin: [30, 25], pierce: [0, 24], zap: [0, 0], claw: [30, 22], blunt: [0, 20], poof: [0, 22] };
 const SKILLFX = {
   list: [], waits: [],
   clear() { this.list = []; this.waits = []; },
   /** Plays a sheet at (x, y). o: back (behind the units), wait, size (times fx_size), life (seconds, repeats the sheet), to {x, y} (flies there), on (a cat it moves with), rate, fade, alpha */
   play(k, x, y, o = {}) { this.list.push({ k, x, y, t: -(o.wait || 0), size: 1, rate: 1, fade: 0.2, ...o, life: o.life || FX_SHEETS[k].n / FX_FPS / (o.rate || 1) }); },
+  /** Plays a blow's sheet with its middle on m. */
+  hit(k, m, size, o = {}) { const [cx, cy] = FX_MID[k], s = tune.fx_size * size, f = o.flip ? -1 : 1; this.play(k, m.x - cx * s * f, m.y + cy * s, { size, ...o }); },
   /** Runs something later, in the time of the fight. */
   after(s, fn) { this.waits.push({ s, fn }); },
   update(dt) {
@@ -20,7 +24,7 @@ const SKILLFX = {
       if (e.t < 0 || !!e.back !== back || !artReady(ART['fx-' + e.k])) continue;
       const S = FX_SHEETS[e.k], i = Math.floor(e.t * e.rate * FX_FPS) % S.n, s = tune.fx_size * e.size, p = e.to ? Math.min(1, e.t / e.life) : 0;
       ctx.globalAlpha = Math.min(1, (e.life - e.t) / e.fade) * (e.alpha || 1);
-      ctx.save(); if (e.on) ctx.translate(...HUNT.dashAt(e.on)); ctx.translate(e.x + (e.to ? (e.to.x - e.x) * p : 0), e.y + (e.to ? (e.to.y - e.y) * p : 0)); if (e.to) ctx.rotate(Math.atan2(e.to.y - e.y, e.to.x - e.x));
+      ctx.save(); if (e.on) ctx.translate(...HUNT.dashAt(e.on)); ctx.translate(e.x + (e.to ? (e.to.x - e.x) * p : 0), e.y + (e.to ? (e.to.y - e.y) * p : 0)); if (e.flip) ctx.scale(-1, 1); if (e.to) ctx.rotate(Math.atan2(e.to.y - e.y, e.to.x - e.x));
       ctx.drawImage(ART['fx-' + e.k], (i % S.cols) * S.w, Math.floor(i / S.cols) * S.h, S.w, S.h, -S.ox * s, -S.oy * s, S.w * s, S.h * s); ctx.restore();
     }
     ctx.restore();
@@ -35,7 +39,7 @@ const SKILLFX = {
     }
     else if (u.cls === 'mage') { const wait = ATTACK.spell(u); this.play('rune', p.x, p.y, { back: true, size: 1.25 }); this.play('stars', 975, 515, { rate: 1.5, size: 1.1, wait }); }
     else if (u.cls === 'priest') { const d = ATTACK.pray(u, pals); this.play('heal', 312, 480, { back: true, rate: 1.4, wait: d ? tune.st_heal * 0.42 : 0 }); return d; }
-    else if (!ATTACK.ambush(u)) HUNT.look(u).dash = 1;
+    else { const wait = ATTACK.ambush(u); if (!wait) HUNT.look(u).dash = 1; else this.play('slam', p.x + 20, p.y + 6, { back: true, wait, size: 0.42, rate: 1.3, on: u }); }
   },
   /** Seconds until the blow of a skill is seen: number i of the skill of cat u. */
   delay(u, i) { const cls = u.cls; return cls === 'archer' ? (ATTACK.film(u, 'skill', 0) ? tune.st_volley * 0.4 + 0.5 + i * 0.08 : 0.12 + i * 0.09) : cls === 'mage' ? 0.4 + (ATTACK.film(u, 'skill', 0) ? tune.st_spell * 0.34 : 0) : cls === 'assassin' ? (ATTACK.film(u, 'skill', 0) ? tune.st_ambush * 0.5 : 0.42) : 0; },

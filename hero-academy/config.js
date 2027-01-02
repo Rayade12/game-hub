@@ -114,6 +114,10 @@ window.CONFIG = {
   st_ambush: { value: 1, min: 0.4, max: 3, step: 0.1 },            // 암살자 뛰어들기 동작 시간 (초)
   st_guard: { value: 1.1, min: 0.4, max: 3, step: 0.1 },           // 기사 방패 방어 동작 시간 (초)
   st_heal_fly: { value: 0.35, min: 0.05, max: 1, step: 0.05 },     // 회복 빛이 동료에게 날아가는 시간 (초)
+  hit_push: { value: 16, min: 0, max: 60, step: 2 },               // 맞았을 때 밀리는 거리 (px)
+  hit_stick: { value: 0.05, min: 0, max: 0.3, step: 0.01 },        // 칼이 맞는 순간 고양이가 멈추는 시간 (초)
+  hit_stop: { value: 0.08, min: 0, max: 0.4, step: 0.01 },         // 큰 한 방에 전투가 멈추는 시간 (초)
+  hit_shake: { value: 1, min: 0, max: 3, step: 0.1 },              // 타격 화면 흔들림 배율
   at_vol: { value: 0.8, min: 0, max: 2, step: 0.1 },               // 공격 소리 크기
 
   // ---- 장비 ----------------------------------------------------------------------------
