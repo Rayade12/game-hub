@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// The hub's seven tabs: 사냥 (grounds), 탑 (the tower), 고양이 (cards, team, merge, awakening), 장비 (gear), 뽑기 (draw), 게임 (the five
+// The hub's four tabs: 마을 (고양이 = cards, team, merge, awakening, 장비 = gear, 뽑기 = draw), 전투 (사냥 = grounds, 탑 = the tower, 협동 보스 = the boss with others), 게임 (the five
 // games) and 보상 (while away, attendance, missions).
 'use strict';
 const GAME_INFO = {
@@ -9,26 +9,92 @@ const GAME_INFO = {
   duel: { name: '결투장', kind: '카드 대전', desc: 'AI 상대 3명' },
   fest: { name: '고양이 축제', kind: '미니게임', desc: '경기 4종 · 봇 3명' },
 };
-const TABS = [['hunt', '사냥'], ['tower', '탑'], ['cats', '고양이'], ['gear', '장비'], ['draw', '뽑기'], ['games', '게임'], ['gift', '보상']];
+const TABS = [['town', '마을'], ['battle', '전투'], ['games', '게임'], ['gift', '보상']];
+/** What is behind the 마을 and the 전투 tab; each has a screen of its own. */
+const INSIDE = { town: [['cats', '고양이'], ['gear', '장비'], ['draw', '뽑기']], battle: [['hunt', '사냥'], ['tower', '탑'], ['raid', '협동 보스']] };
 const HUB = {
-  tab: 'hunt', ground: 0, cat: 'orange', sel: 2, diff: 0, chain: false, gc: 0, gs: 0, item: null, weakArm: 0, breakArm: null, note: '', noteOk: true, show: null,
-  reset() { this.item = null; this.weakArm = 0; this.show = null; this.ground = save.open; },
+  tab: 'battle', ground: 0, cat: 'orange', sel: 2, diff: 0, chain: false, gc: 0, gs: 0, item: null, weakArm: 0, breakArm: null, forge: false, up: null, use: { luck: false, ward: false }, dk: 'cat', note: '', noteOk: true, show: null,
+  reset() { this.item = this.up = null; this.forge = false; this.weakArm = 0; this.show = null; this.ground = save.open; },
   update(dt) {
     this.weakArm = Math.max(0, this.weakArm - dt);
     if (this.show) { this.updateShow(dt); clicks = []; return; }
+    if (RAID.on && this.tab !== 'raid') RAID.leave();
     TABS.forEach(([id], i) => { if (btnClicked('tab-' + id) || pressed('Digit' + (i + 1))) { this.tab = id; this.note = ''; sfx.click(); } });
-    this[this.tab + 'Update']();
+    this[this.tab + 'Update'](dt);
+  },
+  /** Something can be done behind this button: a red dot. */
+  news(id) {
+    if (id === 'cats') return CATS.some(c => anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id)));
+    return id === 'gift' ? giftReady() : id === 'gear' ? bestGear(true) : id === 'draw' ? save.gold >= tune.drawCost11 : false;
   },
   draw() {
     text('영웅 아카데미', 24, 37, 27, '#ffe08a', 'left', { stroke: '#3b1166', lw: 6 });
     TABS.forEach(([id, label], i) => {
-      const x = 214 + i * 98; button('tab-' + id, x, 12, 92, 50, label, { size: 20, selected: this.tab === id, color: this.tab === id ? '#7a3cff' : '#33235c' });
-      if ((id === 'cats' && CATS.some(c => anyMerge(c.id) || (save.team[c.cls] === c.id && canAwaken(c.id)))) || (id === 'gift' && giftReady()) || (id === 'gear' && bestGear(true)) || (id === 'draw' && save.gold >= tune.drawCost11)) dot(x + 85, 17);
+      const x = 214 + i * 150, on = this.tab === id || !!(INSIDE[id] && INSIDE[id].some(f => f[0] === this.tab)); button('tab-' + id, x, 12, 138, 50, label, { size: 21, selected: on, color: on ? '#7a3cff' : '#33235c' });
+      if (id === 'town' ? INSIDE.town.some(f => this.news(f[0])) : this.news(id)) dot(x + 131, 17);
     });
     if (ACCOUNT && ACCOUNT.info) cloudIcon(921, 38, 12, ACCOUNT.info.status);
     panel(950, 14, 240, 46, { r: 23 }); coinIcon(978, 37, 15); text(save.gold.toLocaleString(), 1172, 38, 25, '#ffd76a', 'right');
     this[this.tab + 'Draw']();
     if (this.show) { buttons = buttons.filter(b => b.id === 'full'); this.drawShow(); }
+  },
+
+  // ---- 마을 and 전투: what is behind them -------------------------------------------------------
+  battleUpdate() { this.pick('battle'); },
+  townUpdate() { this.pick('town'); },
+  pick(at) { INSIDE[at].forEach(([id]) => { if (btnClicked('go-' + id)) { this.tab = id; this.note = ''; sfx.click(); } }); },
+  /** Three tall picture buttons. paint(id, x, y, w, h, floor) draws the scene, info: two lines each. */
+  doors(at, info, paint) {
+    INSIDE[at].forEach(([id, label], i) => {
+      const x = 40 + i * 406, y = 90, w = 388, h = 604, hov = hover(x, y, w, h); buttons.push({ id: 'go-' + id, x, y, w, h });
+      ctx.save(); rr(x, y, w, h, 20); ctx.clip(); paint(id, x, y, w, h, y + 400); ctx.fillStyle = 'rgba(12,6,30,0.82)'; ctx.fillRect(x, y + h - 150, w, 150); ctx.restore();
+      rr(x, y, w, h, 20); ctx.lineWidth = hov ? 6 : 3; ctx.strokeStyle = hov ? '#ffd76a' : '#7a68a8'; ctx.stroke();
+      text(label, x + w / 2, y + h - 112, 42, '#ffe08a', 'center', { stroke: '#3b1166', lw: 7 }); text(info[id][0], x + w / 2, y + h - 66, 23, '#fff'); text(info[id][1], x + w / 2, y + h - 32, 18, '#cdbbf0');
+      if (this.news(id) || (id === 'raid' && raidLeft())) dot(x + w - 18, y + 18);
+    });
+  },
+  battleDraw() {
+    const z = raidZone(), n = save.tower + 1, info = { hunt: [`${save.open + 1}. ${GROUNDS[save.open].name}`, '골드 · 경험치 · 강화석'], tower: [`${n}층`, '첫 돌파 · 카드 · 장비'], raid: [GUARDS[z][1], `오늘 보상 ${raidLeft()} / ${tune.rdDaily}`] };
+    this.doors('battle', info, (id, x, y, w, h, fl) => {
+      if (id === 'tower') drawHall(n, x, y, w, h); else drawField(id === 'hunt' ? save.open : z, x, y, w, h);
+      const [k, dx, s] = id === 'hunt' ? [GROUNDS[save.open].boss, 284, 150] : id === 'tower' ? [guardOf(n), 280, 165] : [GUARDS[z][0], 262, 265]; drawMonster(k, x + dx, fl, s, state.t);
+      const cats = id === 'raid' ? HEROES : HEROES.slice(0, id === 'hunt' ? 3 : 2); cats.forEach((q, c) => drawCat(save.team[q.id], starsOf(q.id), x + (id === 'raid' ? 46 + c % 2 * 52 + Math.floor(c / 2) * 26 : 56 + c * 62), fl + (c % 2) * 40 - 20 + (id === 'raid' ? c * 14 - 20 : 0), id === 'raid' ? 92 : 112, { side: true }));
+    });
+  },
+  townDraw() {
+    const has = CATS.filter(c => gradeOf(c.id)).length, worn = save.gear.filter(it => it.on), info = { cats: [`${has} / ${CATS.length}마리`, '팀 · 합성 · 각성'], gear: [`장착 ${worn.length} / 15`, '장착 · 강화 · 분해'], draw: ['고양이 · 장비', '1회 · 11회'] };
+    this.doors('town', info, (id, x, y, w, h, fl) => {
+      if (id === 'cats') { drawField(0, x, y, w, h); [[1, 92, -62], [2, 292, -62], [3, 62, 20], [4, 326, 20], [0, 194, 12]].forEach(([c, dx, dy]) => { const q = HEROES[c]; drawCat(save.team[q.id], starsOf(q.id), x + dx, fl + dy + Math.sin(state.t * 2 + c) * 3, c ? 118 : 150); }); return; }
+      if (id === 'gear') {
+        drawHall(45, x, y, w, h); const best = [0, 1, 2].map(s => worn.filter(it => slotOf(it) === s).sort((a, b) => worth(b) - worth(a))[0] || { k: [0, 5, 11][s], g: 1, l: 0 });
+        best.forEach((it, i) => drawGear(it, x + [134, 34, 234][i], y + [64, 196, 196][i] + Math.sin(state.t * 2 + i * 2) * 5, 120)); drawAnvil(x + w / 2, fl - 12); return;
+      }
+      drawHall(75, x, y, w, h); for (const [a, dx, c] of [[-0.24, 126, 1], [0.24, 262, 1], [0, 194, 0]]) { ctx.save(); ctx.translate(x + dx, y + 236 + c * 14 + Math.sin(state.t * 2 + dx) * 4); ctx.rotate(a); cardBack(-72, -107, 144); ctx.restore(); }
+      [[11, 2], [0, 3], [10, 4]].forEach(([k, g], i) => drawGear({ k, g, l: 0 }, x + 50 + i * 100, fl - 46, 88));
+    });
+  },
+
+  // ---- 협동 보스: the waiting room --------------------------------------------------------
+  raidUpdate() {
+    if (!RAID.on) RAID.join(); if (RAID.go) { RAID.begin(); return; }
+    if (!RAID.view.startAt && (btnClicked('raid-go') || pressed('Enter'))) { sfx.click(); RAID.net().start(); }
+  },
+  raidDraw() {
+    const z = raidZone(), v = RAID.view || { seats: [], startAt: 0 }, left = raidLeft(), p = raidPrize();
+    panel(40, 84, 560, 618); ctx.save(); rr(54, 98, 532, 590, 12); ctx.clip(); drawField(z, 54, 98, 532, 590); drawMonster(GUARDS[z][0], 320, 560, 360, state.t); ctx.fillStyle = 'rgba(12,6,30,0.78)'; ctx.fillRect(54, 606, 532, 82); ctx.restore();
+    text('오늘의 보스', 78, 124, 20, '#fff', 'left', { stroke: OUT }); text(GUARDS[z][1], 320, 648, 38, '#ffe08a', 'center', { stroke: '#3b1166', lw: 7 });
+    panel(620, 84, 620, 618); text('협동 보스', 644, 118, 28, '#ffe08a', 'left'); const on = v.online; rr(1060, 100, 158, 36, 18); ctx.fillStyle = on ? '#1f6b3a' : '#4a3a6a'; ctx.fill(); ellipse(1084, 118, 6, 6); ctx.fillStyle = on ? '#8dffa8' : '#a99ccc'; ctx.fill(); text(on ? '온라인' : v.why === 'login' ? '로그인 전' : 'AI와 함께', 1146, 119, 17, '#fff');
+    for (let i = 0; i < tune.rdSeats; i++) {
+      const x = 644 + i * 146, s = v.seats[i], me = s && s.s === v.me, c = s && CAT[s.c && s.c.id] ? s.c : null;
+      if (c) { drawPortrait(c.id, x, 156, 136, 136, c.g); if (me) { rr(x - 4, 152, 144, 144, 18); ctx.lineWidth = 4; ctx.strokeStyle = '#ffd76a'; ctx.stroke(); } text(me ? '나' : '동료', x + 68, 312, 19, me ? '#ffe08a' : '#8dffa8'); text(Math.round(c.p).toLocaleString(), x + 68, 338, 18, '#fff'); }
+      else { rr(x, 156, 136, 136, 16); ctx.fillStyle = 'rgba(30,18,60,0.8)'; ctx.fill(); ctx.setLineDash([7, 6]); ctx.lineWidth = 2; ctx.strokeStyle = '#7a68a8'; ctx.stroke(); ctx.setLineDash([]); text('AI', x + 68, 226, 32, '#8d7ab8'); text('빈자리', x + 68, 312, 17, '#8d86a0'); }
+    }
+    ctx.fillStyle = 'rgba(160,130,220,0.25)'; ctx.fillRect(644, 366, 572, 2);
+    text('처치 보상', 644, 396, 21, '#cdbbf0', 'left'); text(`오늘 ${left} / ${tune.rdDaily}`, 1216, 396, 21, left ? '#8dffa8' : '#ff9a8a', 'right');
+    coinIcon(660, 440, 15); text('+' + p.gold.toLocaleString(), 684, 441, 25, '#ffd76a', 'left'); text('EXP', 850, 441, 19, '#9fd6ff', 'left'); text('+' + p.xp.toLocaleString(), 896, 441, 25, '#9fd6ff', 'left');
+    [['stone', p.stone], ['luck', p.luck], ['ward', p.ward]].forEach(([k, n], i) => { const x = 644 + i * 194; rr(x, 474, 184, 52, 12); ctx.fillStyle = 'rgba(90,60,150,0.4)'; ctx.fill(); matIcon(k, x + 28, 500, 16); text(MATS[k], x + 52, 501, 17, '#fff', 'left'); text('+' + n, x + 174, 501, 18, '#9fffb0', 'right'); });
+    text('장비', 660, 558, 20, '#cdbbf0', 'left'); text(GRADES[p.grade].name, 712, 558, 21, GRADES[p.grade].color, 'left'); text('제한 시간', 1120, 558, 19, '#cdbbf0', 'right'); text(tune.rdLimit + '초', 1216, 558, 21, '#fff', 'right');
+    const t = v.startAt ? Math.max(0, Math.ceil((v.startAt - RAID.net().now()) / 1000)) : 0; button('raid-go', 644, 594, 572, 84, v.startAt ? (t ? String(t) : '출발') : '시작', { enabled: !v.startAt, color: '#2e8a4a', size: 34 });
   },
 
   // ---- 사냥 --------------------------------------------------------------------------
@@ -80,7 +146,7 @@ const HUB = {
     HEROES.forEach((h, i) => drawCat(save.team[h.id], starsOf(h.id), 600 + i * 58, 306 + (i % 2) * 22, 104, { side: true })); drawMonster(b.mobs[0], 960, 304, 70, state.t); drawMonster(guardOf(n), 1100, 322, 150, state.t); ctx.restore();
     text(`${n}층`, 552, 376, 34, '#ffe08a', 'left'); if (bigFloor(n)) text(GUARDS[zoneOf(n)][1], 674, 377, 24, '#fff', 'left'); text(`최고 ${save.tower}층`, 1218, 376, 21, '#cdbbf0', 'right');
     text('권장 전투력', 552, 428, 21, '#cdbbf0', 'left'); text(need.toLocaleString(), 868, 428, 27, '#fff', 'right'); text('우리 팀', 552, 470, 21, '#cdbbf0', 'left'); text(mine.toLocaleString(), 868, 470, 30, ok ? '#8dffa8' : '#ff9a8a', 'right');
-    text('첫 돌파', 912, 428, 21, '#cdbbf0', 'left'); coinIcon(1110, 427, 13); text(floorGold(n).toLocaleString(), 1218, 428, 27, '#ffd76a', 'right'); const c = nextCardFloor(n), g = floorCard(c); text(`${c}층`, 912, 470, 21, '#cdbbf0', 'left'); text(GRADES[g].name + ' 카드 + 장비', 1218, 470, 22, GRADES[g].color, 'right');
+    text('첫 돌파', 912, 428, 21, '#cdbbf0', 'left'); coinIcon(1110, 427, 13); text(floorGold(n).toLocaleString(), 1218, 428, 27, '#ffd76a', 'right'); const c = nextCardFloor(n), g = floorCard(c); text(`${c}층`, 912, 470, 21, '#cdbbf0', 'left'); text(GRADES[g].name + ' 카드·장비', 1152, 470, 19, GRADES[g].color, 'right'); matIcon('luck', 1174, 469, 13); matIcon('ward', 1206, 469, 13);
     HEROES.forEach((h, i) => { const id = save.team[h.id], x = 552 + i * 136; drawPortrait(id, x, 504, 62, 62, starsOf(id)); text(h.cls, x + 72, 522, 17, h.color, 'left'); text('Lv ' + levelOf(id), x + 72, 548, 17, '#fff', 'left'); });
     button('tower-go', 552, 604, 666, 76, `${n}층 도전`, { color: ok ? '#2e8a4a' : '#a87a10', size: 32 });
   },
@@ -142,16 +208,52 @@ const HUB = {
 
   // ---- 장비: what each class wears, and the bag -------------------------------------------------
   bag() { return save.gear.filter(it => slotOf(it) === this.gs && fits(it, this.gc)).sort((a, b) => (b.on === this.gc + 1) - (a.on === this.gc + 1) || worth(b) - worth(a) || a.k - b.k).slice(0, 32); },
-  gearUpdate() {
+  gearUpdate(dt) {
+    if (this.up) { this.upTick(dt); return; } // the hammer is at work
     for (let c = 0; c < 5; c++) for (let s = 0; s < 3; s++) if (btnClicked(`slot-${c}-${s}`)) { this.gc = c; this.gs = s; this.item = wornBy(c, s); sfx.click(); }
-    const list = this.bag(); list.forEach((it, i) => { if (btnClicked('item-' + i)) { this.item = it; sfx.click(); } });
+    if (!this.forge || !this.item) this.bag().forEach((it, i) => { if (btnClicked('item-' + i)) { this.item = it; sfx.click(); } });
     if (btnClicked('gear-best')) { if (bestGear()) { sfx.up(); this.item = wornBy(this.gc, this.gs); } }
     if (btnClicked('gear-weak')) { if (this.weakArm > 0) { const w = weakGear(); if (w.includes(this.item)) this.item = null; this.paid(breakGear(w), 180, ''); this.weakArm = 0; } else { this.weakArm = 3; sfx.click(); } }
-    const it = this.item; if (!it || !save.gear.includes(it)) { this.item = null; return; }
+    const it = this.item; if (!it || !save.gear.includes(it)) { this.item = null; this.forge = false; return; }
+    if (this.forge) {
+      for (const k of ['luck', 'ward']) { if (btnClicked('use-' + k)) { this.use[k] = !this.use[k]; sfx.click(); } if (!save.mats[k]) this.use[k] = false; }
+      if (btnClicked('forge-go') && canUp(it, this.use)) { this.up = { it, t: 0, hit: 0, use: { ...this.use } }; this.breakArm = null; return; }
+    }
     if (btnClicked('gear-wear')) { if (it.on === this.gc + 1) takeOff(it); else wear(it, this.gc); sfx.up(); }
-    if (btnClicked('gear-up') && strengthen(it)) { sfx.combo(Math.min(6, it.l)); burst(632, 172, GRADES[it.g].color, 24, 260, 5); }
+    if (btnClicked('gear-up')) { this.forge = !this.forge; sfx.click(); }
     if (this.breakArm && (this.breakArm.it !== it || (this.breakArm.t -= 1 / 60) <= 0)) this.breakArm = null;
     if (btnClicked('gear-break')) { if (this.breakArm) { this.item = this.breakArm = null; this.paid(breakGear([it]), 900, ''); } else { this.breakArm = { it, t: 3 }; sfx.click(); } }
+  },
+  /** The hammer falls three times; the try is paid and decided with the last blow. Leaving before that costs nothing. */
+  upTick(dt) {
+    const u = this.up, T = tune.upTime; u.t += dt;
+    while (u.hit < 3 && u.t >= T * (0.3 + u.hit * 0.35)) { u.hit++; HITSFX.play('guard'); shake(0.06 * u.hit); burst(676, 420, '#ffcf6a', 6 + u.hit * 4, 260, 4); }
+    if (u.t < T) return; this.up = null; const g = u.it.g, out = strengthen(u.it, u.use); if (!out) return;
+    events.push({ type: 'strengthen', out, l: u.it.l }); for (const k of ['luck', 'ward']) if (!save.mats[k]) this.use[k] = false;
+    const say = { ok: ['성공 +' + u.it.l, '#ffe08a'], keep: ['실패', '#cdbbf0'], down: ['하락 +' + u.it.l, '#ff9a8a'], lost: ['파괴', '#ff5a5a'] }[out]; floatText(say[0], 676, 320, say[1], 44);
+    if (out === 'ok') { sfx.up(); shake(u.it.l > 10 ? 0.5 : 0.2); burst(676, 400, GRADES[g].color, 30 + u.it.l * 3, 380, 5); burst(676, 400, '#ffd76a', 20, 300, 5); fx.flash = 0.12 + u.it.l * 0.01; fx.flashColor = GRADES[g].color; }
+    else if (out === 'lost') { HITSFX.play('boom'); sfx.lose(); shake(0.8); burst(676, 400, GRADES[g].color, 50, 480, 7); burst(676, 400, '#8d86a0', 30, 300, 6); fx.flash = 0.3; fx.flashColor = '#ff3a3a'; this.item = null; this.forge = false; }
+    else { HITSFX.play('thump'); sfx.hurt(); shake(out === 'down' ? 0.25 : 0.1); burst(676, 400, '#8d86a0', 14, 200, 4); }
+  },
+  /** The strengthening table under the chosen item: the anvil, the chances, what it costs, the two helpers. */
+  forgeDraw(it) {
+    const full = it.l >= tune.gearMax, u = this.up; text(`강화 +${it.l}`, 562, 288, 21, '#ffe08a', 'left');
+    // the anvil
+    drawAnvil(676, 508);
+    const jolt = u ? Math.sin(u.t * 90) * u.hit * 1.2 : 0; drawGear(it, 606 + jolt, 318, 140);
+    if (u) { const k = u.t / tune.upTime, n = Math.min(2, Math.floor((k + 0.05) / 0.35)), q = Math.min(1, Math.max(0, (k + 0.05) / 0.35 - n)), a = -1.15 + 1.25 * q * q; // three swings
+      ctx.save(); ctx.translate(800, 440); ctx.rotate(a); rr(-96, -7, 104, 13, 5); ctx.fillStyle = '#9a6236'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = OUT; ctx.stroke(); rr(-122, -32, 42, 62, 8); ctx.fillStyle = '#c9d6ea'; ctx.fill(); ctx.stroke(); ctx.restore(); }
+    if (full) { text('최고 강화', 1012, 400, 34, '#ffe08a'); return; }
+    const c = upChance(it, this.use), rows = [['성공', c.ok, '#5fe07a'], ['유지', c.keep, '#9fb0d4'], ['하락', c.down, '#ffb04a'], ['파괴', c.lost, '#ff5a5a']];
+    rows.forEach(([n, v, col], i) => { const y = 318 + i * 38; ctx.globalAlpha = v > 0.0001 ? 1 : 0.35; text(n, 836, y + 10, 19, col, 'left'); bar(892, y, 236, 20, v, col, ''); text((v * 100).toFixed(v * 100 % 1 > 0.05 ? 1 : 0) + '%', 1218, y + 10, 21, col, 'right'); ctx.globalAlpha = 1; });
+    if (c.pity > 0) text(`끈기 +${Math.round(c.pity * 100)}%`, 836, 481, 18, '#9fffb0', 'left');
+    const cost = upCost(it), need = upStone(it), has = (ok) => ok ? '#fff' : '#ff8080';
+    coinIcon(978, 480, 12); text(cost.toLocaleString(), 996, 481, 20, has(save.gold >= cost), 'left'); matIcon('stone', 1112, 480, 13); text(`${save.mats.stone} / ${need}`, 1130, 481, 20, has(save.mats.stone >= need), 'left');
+    [['luck', `성공 +${Math.round(tune.upLuck * 100)}%`], ['ward', '파괴 막기']].forEach(([k, t], i) => {
+      const x = 562 + i * 333, on = this.use[k], n = save.mats[k]; button('use-' + k, x, 528, 323, 66, '', { enabled: n > 0 && !u, selected: on, color: on ? '#2e8a4a' : '#33235c' });
+      matIcon(k, x + 36, 561, 20); text(MATS[k], x + 68, 550, 19, n ? '#fff' : '#8d86a0', 'left'); text(t, x + 68, 575, 16, n ? '#9fffb0' : '#77708a', 'left'); text('×' + n, x + 306, 561, 24, n ? '#ffe08a' : '#77708a', 'right');
+    });
+    button('forge-go', 562, 610, 656, 76, `+${it.l + 1} 강화`, { enabled: !u && canUp(it, this.use), color: c.lost > 0 ? '#a0303a' : '#a87a10', size: 31 });
   },
   gearDraw() {
     panel(40, 84, 480, 618);
@@ -171,13 +273,14 @@ const HUB = {
     panel(540, 84, 700, 618); const it = this.item, h = HEROES[this.gc];
     if (it) {
       drawGear(it, 562, 104, 140); text(gearName(it), 724, 126, 27, '#fff', 'left'); text(GRADES[it.g].name, 1218, 126, 22, GRADES[it.g].color, 'right');
-      text(gearText(it), 724, 168, 24, '#8dffa8', 'left'); if (it.l < tune.gearMax) { text('▶ ' + gearText({ ...it, l: it.l + 1 }).split(' ').pop(), 960, 168, 20, '#9fd6ff', 'left'); }
+      text(gearText(it), 724, 168, 24, '#8dffa8', 'left'); if (it.l < tune.gearMax && this.forge) { text('▶ ' + gearText({ ...it, l: it.l + 1 }).split(' ').pop(), 960, 168, 20, '#9fd6ff', 'left'); }
       text(it.on ? HEROES[it.on - 1].cls + ' 장착 중' : '가방', 1218, 168, 18, it.on ? HEROES[it.on - 1].color : '#a99ccc', 'right');
       const mine = it.on === this.gc + 1, full = it.l >= tune.gearMax; button('gear-wear', 724, 196, 156, 50, mine ? '빼기' : h.cls + ' 장착', { color: mine ? '#4a3a6a' : '#2e8a4a', size: 19 });
-      button('gear-up', 892, 196, 176, 50, full ? '강화 최고' : `강화 +${it.l + 1}`, { enabled: !full && save.gold >= upCost(it), color: '#a87a10', size: 19, subSize: 15, sub: full ? '' : upCost(it).toLocaleString() + 'G' });
-      button('gear-break', 1080, 196, 138, 50, this.breakArm ? '한 번 더' : '분해', { enabled: !it.on, color: this.breakArm ? '#c0303a' : '#8a3040', size: 19, subSize: 15, sub: '+' + breakGold(it).toLocaleString() + 'G' });
+      button('gear-up', 892, 196, 176, 50, this.forge ? '가방' : full ? '강화 최고' : '강화', { enabled: this.forge || !full, color: this.forge ? '#4a3a6a' : '#a87a10', size: 21 });
+      button('gear-break', 1080, 196, 138, 50, this.breakArm ? '한 번 더' : '분해', { enabled: !it.on, color: this.breakArm ? '#c0303a' : '#8a3040', size: 19, subSize: 15, sub: `${breakGold(it).toLocaleString()}G · 석 ${breakStone(it)}` });
     } else { text(`${h.cls} · ${SLOTS[this.gs]}`, 890, 150, 28, h.color); text('사냥터 우두머리 · 탑 10층마다 획득', 890, 198, 19, '#cdbbf0'); }
-    ctx.fillStyle = 'rgba(160,130,220,0.25)'; ctx.fillRect(562, 262, 656, 2); text(`${h.cls} · ${SLOTS[this.gs]}`, 562, 288, 20, h.color, 'left'); text(`가방 ${save.gear.length} / ${tune.gearBag}`, 1218, 288, 18, '#cdbbf0', 'right');
+    ctx.fillStyle = 'rgba(160,130,220,0.25)'; ctx.fillRect(562, 262, 656, 2); if (it && this.forge) { this.forgeDraw(it); return; }
+    ['stone', 'luck', 'ward'].forEach((k, i) => { matIcon(k, 790 + i * 92, 288, 12); text(String(save.mats[k]), 808 + i * 92, 289, 18, '#fff', 'left'); }); text(`${h.cls} · ${SLOTS[this.gs]}`, 562, 288, 20, h.color, 'left'); text(`가방 ${save.gear.length} / ${tune.gearBag}`, 1218, 288, 18, '#cdbbf0', 'right');
     const list = this.bag(); if (!list.length) text('없음', 890, 470, 26, '#8d86a0');
     list.forEach((o, i) => {
       const x = 562 + i % 8 * 83, y = 308 + Math.floor(i / 8) * 95; buttons.push({ id: 'item-' + i, x, y, w: 76, h: 90 }); drawGear(o, x, y, 74, { on: o === it });
@@ -187,27 +290,39 @@ const HUB = {
 
   // ---- 뽑기 --------------------------------------------------------------------------
   drawUpdate() {
-    CATS.forEach(c => { if (btnClicked('wish-' + c.id)) { save.wish = save.wish === c.id ? null : c.id; writeSave(); sfx.click(); } });
+    for (const k of ['cat', 'gear']) if (btnClicked('dk-' + k)) { this.dk = k; sfx.click(); }
+    if (this.dk === 'cat') CATS.forEach(c => { if (btnClicked('wish-' + c.id)) { save.wish = save.wish === c.id ? null : c.id; writeSave(); sfx.click(); } });
     if (btnClicked('buy-1')) this.buy(1); else if (btnClicked('buy-11') || pressed('Enter')) this.buy(11);
   },
+  price(n) { return this.dk === 'gear' ? gearPrice(n) : drawPrice(n); },
   buy(n) {
-    const got = buyCards(n); if (!got) { sfx.hurt(); this.show = null; floatText('골드 부족', W / 2, 520, '#ff9a9a', 30); return; }
-    events.push({ type: 'draw', n, best: Math.max(...got.map(c => c.g)) }); this.show = { kind: 'cards', got, n, t: 0, seen: 0 }; sfx.click();
+    const gear = this.dk === 'gear', got = gear ? buyGear(n) : buyCards(n); if (!got) { sfx.hurt(); this.show = null; floatText('골드 부족', W / 2, 520, '#ff9a9a', 30); return; }
+    const list = gear ? got.map(d => ({ it: d.it, g: d.it.g })) : got, sold = gear ? got.reduce((a, d) => a + d.sold, 0) : 0;
+    events.push({ type: gear ? 'drawGear' : 'draw', n, best: Math.max(...list.map(c => c.g)) }); this.show = { kind: 'cards', gear, got: list, sold, n, t: 0, seen: 0 }; sfx.click();
   },
   drawDraw() {
-    panel(40, 84, 1200, 270); text('찜', 74, 118, 26, '#ff8ab0', 'left'); icon('heart', 122, 117, 13);
-    text(`나올 몫 ${Math.round((tune.wishShare + (1 - tune.wishShare) / 10) * 100)}%`, 150, 119, 18, '#cdbbf0', 'left');
-    CATS.forEach((c, i) => {
-      const x = 66 + i * 116, y = 146, on = save.wish === c.id, g = gradeOf(c.id); buttons.push({ id: 'wish-' + c.id, x, y, w: 104, h: 180 });
-      drawPortrait(c.id, x, y, 104, 104, Math.max(1, g), { border: on ? '#ff5f8a' : null, lw: on ? 6 : 3 }); if (on) icon('heart', x + 90, y + 14, 16);
-      text(c.name, x + 52, y + 126, 20, on ? '#ff9abc' : '#fff'); text(HERO[c.cls].cls, x + 52, y + 152, 17, HERO[c.cls].color);
+    const gear = this.dk === 'gear'; [['cat', '고양이 뽑기'], ['gear', '장비 뽑기']].forEach(([k, t], i) => button('dk-' + k, 40 + i * 605, 80, 595, 54, t, { size: 25, selected: this.dk === k, color: this.dk === k ? '#7a3cff' : '#33235c' }));
+    panel(40, 146, 1200, 252);
+    if (gear) SLOTS.forEach((name, s) => {
+      const x = 64 + s * 388; text(name, x + 182, 176, 23, '#ffe08a'); text(s < 2 ? '직업별 5종' : '공용 5종', x + 182, 372, 18, '#cdbbf0');
+      for (let i = 0; i < 5; i++) { const g = 1 + (i + s) % 5; drawGear({ k: s * 5 + i, g, l: 0 }, x + (i < 3 ? i * 124 + 12 : 74 + (i - 3) * 124), i < 3 ? 196 : 280, 76); }
+      if (s) { ctx.fillStyle = 'rgba(160,130,220,0.25)'; ctx.fillRect(x - 14, 166, 2, 212); }
     });
-    panel(40, 374, 1200, 92); text('확률', 74, 421, 24, '#ffe08a', 'left');
-    for (let g = 1; g <= TOP; g++) { const x = 230 + (g - 1) * 178; text(GRADES[g].name, x, 404, 21, GRADES[g].color); text(g < TOP ? tune['rate_' + g] + '%' : '합성', x, 436, 23, '#fff'); }
-    for (const [n, x] of [[1, 270], [11, 660]]) {
-      const cost = drawPrice(n), can = save.gold >= cost; button('buy-' + n, x, 500, 350, 130, '', { color: can ? (n > 1 ? '#7a3cff' : '#5b2bb5') : '#3a2c58', enabled: true });
-      text(`${n}장 뽑기`, x + 175, 545, 34, '#fff'); coinIcon(x + 120, 594, 15); text(cost.toLocaleString(), x + 145, 595, 28, can ? '#ffd76a' : '#ff9a8a', 'left');
+    else {
+      text('찜', 74, 174, 25, '#ff8ab0', 'left'); icon('heart', 122, 173, 13); text(`나올 몫 ${Math.round((tune.wishShare + (1 - tune.wishShare) / 10) * 100)}%`, 150, 175, 18, '#cdbbf0', 'left');
+      CATS.forEach((c, i) => {
+        const x = 66 + i * 116, y = 198, on = save.wish === c.id, g = gradeOf(c.id); buttons.push({ id: 'wish-' + c.id, x, y, w: 104, h: 180 });
+        drawPortrait(c.id, x, y, 104, 104, Math.max(1, g), { border: on ? '#ff5f8a' : null, lw: on ? 6 : 3 }); if (on) icon('heart', x + 90, y + 14, 16);
+        text(c.name, x + 52, y + 126, 20, on ? '#ff9abc' : '#fff'); text(HERO[c.cls].cls, x + 52, y + 152, 17, HERO[c.cls].color);
+      });
     }
+    panel(40, 412, 1200, 92); text('확률', 74, 459, 24, '#ffe08a', 'left');
+    for (let g = 1; g <= TOP; g++) { const x = 230 + (g - 1) * 178; text(GRADES[g].name, x, 442, 21, GRADES[g].color); text(g < TOP ? tune['rate_' + g] + '%' : gear ? '사냥·탑' : '합성', x, 474, 23, '#fff'); }
+    for (const [n, x] of [[1, 270], [11, 660]]) {
+      const cost = this.price(n), can = save.gold >= cost; button('buy-' + n, x, 530, 350, 130, '', { color: can ? (n > 1 ? '#7a3cff' : '#5b2bb5') : '#3a2c58', enabled: true });
+      text(`${n}${gear ? '개' : '장'} 뽑기`, x + 175, 575, 34, '#fff'); coinIcon(x + 120, 624, 15); text(cost.toLocaleString(), x + 145, 625, 28, can ? '#ffd76a' : '#ff9a8a', 'left');
+    }
+    if (gear) text(`가방 ${save.gear.length} / ${tune.gearBag}`, 1216, 682, 18, save.gear.length >= tune.gearBag ? '#ff9a8a' : '#cdbbf0', 'right');
   },
 
   // ---- What a draw or a merge gave ---------------------------------------------------------
@@ -219,7 +334,7 @@ const HUB = {
     while (s.seen < now) { const c = s.got[s.seen], p = this.cardAt(s, s.seen); s.seen++; if (c.g >= 3) { burst(p.x + 70, p.y + 100, GRADES[c.g].color, 20 + c.g * 8, 320, 5); shake(0.1 * c.g); sfx.up(); if (c.g >= 4) { fx.flash = 0.25; fx.flashColor = GRADES[c.g].color; } } else sfx.hit(s.seen); }
     if (s.seen < s.got.length) { if (tap) s.t = 0.2 + s.got.length * 0.16; return; }
     if (s.t < 0.2 + s.got.length * 0.16 + 0.25) return;
-    if (btnClicked('show-more')) { if (save.gold >= drawPrice(s.n)) this.buy(s.n); else sfx.hurt(); } else if (btnClicked('show-ok') || pressed('Enter')) { this.show = null; sfx.click(); }
+    if (btnClicked('show-more')) { if (save.gold >= this.price(s.n)) this.buy(s.n); else sfx.hurt(); } else if (btnClicked('show-ok') || pressed('Enter')) { this.show = null; sfx.click(); }
   },
   cardAt(s, i) { if (s.got.length === 1) return { x: W / 2 - 70, y: 220 }; const row = i < 6 ? 0 : 1, n = row ? 5 : 6; return { x: W / 2 - (n * 164 - 24) / 2 + (row ? i - 6 : i) * 164, y: 70 + row * 262 }; },
   drawShow() {
@@ -240,12 +355,17 @@ const HUB = {
       if (s.t > 0.35) text('확인', W / 2, 664, 26, '#fff'); return;
     }
     s.got.forEach((c, i) => {
+      if (s.gear) {
+        const p = this.cardAt(s, i), y = p.y + 24; if (i >= s.seen) { rr(p.x, y, 140, 140, 22); ctx.fillStyle = '#2a1a50'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#7a68a8'; ctx.stroke(); text('?', p.x + 70, y + 74, 60, '#8d7ab8'); return; }
+        const pop = 1 + Math.max(0, 1 - (s.t - 0.36 - i * 0.16) * 4) * 0.14; ctx.save(); ctx.translate(p.x + 70, y + 70); ctx.scale(pop, pop); if (c.g >= 2) { ctx.shadowColor = GRADES[c.g].color; ctx.shadowBlur = 18; } drawGear(c.it, -70, -70, 140); ctx.restore();
+        text(gearName(c.it), p.x + 70, y + 160, 18, '#fff'); text(GRADES[c.g].name, p.x + 70, y + 183, 17, GRADES[c.g].color); text(gearText(c.it), p.x + 70, y + 205, 15, '#8dffa8'); return;
+      }
       const p = this.cardAt(s, i), a = Math.max(0, Math.min(1, (s.t - 0.2 - i * 0.16) / 0.16 + 1)), flip = i < s.seen ? 1 : a, w = 140; if (i > s.seen) { cardBack(p.x, p.y, w); return; }
       const pop = i < s.seen ? Math.max(0, 1 - (s.t - 0.36 - i * 0.16) * 4) * 0.12 : 0;
       ctx.save(); ctx.translate(p.x + w / 2, p.y + 104); ctx.scale(Math.max(0.05, flip) * (1 + pop), 1 + pop); drawHeroCard(c.id, -w / 2, -104, w, c.g, { glow: c.g >= 2 ? GRADES[c.g].color : null }); ctx.restore();
       if (i < s.seen) { text(GRADES[c.g].name, p.x + w / 2, p.y + 224, 19, GRADES[c.g].color); if (c.isNew) text('NEW', p.x + w - 16, p.y + 10, 20, '#ff6a8a', 'center', { stroke: '#fff', lw: 4 }); }
     });
-    if (s.seen >= s.got.length) { if (s.free) { button('show-ok', W / 2 - 120, 632, 240, 62, '확인', { color: '#7a3cff', size: 24 }); return; } const can = save.gold >= drawPrice(s.n); button('show-ok', W / 2 - 250, 632, 240, 62, '확인', { color: '#4a3a6a', size: 24 }); button('show-more', W / 2 + 10, 632, 240, 62, '한 번 더', { color: '#7a3cff', size: 24, enabled: can, subSize: 16, sub: drawPrice(s.n).toLocaleString() + ' 골드' }); }
+    if (s.seen >= s.got.length) { if (s.free) { button('show-ok', W / 2 - 120, 632, 240, 62, '확인', { color: '#7a3cff', size: 24 }); return; } const can = save.gold >= this.price(s.n); if (s.sold) text(`가방 가득 · 분해 +${s.sold.toLocaleString()}G`, W / 2, 610, 19, '#ffd76a'); button('show-ok', W / 2 - 250, 632, 240, 62, '확인', { color: '#4a3a6a', size: 24 }); button('show-more', W / 2 + 10, 632, 240, 62, '한 번 더', { color: '#7a3cff', size: 24, enabled: can, subSize: 16, sub: this.price(s.n).toLocaleString() + ' 골드' }); }
   },
 
   // ---- 보상: while away, attendance, missions ------------------------------------------------
@@ -319,6 +439,12 @@ function cloudIcon(x, y, r, status) {
 function lockIcon(x, y, r) {
   ctx.beginPath(); ctx.arc(x, y - r * 0.4, r * 0.55, Math.PI, 0); ctx.lineWidth = r * 0.3; ctx.strokeStyle = '#d8cfe8'; ctx.stroke();
   rr(x - r * 0.85, y - r * 0.4, r * 1.7, r * 1.3, r * 0.25); ctx.fillStyle = '#d8cfe8'; ctx.fill(); ellipse(x, y + r * 0.2, r * 0.18, r * 0.26); ctx.fillStyle = '#3a2c58'; ctx.fill();
+}
+/** The smithy's anvil, its foot at (x, y). */
+function drawAnvil(x, y) {
+  ellipse(x, y, 96, 14); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = OUT; ctx.beginPath();
+  for (const [dx, dy] of [[-90, -46], [90, -46], [72, -28], [28, -24], [26, -12], [52, 0], [-52, 0], [-26, -12], [-28, -24], [-70, -28]]) ctx.lineTo(x + dx, y + dy);
+  ctx.closePath(); ctx.fillStyle = '#5d6a8a'; ctx.fill(); ctx.stroke(); ctx.fillStyle = '#9fb0d4'; ctx.fillRect(x - 84, y - 44, 168, 5);
 }
 function cardBack(x, y, w) {
   const h = w * ART_H / ART_W; rr(x + 4, y + 6, w - 8, h - 12, 12); const g = ctx.createLinearGradient(x, y, x, y + h); g.addColorStop(0, '#5b2bb5'); g.addColorStop(1, '#2a1260'); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#ffd76a'; ctx.stroke();

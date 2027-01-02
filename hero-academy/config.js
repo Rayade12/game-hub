@@ -120,14 +120,53 @@ window.CONFIG = {
   hit_shake: { value: 1, min: 0, max: 3, step: 0.1 },              // 타격 화면 흔들림 배율
   at_vol: { value: 0.8, min: 0, max: 2, step: 0.1 },               // 공격 소리 크기
 
+  // ---- 협동 보스 -------------------------------------------------------------------------
+  rdSeats: { value: 4, min: 1, max: 4, step: 1 },                  // 함께 싸우는 팀 (빈자리는 AI)
+  rdWait: { value: 5, min: 1, max: 30, step: 1 },                  // 시작을 누른 뒤 다른 유저를 기다리는 시간 (초)
+  rdLimit: { value: 80, min: 20, max: 300, step: 5 },              // 제한 시간 (초)
+  rdHp: { value: 29, min: 1, max: 500, step: 1 },                  // 팀 하나의 몫인 보스 체력 (첫 몬스터의 몇 배)
+  rdAtk: { value: 2.5, min: 0.1, max: 20, step: 0.1 },               // 보스 공격력 (첫 몬스터의 몇 배)
+  rdTime: { value: 65, min: 10, max: 300, step: 5 },               // AI 팀이 자기 몫을 다 때리는 시간 (초)
+  rdDaily: { value: 3, min: 1, max: 20, step: 1 },                 // 하루에 보상을 받는 횟수
+  rdGold: { value: 6, min: 0, max: 50, step: 1 },                  // 골드와 경험치 = 가장 좋은 사냥터 몇 번
+  rdStone: { value: 12, min: 0, max: 100, step: 1 },               // 강화석
+  rdLuck: { value: 1, min: 0, max: 10, step: 1 },                  // 행운 부적
+  rdWard: { value: 1, min: 0, max: 10, step: 1 },                  // 보호 주문서
+
   // ---- 장비 ----------------------------------------------------------------------------
   gear_1: { value: 0.08, min: 0, max: 3, step: 0.01 },             // 등급별 능력치 (무기 = 공격력, 방어구 = 체력)
   gear_2: { value: 0.14, min: 0, max: 3, step: 0.01 }, gear_3: { value: 0.22, min: 0, max: 3, step: 0.01 }, gear_4: { value: 0.32, min: 0, max: 3, step: 0.01 },
   gear_5: { value: 0.45, min: 0, max: 3, step: 0.01 }, gear_6: { value: 0.6, min: 0, max: 3, step: 0.01 },
   gearLevel: { value: 0.1, min: 0, max: 1, step: 0.01 },           // 강화 한 단계의 능력치 증가 (+10이면 두 배)
-  gearMax: { value: 10, min: 1, max: 30, step: 1 },                // 최대 강화
-  gearCost: { value: 100, min: 0, max: 5000, step: 10 },           // 강화 비용 = 이 값 × 등급 × 다음 단계
-  gearSell: { value: 15, min: 0, max: 500, step: 5 },              // 분해 골드 = 이 값 × 등급² (+ 강화에 쓴 골드)
+  gearMax: { value: 15, min: 1, max: 15, step: 1 },                // 최대 강화 (아래 표가 15칸)
+  gearCost: { value: 40, min: 0, max: 5000, step: 5 },             // 강화 한 번의 골드 = 이 값 × 등급 × 다음 단계 (실패해도 냄)
+  gearOldCost: { value: 100, min: 0, max: 5000, step: 10 },        // 확률이 없던 때의 강화 비용 (그때 올린 장비의 분해 골드)
+  // 강화 확률: 별빛 대장간과 같은 표. _n은 +n으로 올릴 때
+  upOk_1: { value: 0.95, min: 0, max: 1, step: 0.01 }, upOk_2: { value: 0.9, min: 0, max: 1, step: 0.01 }, upOk_3: { value: 0.85, min: 0, max: 1, step: 0.01 }, upOk_4: { value: 0.8, min: 0, max: 1, step: 0.01 }, upOk_5: { value: 0.75, min: 0, max: 1, step: 0.01 },
+  upOk_6: { value: 0.7, min: 0, max: 1, step: 0.01 }, upOk_7: { value: 0.65, min: 0, max: 1, step: 0.01 }, upOk_8: { value: 0.6, min: 0, max: 1, step: 0.01 }, upOk_9: { value: 0.55, min: 0, max: 1, step: 0.01 }, upOk_10: { value: 0.5, min: 0, max: 1, step: 0.01 },
+  upOk_11: { value: 0.45, min: 0, max: 1, step: 0.01 }, upOk_12: { value: 0.4, min: 0, max: 1, step: 0.01 }, upOk_13: { value: 0.35, min: 0, max: 1, step: 0.01 }, upOk_14: { value: 0.3, min: 0, max: 1, step: 0.01 }, upOk_15: { value: 0.28, min: 0, max: 1, step: 0.01 },   // 성공
+  upDown_1: { value: 0, min: 0, max: 1, step: 0.01 }, upDown_2: { value: 0, min: 0, max: 1, step: 0.01 }, upDown_3: { value: 0, min: 0, max: 1, step: 0.01 }, upDown_4: { value: 0, min: 0, max: 1, step: 0.01 }, upDown_5: { value: 0, min: 0, max: 1, step: 0.01 },
+  upDown_6: { value: 0.3, min: 0, max: 1, step: 0.01 }, upDown_7: { value: 0.35, min: 0, max: 1, step: 0.01 }, upDown_8: { value: 0.4, min: 0, max: 1, step: 0.01 }, upDown_9: { value: 0.45, min: 0, max: 1, step: 0.01 }, upDown_10: { value: 0.5, min: 0, max: 1, step: 0.01 },
+  upDown_11: { value: 0.5, min: 0, max: 1, step: 0.01 }, upDown_12: { value: 0.5, min: 0, max: 1, step: 0.01 }, upDown_13: { value: 0.5, min: 0, max: 1, step: 0.01 }, upDown_14: { value: 0.5, min: 0, max: 1, step: 0.01 }, upDown_15: { value: 0.5, min: 0, max: 1, step: 0.01 },   // 실패했을 때 한 단계 하락하는 비율
+  upBreak_1: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_2: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_3: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_4: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_5: { value: 0, min: 0, max: 1, step: 0.01 },
+  upBreak_6: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_7: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_8: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_9: { value: 0, min: 0, max: 1, step: 0.01 }, upBreak_10: { value: 0, min: 0, max: 1, step: 0.01 },
+  upBreak_11: { value: 0.15, min: 0, max: 1, step: 0.01 }, upBreak_12: { value: 0.2, min: 0, max: 1, step: 0.01 }, upBreak_13: { value: 0.25, min: 0, max: 1, step: 0.01 }, upBreak_14: { value: 0.3, min: 0, max: 1, step: 0.01 }, upBreak_15: { value: 0.35, min: 0, max: 1, step: 0.01 },   // 실패했을 때 부서지는 비율
+  upStone_1: { value: 1, min: 0, max: 50, step: 1 }, upStone_2: { value: 1, min: 0, max: 50, step: 1 }, upStone_3: { value: 1, min: 0, max: 50, step: 1 }, upStone_4: { value: 1, min: 0, max: 50, step: 1 }, upStone_5: { value: 2, min: 0, max: 50, step: 1 },
+  upStone_6: { value: 2, min: 0, max: 50, step: 1 }, upStone_7: { value: 2, min: 0, max: 50, step: 1 }, upStone_8: { value: 2, min: 0, max: 50, step: 1 }, upStone_9: { value: 3, min: 0, max: 50, step: 1 }, upStone_10: { value: 3, min: 0, max: 50, step: 1 },
+  upStone_11: { value: 3, min: 0, max: 50, step: 1 }, upStone_12: { value: 4, min: 0, max: 50, step: 1 }, upStone_13: { value: 4, min: 0, max: 50, step: 1 }, upStone_14: { value: 5, min: 0, max: 50, step: 1 }, upStone_15: { value: 5, min: 0, max: 50, step: 1 },   // 강화석 개수
+  upPity: { value: 0.02, min: 0, max: 0.2, step: 0.01 },           // 연속 실패 한 번마다 오르는 성공 확률
+  upPityMax: { value: 0.2, min: 0, max: 1, step: 0.05 },
+  upLuck: { value: 0.1, min: 0, max: 1, step: 0.05 },              // 행운 부적의 성공 확률
+  upTime: { value: 0.8, min: 0.1, max: 3, step: 0.1 },             // 망치질 시간 (초)
+  matStart: { value: 10, min: 0, max: 200, step: 1 },              // 처음 가진 강화석
+  matStone: { value: 1, min: 0, max: 20, step: 1 },                // 사냥 성공의 강화석 (세 사냥터마다 +1)
+  matStone2: { value: 0.5, min: 0, max: 1, step: 0.05 },           // 하나 더 나올 확률
+  matLuck: { value: 0.04, min: 0, max: 1, step: 0.01 },            // 사냥 성공에서 행운 부적이 나올 확률
+  matWard: { value: 0.03, min: 0, max: 1, step: 0.01 },            // 보호 주문서가 나올 확률
+  matTower: { value: 1, min: 0, max: 20, step: 1 },                // 탑 10층마다 부적과 주문서
+  gearSell: { value: 15, min: 0, max: 500, step: 5 },              // 분해 골드 = 이 값 × 등급² (+ 강화에 성공한 골드)
+  gearDraw: { value: 200, min: 10, max: 10000, step: 10 },         // 장비 1개 뽑기 (나올 확률은 고양이 뽑기와 같은 rate_)
+  gearDraw11: { value: 2000, min: 100, max: 100000, step: 100 },   // 장비 11개 뽑기
   gearDrop: { value: 0.35, min: 0, max: 1, step: 0.05 },           // 사냥에 성공했을 때 장비가 나올 확률
   gearRare1: { value: 0.25, min: 0, max: 1, step: 0.01 },          // 나온 장비가 한 등급 높을 확률
   gearRare2: { value: 0.05, min: 0, max: 1, step: 0.01 },          // 두 등급 높을 확률

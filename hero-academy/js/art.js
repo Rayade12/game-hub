@@ -242,6 +242,21 @@ function drawGear(it, x, y, s, opts = {}) {
   if (it.l) text('+' + it.l, x + s - 6, y + 14, Math.max(14, s * 0.22), '#ffe08a', 'right', { stroke: OUT, lw: 4 });
   ctx.restore();
 }
+/** The strengthening helpers: 강화석 (a star crystal), 행운 부적 (a clover), 보호 주문서 (a scroll with a shield). */
+function matIcon(k, x, y, r) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(r / 20, r / 20); ctx.lineJoin = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = OUT;
+  const poly = (c, ...p) => { ctx.beginPath(); for (let i = 0; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); ctx.closePath(); ctx.fillStyle = c; ctx.fill(); };
+  if (k === 'stone') {
+    poly('#3f8dff', 0, -19, 13, -6, 9, 16, -9, 16, -13, -6); ctx.stroke(); poly('#9fe0ff', 0, -19, -13, -6, -3, -3); poly('#6fc2ff', 0, -19, 13, -6, -3, -3); poly('#2a62d8', 13, -6, 9, 16, 0, 16, -3, -3); poly('#ffffff', -7, -7, -4, -11, -3, -5);
+  } else if (k === 'luck') {
+    ctx.strokeStyle = '#1f6b35'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, 2); ctx.quadraticCurveTo(2, 13, 8, 18); ctx.stroke(); ctx.lineWidth = 2.5; ctx.strokeStyle = OUT;
+    for (const [dx, dy] of [[-7, -9], [7, -9], [-7, 5], [7, 5]]) { ellipse(dx, dy, 8, 8); ctx.stroke(); } for (const [dx, dy] of [[-7, -9], [7, -9], [-7, 5], [7, 5]]) { ellipse(dx, dy, 7.5, 7.5); ctx.fillStyle = '#4fd06c'; ctx.fill(); ellipse(dx - 2, dy - 2.5, 3, 2.4); ctx.fillStyle = '#b4f7bd'; ctx.fill(); } ellipse(0, -2, 3, 3); ctx.fillStyle = '#ffe08a'; ctx.fill();
+  } else {
+    rr(-12, -15, 24, 30, 3); ctx.fillStyle = '#f3dfb0'; ctx.fill(); ctx.stroke(); for (const d of [-16, 11]) { rr(-16, d, 32, 7, 3.5); ctx.fillStyle = '#c98f4a'; ctx.fill(); ctx.stroke(); }
+    poly('#5a86ff', 0, -8, 7, -5, 6, 3, 0, 8, -6, 3, -7, -5); ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  ctx.restore();
+}
 /** A monster standing at (x, y), about s px tall, facing left (opts.right: mirrored). Until its picture is loaded, the drawn shape. */
 function drawMonster(kind, x, y, s, t = 0, opts = {}) {
   const im = ART['mon-' + kind], A = MONSTER_ART[kind];

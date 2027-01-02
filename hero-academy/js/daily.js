@@ -3,7 +3,7 @@
 // no drawing, so tools/sim.js can check them. Rewards follow the best ground cleared.
 'use strict';
 const HOUR = 3600000;
-const MISSIONS = [{ id: 'hunt', name: '사냥 성공' }, { id: 'draw', name: '카드 뽑기' }, { id: 'merge', name: '합성' }, { id: 'game', name: '게임 한 판' }];
+const MISSIONS = [{ id: 'hunt', name: '사냥 성공' }, { id: 'draw', name: '뽑기' }, { id: 'merge', name: '합성' }, { id: 'game', name: '게임 한 판' }];
 /** The day's number; a new day starts at 4 in the morning, Korean time, on every device. */
 const dayOf = now => Math.floor((now + 5 * HOUR) / (24 * HOUR));
 const dayLeft = now => 24 * HOUR - (now + 5 * HOUR) % (24 * HOUR);

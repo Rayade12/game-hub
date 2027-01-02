@@ -25,11 +25,14 @@ for (const h of HEROES) Object.defineProperties(h, { short: { get: () => CAT[sav
 
 const GAME_IDS = ['deck', 'auto', 'match3', 'duel', 'fest'];
 const SAVE_KEY = 'heroAcademy.v2'; // v1 held the five heroes' stars; it is left as it was
+const MATS = { stone: '강화석', luck: '행운 부적', ward: '보호 주문서' };
+/** Stored helpers made safe; a save from before gets a new player's. */
+const readMats = m => Object.fromEntries(Object.keys(MATS).map(k => [k, m && Number.isFinite(m[k]) ? Math.min(1e6, Math.max(0, Math.floor(m[k]))) : k === 'stone' ? tune.matStart : 0]));
 function freshSave() {
   const cats = Object.fromEntries(CATS.map((c, i) => [c.id, { n: [i < 5 ? 1 : 0, 0, 0, 0, 0, 0], lv: 1, xp: 0, aw: 0 }]));
   return { gold: tune.startGold, cats, team: { knight: 'orange', mage: 'blue', archer: 'grey', assassin: 'black', priest: 'white' },
     wish: null, open: 0, wins: Array(10).fill(0), draws: 0, luck: newLuck(), t: 0,
-    tower: 0, gear: [], idleAt: Date.now(), att: { n: 0, day: 0 }, daily: { day: 0, n: {}, got: [] },
+    tower: 0, gear: [], mats: readMats(), raid: { n: 0, day: 0 }, idleAt: Date.now(), att: { n: 0, day: 0 }, daily: { day: 0, n: {}, got: [] },
     clears: Object.fromEntries(GAME_IDS.map(g => [g, { easy: 0, normal: 0, hard: 0 }])) };
 }
 /** Where a new player's luck starts: the address's seed for a check, else the time. */
@@ -40,9 +43,10 @@ function readSave(s) {
   if (!s || typeof s !== 'object' || !s.cats) return f;
   f.gold = num(s.gold, 0, 1e12, f.gold); f.open = num(s.open, 0, 9, 0); f.draws = num(s.draws, 0, 1e9, 0); f.t = num(s.t, 0, 1e14, 0); f.luck = num(s.luck, 0, 4294967295, f.luck);
   for (const c of CATS) { const o = s.cats[c.id]; if (!o || !Array.isArray(o.n)) continue; const k = f.cats[c.id]; k.n = k.n.map((_, i) => num(o.n[i], 0, 1e6, 0)); k.lv = num(o.lv, 1, 999, 1); k.xp = num(o.xp, 0, 1e9, 0); k.aw = num(o.aw, 0, 30, 0); }
-  f.gear = readGear(s.gear);
+  f.gear = readGear(s.gear); f.mats = readMats(s.mats);
   f.tower = num(s.tower, 0, 1e5, 0);
   f.idleAt = num(s.idleAt, 0, f.idleAt, f.idleAt); // a save from before, or from a clock ahead, starts gathering now
+  if (s.raid) f.raid = { n: num(s.raid.n, 0, 1e3, 0), day: num(s.raid.day, 0, 1e6, 0) };
   if (s.att) f.att = { n: num(s.att.n, 0, 1e6, 0), day: num(s.att.day, 0, 1e6, 0) };
   if (s.daily) f.daily = { day: num(s.daily.day, 0, 1e6, 0), n: Object.fromEntries(MISSIONS.map(m => [m.id, num(s.daily.n && s.daily.n[m.id], 0, 1e6, 0)])), got: [...MISSIONS.map(m => m.id), 'all'].filter(k => Array.isArray(s.daily.got) && s.daily.got.includes(k)) };
   for (const h of HEROES) {
@@ -114,10 +118,11 @@ function gainXp(id, xp) {
 }
 
 // ---- Draw and merge ---------------------------------------------------------------------
+/** A grade by the draw's chances. */
+function drawGrade() { let r = luck() * 100; for (let k = 5; k > 1; k--) { if (r < tune['rate_' + k]) return k; r -= tune['rate_' + k]; } return 1; }
 /** Draws one card (the caller has paid): { id, g, isNew }. */
 function drawCard() {
-  let r = luck() * 100, g = 1;
-  for (let k = 5; k > 1; k--) { if (r < tune['rate_' + k]) { g = k; break; } r -= tune['rate_' + k]; }
+  const g = drawGrade();
   const wished = luck() < tune.wishShare, any = CATS[Math.floor(luck() * CATS.length)].id;
   const id = save.wish && wished ? save.wish : any, isNew = !gradeOf(id);
   save.cats[id].n[g - 1]++; save.draws++;

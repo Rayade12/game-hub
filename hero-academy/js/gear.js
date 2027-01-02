@@ -1,6 +1,6 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // 장비: dropped by the bosses of the grounds and the tower's guardians, worn by a class (so changing
-// the cat keeps it), made stronger with gold. Rules only, no drawing; tools/sim.js plays them too.
+// the cat keeps it), made stronger with gold and 강화석 by chance, as in 별빛 대장간. Rules only, no drawing; tools/sim.js plays them too.
 'use strict';
 // kinds 0-4 weapons and 5-9 armour in the order of HEROES, 10-14 charms anyone can wear
 const GEAR = ['기사 검', '궁수 활', '마법 지팡이', '축복 지팡이', '쌍단검', '기사 갑옷', '궁수 조끼', '마법사 로브', '사제 예복', '암살자 옷',
@@ -42,10 +42,10 @@ function worth(it) { const s = gearStat(it), r = { atk: 1, hp: 1, skill: 0, guar
 /** The three grades a ground's boss can drop, the common one first. */
 const dropGrades = gi => { const b = 1 + Math.floor(gi / 3); return [b, b + 1, b + 2].map(g => Math.min(TOP, g)); };
 const towerDrop = n => bigFloor(n) ? Math.min(TOP, 2 + Math.floor((n / 10 - 1) / 2)) : 0;
-/** Puts a new item in the bag; a full bag turns the weakest loose one into gold first. */
+/** Puts a new item in the bag; a full bag turns the weakest loose one (never a strengthened one first) into gold first. */
 function giveGear(g) {
-  const it = { k: Math.floor(luck() * 15), g, l: 0, on: 0 }; let sold = 0;
-  if (save.gear.length >= tune.gearBag) { const weak = save.gear.filter(o => !o.on).sort((a, b) => a.g - b.g || a.l - b.l)[0]; if (weak) sold = breakGear([weak], true); }
+  const it = { k: Math.floor(luck() * 15), g, l: 0, on: 0, f: 0, p: 0 }; let sold = 0;
+  if (save.gear.length >= tune.gearBag) { const weak = save.gear.filter(o => !o.on).sort((a, b) => (a.l > 0) - (b.l > 0) || a.g - b.g || a.l - b.l)[0]; if (weak) sold = breakGear([weak], true); }
   save.gear.push(it); return { it, sold };
 }
 function rollDrop(gi) {
@@ -53,17 +53,42 @@ function rollDrop(gi) {
   const r = luck(), G = dropGrades(gi); return giveGear(G[r < tune.gearRare2 ? 2 : r < tune.gearRare2 + tune.gearRare1 ? 1 : 0]);
 }
 
+const gearPrice = n => n > 1 ? tune.gearDraw11 : tune.gearDraw;
+/** Pays for and draws 1 or 11 items: a list of { it, sold }, or null when the gold is short. */
+function buyGear(n) {
+  if (save.gold < gearPrice(n)) return null;
+  save.gold -= gearPrice(n); const got = Array.from({ length: n }, () => giveGear(drawGrade())); tally('draw', n); writeSave(); return got;
+}
+
 // ---- Wearing, strengthening, breaking up ----------------------------------------------------
 function wear(it, c) { if (!fits(it, c)) return false; const old = wornBy(c, slotOf(it)); if (old) old.on = 0; it.on = c + 1; writeSave(); return true; }
 function takeOff(it) { it.on = 0; writeSave(); }
-const upCost = it => tune.gearCost * it.g * (it.l + 1);
-const spentOn = it => tune.gearCost * it.g * it.l * (it.l + 1) / 2;
-function strengthen(it) { if (it.l >= tune.gearMax || save.gold < upCost(it)) return false; save.gold -= upCost(it); it.l++; writeSave(); return true; }
-/** Gold for breaking an item up: by grade, and all the gold spent on it comes back. */
-const breakGold = it => tune.gearSell * it.g * it.g + spentOn(it);
+const upCost = it => tune.gearCost * it.g * (it.l + 1), upStone = it => tune['upStone_' + (it.l + 1)];
+/** The chances of the next step, adding up to 1: { ok, keep, down, lost, pity }. use: { luck, ward } = the helpers put in. */
+function upChance(it, use = {}) {
+  const n = it.l + 1, pity = Math.min(tune.upPityMax, it.f * tune.upPity), ok = Math.min(1, tune['upOk_' + n] + pity + (use.luck ? tune.upLuck : 0)), no = 1 - ok;
+  const risk = no * tune['upBreak_' + n], lost = use.ward ? 0 : risk, down = no * tune['upDown_' + n] + risk - lost;
+  return { ok, keep: Math.max(0, no - down - lost), down, lost, risk, pity };
+}
+const canUp = (it, use = {}) => it.l < tune.gearMax && save.gold >= upCost(it) && save.mats.stone >= upStone(it) && (!use.luck || save.mats.luck > 0) && (!use.ward || save.mats.ward > 0);
+/** One try: 'ok', 'keep', 'down' or 'lost' (the item is gone), or null when it cannot be paid.
+ *  The charm is used up by every try, the scroll only when it saves the item. */
+function strengthen(it, use = {}) {
+  if (!canUp(it, use)) return null;
+  const c = upChance(it, use), cost = upCost(it), r = luck(); save.gold -= cost; save.mats.stone -= upStone(it); if (use.luck) save.mats.luck--;
+  let out = r < c.ok ? 'ok' : r < c.ok + c.risk ? (use.ward ? 'down' : 'lost') : r < c.ok + c.down + c.lost ? 'down' : 'keep';
+  if (use.ward && r >= c.ok && r < c.ok + c.risk) save.mats.ward--;
+  if (out === 'ok') { it.l++; it.f = 0; it.p += cost; } else if (out === 'lost') save.gear = save.gear.filter(o => o !== it); else { it.f++; if (out === 'down') it.l--; }
+  writeSave(); return out;
+}
+/** What a won hunt leaves besides gold: { stone, luck, ward }. */
+function rollMats(gi) { return giveMats({ stone: tune.matStone + Math.floor(gi / 3) + (luck() < tune.matStone2 ? 1 : 0), luck: luck() < tune.matLuck ? 1 : 0, ward: luck() < tune.matWard ? 1 : 0 }); }
+function giveMats(m) { for (const k in MATS) save.mats[k] += m[k] || 0; return m; }
+/** Gold for breaking an item up: by grade, and the gold of the tries that worked comes back. */
+const breakGold = it => tune.gearSell * it.g * it.g + it.p, breakStone = it => it.g;
 function breakGear(list, quiet) {
   const l = list.filter(it => !it.on), gold = l.reduce((a, it) => a + breakGold(it), 0);
-  save.gear = save.gear.filter(it => !l.includes(it)); save.gold += gold; if (!quiet) writeSave(); return gold;
+  save.gear = save.gear.filter(it => !l.includes(it)); save.gold += gold; save.mats.stone += l.reduce((a, it) => a + breakStone(it), 0); if (!quiet) writeSave(); return gold;
 }
 /** Loose items no stronger than what is already worn where they could go. */
 function weakGear() {
@@ -85,7 +110,7 @@ function bestGear(look) {
 function readGear(l) {
   if (!Array.isArray(l)) return []; const used = new Set(), n = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
   return l.filter(it => it && n(it.k, 0, 14) && n(it.g, 1, TOP)).slice(0, 200).map(it => {
-    const o = { k: it.k, g: it.g, l: n(it.l, 0, 99) ? it.l : 0, on: n(it.on, 1, 5) ? it.on : 0 }, key = o.on + '-' + slotOf(o);
+    const lv = n(it.l, 0, 99) ? Math.min(it.l, tune.gearMax) : 0, o = { k: it.k, g: it.g, l: lv, on: n(it.on, 1, 5) ? it.on : 0, f: n(it.f, 0, 1e6) ? it.f : 0, p: n(it.p, 0, 1e9) ? it.p : tune.gearOldCost * it.g * lv * (lv + 1) / 2 }, key = o.on + '-' + slotOf(o);
     if (o.on && (!fits(o, o.on - 1) || used.has(key))) o.on = 0; else if (o.on) used.add(key); return o;
   });
 }

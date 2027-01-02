@@ -182,7 +182,7 @@ const ATTACK = {
   runAt(u) {
     const a = HUNT.look(u).act;
     if (a && a.name === 'skill' && u.cls === 'assassin') { // over in the leap, down on the foe, and back
-      const e = HUNT.look(u).foe; if (!e) return [0, 0]; const p = HUNT.at(u), q = HUNT.at(e), k = a.t / a.T, w = ease((k - 0.12) / 0.36) * (1 - ease((k - 0.78) / 0.22)); return [(q.x - (e.boss ? 150 : 105) - p.x) * w, (q.y + 6 - p.y) * w];
+      const e = HUNT.look(u).foe; if (!e) return [0, 0]; const p = HUNT.at(u), q = HUNT.at(e), k = a.t / a.T, w = ease((k - 0.12) / 0.36) * (1 - ease((k - 0.78) / 0.22)); return [(q.x - (e.big ? 195 : e.boss ? 150 : 105) - p.x) * w, (q.y + 6 - p.y) * w];
     }
     if (!a || !a.foe || !STYLE[u.cls].near) return [0, 0];
     const p = HUNT.at(u), q = HUNT.at(a.foe), k = a.t / a.T, w = k < 0.6 ? ease(k / 0.28) : 1 - ease((k - 0.6) / 0.4), low = u.cls === 'assassin';

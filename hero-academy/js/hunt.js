@@ -20,11 +20,11 @@ const groundGold = i => Math.round(tune.htGold * Math.pow(tune.htGoldGrowth, i))
 const groundXp = i => Math.round(tune.htXp * Math.pow(tune.htXpGrowth, i));
 const groundPower = i => Math.round(500 * groundMult(i) / 10) * 10;
 const CAT_SLOTS = { knight: [500, 440], assassin: [410, 535], mage: [300, 425], archer: [235, 535], priest: [125, 450] };
-const MOB_SLOTS = [[760, 450], [860, 545], [960, 440], [1060, 540], [1125, 455]];
+const MOB_SLOTS = [[760, 450], [860, 545], [960, 440], [1060, 540], [1125, 455], [985, 505]];
 
 /** One fight, on a ground or (floor > 0) in the tower. step(dt) moves it on; log collects what happened for the screen; over: null, 'win' or 'lose'. */
-function makeHunt(gi, rand, floor = 0) {
-  const waves = floor ? TOWER_WAVES : WAVES, end = waves.length - 1, f = { gi, floor, waves, limit: floor ? tune.twLimit : tune.htLimit, t: 0, wave: -1, gap: 0.6, cats: [], mobs: [], log: [], over: null, earned: 0, auto: true };
+function makeHunt(gi, rand, floor = 0, raid = null) { // raid: { power, hp } = one boss for several teams
+  const waves = raid ? [0] : floor ? TOWER_WAVES : WAVES, end = waves.length - 1, f = { gi, floor, waves, limit: raid ? tune.rdLimit : floor ? tune.twLimit : tune.htLimit, t: 0, wave: -1, gap: 0.6, cats: [], mobs: [], log: [], over: null, earned: 0, dealt: 0, auto: true };
   const total = waves.reduce((a, b) => a + b, 0) + tune.htBossShare;
   f.cats = HEROES.map((h, i) => {
     const id = save.team[h.id], c = CAT[id], p = huntPower(id), s = 1 + tune.typeBonus, w = gearOf(h.id);
@@ -35,6 +35,7 @@ function makeHunt(gi, rand, floor = 0) {
   function next() {
     f.wave++; const m = floor ? floorPower(floor) / 500 * tune.twHard : groundMult(gi), w = 1 + tune.htWaveGrowth * f.wave, G = GROUNDS[gi];
     const mob = (kind, boss, i) => ({ kind, boss, slot: i, max: tune.htHp * m * w * (boss ? tune.htBossHp : 1), atk: tune.htAtk * m * w * (boss ? tune.htBossAtk : 1), every: boss ? 1.5 : 1.3 + rand() * 0.4, cd: 1 + rand() * 0.8, hits: 0 });
+    if (raid) { const a = tune.htAtk * raid.power / 500 * tune.rdAtk; f.mobs = [{ kind: GUARDS[gi][0], boss: true, big: true, slot: 5, max: raid.hp, hp: raid.hp, atk: a, every: 1.5, cd: 2, hits: 0 }]; f.log.push({ k: 'wave', n: 0, last: true }); return; }
     f.mobs = Array.from({ length: waves[f.wave] }, (_, i) => mob(G.mobs[Math.floor(rand() * G.mobs.length)], false, f.wave === end ? i * 2 + 1 : i));
     if (f.wave === end) f.mobs.push(mob(floor ? guardOf(floor) : G.boss, true, 2));
     f.mobs.forEach(u => { u.hp = u.max; }); f.log.push({ k: 'wave', n: f.wave, last: f.wave === end });
@@ -42,7 +43,7 @@ function makeHunt(gi, rand, floor = 0) {
   function hurt(u, n, by, big, sk) { // sk: which blow of a skill (from 1)
     n *= (0.9 + rand() * 0.2) * (1 - (u.guard || 0));
     if (u.shield > 0) { const s = Math.min(u.shield, n); u.shield -= s; n -= s; }
-    u.hp = Math.max(0, u.hp - n); f.log.push({ k: 'hit', u, by, n: Math.max(1, Math.round(n)), big, sk });
+    if (!u.cat) f.dealt += Math.min(n, u.hp); u.hp = Math.max(0, u.hp - n); f.log.push({ k: 'hit', u, by, n: Math.max(1, Math.round(n)), big, sk });
     if (u.hp <= 0) { f.log.push({ k: 'die', u }); if (!u.cat) f.earned += (u.boss ? tune.htBossShare : 1) / total; }
   }
   function skill(u) {
@@ -53,6 +54,8 @@ function makeHunt(gi, rand, floor = 0) {
     else if (u.cls === 'assassin') { const e = foes.sort((a, b) => b.hp - a.hp)[0]; hurt(e, u.atk * tune.sk_assassin, u, true, 1); }
     else pals.forEach(p => { const n = Math.min(p.max - p.hp, u.atk * tune.sk_priest); p.hp += n; if (n > 0) f.log.push({ k: 'heal', u: p, n: Math.round(n) }); });
   }
+  /** A blow on the boss by another team. */
+  f.assist = (n, ally) => { const u = f.mobs[0]; if (!u || u.hp <= 0 || f.over) return; u.hp = Math.max(0, u.hp - n); f.log.push({ k: 'ally', u, n: Math.max(1, Math.round(n)), ally }); if (u.hp <= 0) { f.log.push({ k: 'die', u }); f.earned = 1; } };
   f.step = dt => {
     if (f.over) return;
     f.t += dt;
@@ -74,7 +77,7 @@ function makeHunt(gi, rand, floor = 0) {
       const k = pals.find(p => p.cls === 'knight'); // the knight stands in front
       hurt(k && (k.taunt > 0 || rand() < tune.htKnightAim) ? k : pals[Math.floor(rand() * pals.length)], e.atk, e, false);
     }
-    if (!alive(f.cats).length) f.over = 'lose';
+    if (!raid && !alive(f.cats).length) f.over = 'lose'; // with others the fight goes on without them
   };
   return f;
 }
@@ -85,6 +88,6 @@ function payHunt(f) {
   let opened = false; save.gold += gold;
   const ups = HEROES.map(h => { const up = gainXp(h.id, xp); return { id: save.team[h.id], up, full: levelOf(h.id) >= levelCap(gradeOf(h.id)) }; });
   if (win) { if (bestGround() < 0) save.idleAt = Date.now(); save.wins[f.gi]++; tally('hunt'); if (save.open === f.gi && f.gi < 9) { save.open++; opened = true; } }
-  const drop = win ? rollDrop(f.gi) : null;
-  writeSave(); return { win, gold, xp, ups, opened, drop, late: f.late };
+  const drop = win ? rollDrop(f.gi) : null, mats = win ? rollMats(f.gi) : null;
+  writeSave(); return { win, gold, xp, ups, opened, drop, mats, late: f.late };
 }
