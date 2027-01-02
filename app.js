@@ -116,6 +116,9 @@ function renderAccount() {
 /* ---------- 게임 카드 ---------- */
 const cards = [];
 
+/** What a game is remembered by in the saved order. */
+const gameId = game => game.url || game.title;
+
 /** Builds one game card. Games without a url render as a "준비 중" card. */
 function makeCard(game) {
   const live = Boolean(game.url);
@@ -164,7 +167,20 @@ function makeCard(game) {
     foot.appendChild(key);
   }
 
-  card.append(icon, title, tags, foot);
+  // 순서 바꾸기에서만 보입니다: 끄는 손잡이와 앞·뒤 버튼
+  const move = document.createElement("div");
+  move.className = "move";
+  for (const [step, label, sign] of [[-1, "앞으로", "◀"], [0, "끌어서 옮기기", "⠿"], [1, "뒤로", "▶"]]) {
+    const b = document.createElement(step ? "button" : "span");
+    if (step) { b.type = "button"; b.setAttribute("aria-label", `${game.title} ${label}`); b.dataset.step = step; }
+    else b.className = "grip";
+    b.title = label; b.textContent = sign;
+    move.appendChild(b);
+  }
+
+  card.draggable = false;
+  card.dataset.id = gameId(game);
+  card.append(icon, title, tags, foot, move);
   return card;
 }
 
@@ -180,9 +196,101 @@ function updateLinks() {
 
 const games = window.GAMES || [];
 const grid = document.getElementById("grid");
-games.forEach(g => grid.appendChild(makeCard(g)));
+const cardOf = new Map(games.map(g => [gameId(g), makeCard(g)]));
 document.getElementById("count").textContent =
   `${games.filter(g => g.url).length} / ${games.length}`;
+
+/* ---------- 카드 순서 ----------
+ * 바꾼 순서는 이 브라우저의 localStorage 에 남습니다. 목록에 없는 새 게임은 맨 뒤에 붙습니다.
+ */
+const ORDER_KEY = "hub_order"; // localStorage: [게임 구분 글자, …]
+
+function savedOrder() {
+  try { const l = JSON.parse(localStorage.getItem(ORDER_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+}
+function saveOrder() {
+  try { localStorage.setItem(ORDER_KEY, JSON.stringify([...grid.children].map(c => c.dataset.id))); } catch (e) { /* 저장 못 하면 이번만 */ }
+  showReset();
+}
+/** Puts the cards in the saved order, then the games it does not know in the order of games.js. */
+function applyOrder() {
+  const ids = [...cardOf.keys()], known = [...new Set(savedOrder())].filter(id => cardOf.has(id));
+  grid.append(...[...known, ...ids.filter(id => !known.includes(id))].map(id => cardOf.get(id)));
+  showReset();
+}
+const editButton = document.getElementById("order-edit"), resetButton = document.getElementById("order-reset");
+const editing = () => grid.classList.contains("editing");
+function showReset() {
+  const moved = [...cardOf.keys()].some((id, i) => grid.children[i] !== cardOf.get(id));
+  resetButton.hidden = !editing() || !moved;
+}
+function setEditing(on) {
+  grid.classList.toggle("editing", on);
+  editButton.textContent = on ? "✓ 완료" : "↕ 순서";
+  editButton.setAttribute("aria-pressed", String(on));
+  showReset();
+}
+/** Changes the order and lets the other cards slide to their new places. */
+function rearrange(change, held) {
+  const before = new Map([...grid.children].map(c => [c, [c.offsetLeft, c.offsetTop]]));
+  change();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const [c, [x, y]] of before) {
+    const dx = x - c.offsetLeft, dy = y - c.offsetTop;
+    if (c !== held && (dx || dy)) c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+  }
+}
+/** Moves a card next to another one: in front of it when coming from behind, else after it. */
+function moveTo(card, other) {
+  const l = [...grid.children];
+  other[l.indexOf(card) > l.indexOf(other) ? "before" : "after"](card);
+}
+
+editButton.onclick = () => setEditing(!editing());
+resetButton.onclick = () => { try { localStorage.removeItem(ORDER_KEY); } catch (e) { /* 무시 */ } rearrange(applyOrder); };
+// 순서를 바꾸는 동안에는 게임이 열리지 않습니다.
+grid.addEventListener("click", e => {
+  if (!editing()) return;
+  e.preventDefault();
+  const b = e.target.closest("button[data-step]"), card = b && b.closest(".card"), other = card && (b.dataset.step < 0 ? card.previousElementSibling : card.nextElementSibling);
+  if (!other) return;
+  rearrange(() => moveTo(card, other)); b.focus(); saveOrder();
+});
+grid.addEventListener("dragstart", e => { if (editing()) e.preventDefault(); });
+
+/* 끌기: 마우스는 카드 어디든, 손가락은 손잡이(⠿)만. 카드의 나머지 부분은 화면을 미는 데 씁니다. */
+let drag = null; // { card, id, gx, gy: 카드 안에서 잡은 자리, x, y: 지금 위치 }
+function dragStep() {
+  if (!drag) return;
+  const { card } = drag, box = grid.offsetParent.getBoundingClientRect(), x = drag.x - box.left, y = drag.y - box.top;
+  const over = [...grid.children].find(c => c !== card && x >= c.offsetLeft && x < c.offsetLeft + c.offsetWidth && y >= c.offsetTop && y < c.offsetTop + c.offsetHeight);
+  if (over) rearrange(() => moveTo(card, over), card);
+  card.style.transform = `translate(${x - drag.gx - card.offsetLeft}px, ${y - drag.gy - card.offsetTop}px) scale(1.03)`;
+}
+/** Scrolls the page while a card is held near its top or bottom edge. */
+function dragScroll() {
+  if (!drag) return;
+  const edge = 70, d = drag.y < edge ? drag.y - edge : drag.y > innerHeight - edge ? drag.y - innerHeight + edge : 0;
+  if (d) { scrollBy(0, d / 6); dragStep(); }
+  requestAnimationFrame(dragScroll);
+}
+function dragEnd(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.card.style.transform = ""; drag.card.classList.remove("held"); drag = null; saveOrder();
+}
+grid.addEventListener("pointerdown", e => {
+  const card = e.target.closest(".card");
+  if (!editing() || !card || drag || e.button || e.target.closest("button") || (e.pointerType !== "mouse" && !e.target.closest(".grip"))) return;
+  const r = card.getBoundingClientRect();
+  e.preventDefault(); grid.setPointerCapture(e.pointerId);
+  drag = { card, id: e.pointerId, gx: e.clientX - r.left, gy: e.clientY - r.top, x: e.clientX, y: e.clientY };
+  card.classList.add("held"); requestAnimationFrame(dragScroll);
+});
+grid.addEventListener("pointermove", e => { if (drag && e.pointerId === drag.id) { drag.x = e.clientX; drag.y = e.clientY; dragStep(); } });
+grid.addEventListener("pointerup", dragEnd);
+grid.addEventListener("pointercancel", dragEnd);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && editing()) setEditing(false); });
+applyOrder();
 
 renderAccount();
 // 로그인된 채로 토큰만 만료됐으면 조용히 새로 받아 옵니다 (처음 열 때, 다시 볼 때).
@@ -191,4 +299,4 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") { updateLinks(); refreshTokenQuietly(); }
 });
 // 다른 탭에서 로그인·로그아웃하면 이 탭도 따라갑니다.
-window.addEventListener("storage", e => { if (e.key === SESSION_KEY) renderAccount(); });
+window.addEventListener("storage", e => { if (e.key === SESSION_KEY) renderAccount(); if (e.key === ORDER_KEY && !drag) applyOrder(); });
